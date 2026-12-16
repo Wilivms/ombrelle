@@ -95,3 +95,12 @@ Docs: Reflector https://reflector.network/docs · RedStone https://docs.redstone
 4. **RPC event retention (~7 days)**: the dashboard and history can't rely on getEvents alone; we need our own small indexer that ingests and stores events.
 5. **State archival**: positions and series live in persistent storage with a TTL. The keeper must extend TTLs; tests must cover expired-TTL restore.
 6. **Agent authority**: the protection agent must act through a smart-account policy (spending limit + allow-list restricted to the Ombrelle market contract + expiry), never with a key that can move funds freely.
+7. **Reset timing (checked 2026-12-16)**: no testnet reset left in 2026; 2027 dates not announced, but ≥2 weeks' notice is given. A January reset is possible, so the redeploy script is mandatory.
+8. **Reflector history = 24 h, RedStone history = 10 entries**: settlement data disappears. Fixings must be recorded on-chain (permissionless `record_fixing`) in the window around expiry.
+9. **Measured push-feed gaps**: Chainlink XLM up to 4.7 h and BTC up to 7.8 h (deviation-triggered). Staleness limits must be per source and per asset, not a single short value.
+10. **SDK version split**: OZ `stellar-accounts` 0.8.0 (audited) pins soroban-sdk 28, and `pyth-lazer-stellar-sdk` 0.5 pins 26, while testnet and our contracts are on 30. The policy crate lives in its own workspace, and the Pyth verifier is called raw.
+11. **OZ `spending_limit` policy only understands token `transfer`**, and the market's USDC pull is a separate auth context on the user's smart account. A custom policy is needed both for market-call limits and for USDC transfers restricted to `to == market`.
+12. **Hedge venues**: only Noether is live on testnet (unaudited, uses its own test USDC). Zenex is mainnet-only and Stellars Finance is dormant.
+13. **Channels relayer fee cap** per API key per 24 h (number unpublished): keep a self-funded fee-bump fallback.
+14. **faketime does not work on SIP-protected `/bin/*` binaries on macOS**: run date tests through node/python.
+15. **Uptime through Jan 2027**: keeper, quoter, agent and indexer need 24/7 hosting, not this Mac.
