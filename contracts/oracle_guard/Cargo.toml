@@ -1,0 +1,19 @@
+[package]
+name = "oracle-guard"
+description = "Ombrelle oracle guard: on-chain fixings, multi-source median, deviation checks and settlement fallbacks"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+ombrelle-common = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+proptest = { workspace = true }
