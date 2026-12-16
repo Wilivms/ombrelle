@@ -1,0 +1,9 @@
+{
+  "name": "ombrelle-scripts",
+  "private": true,
+  "type": "module",
+  "description": "Testnet operations: funding, signing quotes, filling, settlement",
+  "dependencies": {
+    "@stellar/stellar-sdk": "17.5.0"
+  }
+}

@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# Deploy (or redeploy after a testnet reset) the Ombrelle contracts.
+#
+# Idempotent: contract IDs are kept in deployments/<network>.json. A contract
+# that still exists on chain is reused; if its WASM changed it is upgraded in
+# place; if it is gone (testnet reset) it is deployed again. Configuration
+# calls (set_asset, set_params, register_maker) are re-applied every run.
+#
+#   scripts/deploy.sh            # testnet
+#
+# Needs: stellar CLI >= 30, jq, funded identities ombrelle-admin and
+# ombrelle-mm (scripts/fund.sh recreates them with friendbot after a reset).
+set -euo pipefail
+
+NETWORK="${STELLAR_NETWORK:-testnet}"
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+OUT="$ROOT/deployments/$NETWORK.json"
+WASM_DIR="$ROOT/target/wasm32v1-none/release"
+ADMIN=ombrelle-admin
+MM=ombrelle-mm
+SIGNER=ombrelle-mm-signer
+
+# --- external testnet contracts (see docs/research.md) ----------------------
+USDC_SAC=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA   # Circle USDC
+XLM_SAC=CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC    # native
+REFLECTOR_CEX=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
+CHAINLINK=CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4
+REDSTONE=CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3
+PYTH=CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52
+CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
+CL_BTC=01a0b4d920000332000000000000000000000000000000000000000000000000
+
+log() { printf '\033[1m==> %s\033[0m\n' "$*" >&2; }
+inv() { stellar contract invoke --network "$NETWORK" --source "$1" --id "$2" -- "${@:3}"; }
+state() { [ -f "$OUT" ] && jq -r ".$1 // empty" "$OUT" || true; }
+save() {
+  mkdir -p "$(dirname "$OUT")"
+  [ -f "$OUT" ] || echo '{}' >"$OUT"
+  local tmp; tmp="$(mktemp)"
+  jq --arg k "$1" --arg v "$2" '.[$k] = $v' "$OUT" >"$tmp" && mv "$tmp" "$OUT"
+}
+alive() { [ -n "$1" ] && inv "$ADMIN" "$1" admin >/dev/null 2>&1; }
+
+for id in "$ADMIN" "$MM"; do
+  stellar keys address "$id" >/dev/null || { echo "missing identity $id (run scripts/fund.sh)"; exit 1; }
+done
+stellar keys address "$SIGNER" >/dev/null 2>&1 || { log "creating quote-signing key $SIGNER"; stellar keys generate "$SIGNER" --network "$NETWORK" >/dev/null; }
+ADMIN_ADDR=$(stellar keys address "$ADMIN")
+MM_ADDR=$(stellar keys address "$MM")
+SIGNER_HEX=$(node "$ROOT/scripts/lib/pubkey-hex.mjs" "$(stellar keys address "$SIGNER")")
+
+log "building"
+(cd "$ROOT" && stellar contract build >/dev/null 2>&1)
+
+# deploy_or_upgrade <name> <wasm> <constructor args...>
+deploy_or_upgrade() {
+  local name=$1 wasm=$2; shift 2
+  local hash id
+  hash=$(stellar contract upload --network "$NETWORK" --source "$ADMIN" --wasm "$wasm" 2>/dev/null | tail -1)
+  id=$(state "$name")
+  if alive "$id"; then
+    if [ "$(state "${name}_wasm")" != "$hash" ]; then
+      log "$name: upgrading $id to $hash"
+      inv "$ADMIN" "$id" upgrade --wasm_hash "$hash" >/dev/null
+    else
+      log "$name: up to date ($id)"
+    fi
+  else
+    log "$name: deploying"
+    id=$(stellar contract deploy --network "$NETWORK" --source "$ADMIN" --wasm-hash "$hash" -- "$@" | tail -1)
+    log "$name: $id"
+  fi
+  save "$name" "$id"
+  save "${name}_wasm" "$hash"
+  echo "$id"
+}
+
+GUARD_CONFIG=$(jq -cn --arg r "$REFLECTOR_CEX" --arg c "$CHAINLINK" --arg s "$REDSTONE" --arg p "$PYTH" '{
+  reflector:$r, chainlink:$c, redstone:$s, pyth:$p,
+  window_secs:1800, extend_secs:7200, degraded_after_secs:86400, max_dev_bps:150,
+  pyth_tolerance_secs:60, finalize_delay_secs:120, spot_max_age_secs:900, min_twap_buckets:4}')
+GUARD=$(deploy_or_upgrade oracle_guard "$WASM_DIR/oracle_guard.wasm" --admin "$ADMIN_ADDR" --config "$GUARD_CONFIG")
+
+log "oracle_guard: assets"
+# Pyth Pro: BTC is feed 1. XLM (feed 23) is not entitled on our access token, so 0 = disabled.
+inv "$ADMIN" "$GUARD" set_asset --underlying 0 --asset "$(jq -cn --arg c "$CL_XLM" \
+  '{reflector_symbol:"XLM", chainlink_feed:$c, redstone_feed:"XLM", pyth_feed:0, max_age_secs:28800}')" >/dev/null
+inv "$ADMIN" "$GUARD" set_asset --underlying 1 --asset "$(jq -cn --arg c "$CL_BTC" \
+  '{reflector_symbol:"BTC", chainlink_feed:$c, redstone_feed:"BTC", pyth_feed:1, max_age_secs:28800}')" >/dev/null
+
+MARKET_CONFIG=$(jq -cn --arg u "$USDC_SAC" --arg x "$XLM_SAC" --arg g "$GUARD" '{
+  usdc:$u, xlm:$x, oracle_guard:$g, max_quote_ttl_secs:600, min_time_to_expiry_secs:3600,
+  max_horizon_secs:3024000, expiry_time_of_day_secs:28800, fill_cutoff_secs:60}')
+MARKET=$(deploy_or_upgrade market "$WASM_DIR/market.wasm" --admin "$ADMIN_ADDR" --config "$MARKET_CONFIG")
+# keep the oracle address current if oracle_guard was redeployed
+inv "$ADMIN" "$MARKET" set_config --config "$MARKET_CONFIG" >/dev/null
+
+log "market: params"
+# amounts 7 dp. XLM: strike tick 0.005 USD, 10..100k XLM per fill, 250k XLM OI per series.
+inv "$ADMIN" "$MARKET" set_params --underlying 0 --params \
+  '{"strike_tick":"50000","min_size":"100000000","max_size_per_fill":"1000000000000","max_oi_per_series":"2500000000000"}' >/dev/null
+# BTC: strike tick 500 USD, 0.0001..0.05 BTC per fill, 0.25 BTC OI per series.
+inv "$ADMIN" "$MARKET" set_params --underlying 1 --params \
+  '{"strike_tick":"5000000000","min_size":"1000","max_size_per_fill":"500000","max_oi_per_series":"2500000"}' >/dev/null
+
+log "market: register maker $MM_ADDR"
+inv "$ADMIN" "$MARKET" register_maker --maker "$MM_ADDR" --pubkey "$SIGNER_HEX" >/dev/null
+
+save network "$NETWORK"
+save admin "$ADMIN_ADDR"
+save maker "$MM_ADDR"
+save usdc "$USDC_SAC"
+save xlm "$XLM_SAC"
+log "done -> $OUT"
+cat "$OUT"
