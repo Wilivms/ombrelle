@@ -1,0 +1,37 @@
+# secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.stellar/
+
+# node
+node_modules/
+.next/
+out/
+dist/
+.pnpm-store/
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# rust / soroban
+target/
+**/*.rs.bk
+test_snapshots/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+*.egg-info/
+
+# data / os
+.DS_Store
+data/*.db
+data/*.sqlite*
