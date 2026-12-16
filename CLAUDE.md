@@ -27,6 +27,21 @@ Tagline: *"Ombrelle. Shade for your XLM."*
 7. **Keeper** (plain bot, not marketed as AI) — triggers settlement at expiry, retries, alerts.
 8. **Public dashboard** — open interest, locked collateral, settlement history, quoter inventory; all read from chain.
 
+## Decisions log (Wiliams)
+- 2026-12-16 D1:
+  - Cash-settled calls exist only as call spreads.
+  - Plain calls are XLM-covered only.
+  - Puts are USDC-secured.
+- 2026-12-16 D2:
+  - Oracle params: window 30 min, max_age 8 h (Chainlink/RedStone), max_dev 1.5 %.
+  - Fallbacks: drop outlier → extend window → delayed → degraded after 24 h.
+  - A Pyth signed update for T is the preferred source when available.
+  - The degraded fallback uses the Reflector EXTERNAL CEX feed only, never SDEX.
+- 2026-12-16 D3: no dead adapters. HedgeVenue interface + Noether only; Zenex goes in the README roadmap.
+- 2026-12-16 D4: quoter pinned to Python 3.12 with uv.
+- 2026-12-16 D5: Claude may create and hold testnet keys. The `.env` at the repo root (ANTHROPIC_API_KEY, PYTH_API_KEY, CHANNELS_API_KEY) must never be overwritten, printed or committed. `.env.example` lists the names.
+- 2026-12-16 D6: hosting on Aiven (Runtime for long-running services, Aiven for PostgreSQL for the indexer). Not deployed yet.
+
 ## Explicitly OUT of scope (do not add)
 ZK, T-bill / RWA collateral, cross-chain bridges, options AMM / pool that quotes by formula, decorative agents.
 

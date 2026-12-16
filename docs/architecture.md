@@ -9,10 +9,10 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 | `contracts/market` | Rust, soroban-sdk 30.0.0 | Series, RFQ fill with ed25519 quote verification, collateral, spreads, settlement claims |
 | `contracts/oracle_guard` | Rust, soroban-sdk 30.0.0 | Fixings + multi-source median/TWAP; separate so it can be audited and reused |
 | `contracts/ombrelle_policy` | Rust, **soroban-sdk 28 + stellar-accounts =0.8.0** (own Cargo workspace) | Custom OZ smart-account policies for the agent: market-call limits and USDC transfer allow-list. Pinned to the audited OZ release |
-| `quoter/` | Python 3.14 (numpy/scipy/arch, FastAPI, stellar-sdk) | GARCH + SVI + Greeks need the scientific stack; property tests with hypothesis; date tests with faketime |
+| `quoter/` | Python **3.12 pinned with uv** (numpy/scipy/arch, FastAPI, stellar-sdk) | GARCH + SVI + Greeks need the scientific stack; property tests with hypothesis; date tests with faketime |
 | `agent/` | TypeScript (Node ≥22) | Smart Account Kit + Channels client are TS. LLM (Claude) turns text → policy JSON; executor requests RFQs and fills |
 | `keeper/` | TypeScript | Fixings, settlement, TTL extension, series auto-listing, alerts; shares RPC code with the indexer |
-| `indexer/` | TypeScript + SQLite | getEvents cursor ingestion beyond the 7-day retention |
+| `indexer/` | TypeScript + PostgreSQL (Aiven for PostgreSQL) | getEvents cursor ingestion beyond the 7-day retention |
 | `app/` | Next.js (TS) | Trade, Protect (agent), Dashboard. Server routes proxy Channels (API key server-side) |
 
 ## Contracts
@@ -87,7 +87,7 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 - **BTC**: SVI per expiry calibrated on Deribit `get_book_summary_by_currency` (`mark_iv`, forward = `underlying_price`). Capped IVs (168.52) and null quotes are filtered out.
 - Black-76 prices and Greeks. Quotes are bid/ask around mid with a spread floor.
 - Inventory-aware skew: shade the price against the inventory delta/vega. Per-strike and per-expiry size caps.
-- **Hedge**: `HedgeVenue` interface (`quote(size)`, `open`, `close`, `health`). The Noether adapter is the real one. Zenex and Stellars Finance adapters return `unavailable`. The quoter picks the cheapest healthy venue and caps hedge size. If no venue is healthy it widens spreads ×k and cuts caps.
+- **Hedge**: `HedgeVenue` interface (`quote(size)`, `open`, `close`, `health`) with **Noether as the only adapter** (decision 2026-12-16: no dead adapters; Zenex goes in the README roadmap once it has a testnet). The quoter picks the cheapest healthy venue and caps hedge size. If no venue is healthy it widens spreads ×k and cuts caps.
 - Property tests: put–call parity, monotonicity / convexity in strike, bounds `max(F−K,0)·DF ≤ C ≤ F·DF`, Greeks sign checks.
 
 ### Agent
@@ -112,8 +112,11 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
   - settlement history with sources and the rule used
   - quoter inventory (from chain positions where the MM is a counterparty)
 
-## Hosting (judging runs until end of Jan 2027)
-The keeper, quoter, agent executor and indexer must run 24/7 until 31 Jan 2027, so not on this Mac. Options: a small VPS/Fly.io machine for the bots, plus Vercel for the app. **Q3.**
+## Hosting: Aiven (decided 2026-12-16, not deployed yet)
+- **Aiven Runtime** (Aiven Apps, https://aiven.io/docs/products/runtime) deploys containers from a GitHub repo using a `compose.aiven.yaml` / Containerfile manifest. One long-running service each for `keeper`, `quoter`, `agent` and `indexer`. Redeploys pull the latest commit. There are no pre-deploy hooks, so migrations run at container start. The product is in limited availability; confirm access on Wiliams' account.
+- **Aiven for PostgreSQL** for the indexer (auto-detected from the compose `postgres` image; https://aiven.io/docs/products/runtime/connect-services-to-apps). Postgres replaces SQLite, because Runtime containers have no durable local disk to rely on.
+- `app/` (Next.js) can also run on Aiven Runtime.
+- Secrets go in Aiven service env vars, never in the repo.
 
 ## Risks and open questions
 - **R1 Testnet reset** in Jan 2027 (possible with ≥2 weeks' notice; none announced). Mitigation: `scripts/redeploy.sh` + reseed + keeper detection.
