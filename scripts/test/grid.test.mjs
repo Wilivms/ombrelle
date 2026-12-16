@@ -1,7 +1,7 @@
 // Run under faketime by scripts/date-test.sh for every day to 2027-01-29.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DAY, EXPIRY_TIME_OF_DAY, listableExpiries, nextExpiry } from "../lib/grid.mjs";
+import { DAY, EXPIRY_TIME_OF_DAY, listableExpiries, nextExpiry } from "../../shared/src/grid.ts";
 
 const now = Math.floor(Date.now() / 1000);
 

@@ -1,0 +1,1 @@
+{"name":"@ombrelle/keeper","private":true,"type":"module","scripts":{"start":"node src/main.ts","test":"node --test \"test/*.test.ts\""}}

@@ -35,3 +35,9 @@ venv/
 .DS_Store
 data/*.db
 data/*.sqlite*
+logs/
+*.log
+keeper/data/
+indexer/data/
+agent/data/
+quoter/data/

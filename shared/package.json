@@ -1,0 +1,7 @@
+{
+  "name": "@ombrelle/shared",
+  "private": true,
+  "type": "module",
+  "description": "Chain access shared by keeper, indexer and agent",
+  "dependencies": { "@stellar/stellar-sdk": "17.5.0" }
+}
