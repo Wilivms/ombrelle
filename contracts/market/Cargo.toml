@@ -1,0 +1,22 @@
+[package]
+name = "market"
+description = "Ombrelle options market: series grid, signed-quote RFQ, full collateral, pull settlement"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+ombrelle-common = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+oracle-guard = { path = "../oracle_guard" }
+proptest = { workspace = true }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+rand = "0.8"

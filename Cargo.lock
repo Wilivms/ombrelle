@@ -1269,6 +1269,11 @@ dependencies = [
 name = "market"
 version = "0.1.0"
 dependencies = [
+ "ed25519-dalek",
+ "ombrelle-common",
+ "oracle-guard",
+ "proptest",
+ "rand 0.8.8",
  "soroban-sdk",
 ]
 
