@@ -1,16 +1,45 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-16 (session 1: setup + recon). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fills). Deadline: 2026-12-29 20:00 UTC._
 
 ## Done
-- Repo initialised, remote `origin` = github.com/Wilivms/ombrelle, `.gitignore`, CLAUDE.md committed and pushed.
-- Toolchain: stellar CLI upgraded 28.1.0 → **30.0.1**; libfaketime 0.9.14 installed; rustc 1.100.0 + `wasm32v1-none`; node 25.2.1; pnpm 10.24.0; python 3.14.2. Testnet = protocol 30 → soroban-sdk **30.0.0**.
-- OZ skills + stellar-dev skills installed and read.
-- Testnet identities (friendbot-funded, keys in `~/.config/stellar`): ombrelle-admin `GBPJCPTQ…7ZVA`, ombrelle-mm `GBXDBMMA…7XGA`, ombrelle-keeper `GBNIZ4AG…GVX5`, ombrelle-agent `GAAKY6ES…25I46`, ombrelle-user1 `GDVBXUCD…4V7` (full addresses in research.md §1).
-- Recon: `docs/research.md`. Architecture: `docs/architecture.md`. Oracle poll log: `docs/data/oracle-poll-2026-12-16.csv`.
+- **Session 1**: repo, toolchain (stellar CLI 30.0.1, soroban-sdk 30.0.0, rustc 1.100.0, node 25.2.1, libfaketime), identities, recon (`docs/research.md`), architecture (`docs/architecture.md`), oracle poll logs (`docs/data/`).
+- **Decisions D1–D6** from Wiliams recorded in CLAUDE.md and architecture.md. `.env` holds ANTHROPIC_API_KEY, PYTH_API_KEY and CHANNELS_API_KEY (generated this session); `.env.example` lists the names.
+- **Contracts** (Cargo workspace, soroban-sdk 30.0.0): `contracts/common`, `contracts/oracle_guard`, `contracts/market`. See architecture.md "as built" and "Divergences".
+- **Tests**: 62 Rust tests (`cargo test`), all passing; `cargo clippy --all-targets -D warnings` and `cargo fmt` clean.
+  - oracle_guard (27): normalisation per source, median/outlier/deviation, stale source, Pyth preferred/uncorroborated/out-of-window, extended window, delayed, degraded after 24 h (Reflector CEX only), fallback order, record_fixing window + dedupe, auth, events, TTL, upgrade.
+  - market (35): every RFQ failure path (bad signature, tampered quote, replayed nonce, expired quote, TTL too long, wrong taker, self trade, unknown/removed maker, size bounds, OI cap, insufficient maker/taker collateral, fill cutoff, paused, invalid spreads), digest bound to the contract, auth (taker only; maker vault; admin test mode), events, settle + claim for put / spreads / covered call / OTM, permissionless claim, TTL.
+  - Property tests: payoff ≤ collateral, spreads lock exactly max loss, monotone payoff (proptest, 4096 cases), and conservation of funds over random multi-instrument fills + settlement.
+  - Time travel: a test runs every day from 2026-12-16 to 2027-01-29 (45 days). Each day it lists the next 08:00 UTC series, fills, records fixings, settles and claims, with ledger sequence advancing so TTLs are exercised.
+  - Script date tests: `scripts/date-test.sh` runs the expiry-grid tests under faketime for every day to 2027-01-29 at 4 times of day (180 runs).
+  - Line coverage (cargo llvm-cov): market lib 92 %, payoff 100 %, oracle_guard lib 90 %, aggregate 97 %, pyth parser 78 %; 95 % overall.
+- **Scripts** (`scripts/`): `deploy.sh` (idempotent deploy / upgrade / redeploy after reset), `get-usdc.sh` (trustline + DEX path payment), `quote.mjs` (fixed-price signed quote + fill), `test-series.mjs` (TEST MODE end-to-end), `date-test.sh`.
 
-## Contract IDs (ours)
-None deployed yet.
+## Contract IDs (testnet)
+| Contract | ID | WASM hash |
+|---|---|---|
+| oracle_guard | [`CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) | `966b3e42…a595a2ea` |
+| market | [`CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) | `0daf0a80…ad960016` |
+
+These IDs are also in `deployments/testnet.json`. The maker is `ombrelle-mm` (GBXDBMMA…7XGA); its quote-signing key is `ombrelle-mm-signer`.
+
+## Tx hashes (testnet)
+| What | Tx |
+|---|---|
+| mm USDC trustline / swap 7000 XLM → 16 054 USDC | [9c5ab300…](https://stellar.expert/explorer/testnet/tx/9c5ab300c19e2ff2292d6ed4e5cb3680edec5add8e69f48f25fcfbe5cbf30989) / [af8410e2…](https://stellar.expert/explorer/testnet/tx/af8410e217e939bb94c249363bd747bd424b0329db8750ea035565957d7e314a) |
+| user1 USDC trustline / swap 3000 XLM → 6 879 USDC | [46734509…](https://stellar.expert/explorer/testnet/tx/46734509d8034fe19541a9e0444c3937774dcbd9522ddc3df7df33b91288b77a) / [5138479d…](https://stellar.expert/explorer/testnet/tx/5138479dc0b1428b15b96a119ec1315f28bca2f0b4ca38d9830aaecd185a5196) |
+| maker vault deposit 10 000 USDC / 1 000 XLM | [2b639268…](https://stellar.expert/explorer/testnet/tx/2b6392681dd90fa91f091c8eadca89578787b2c9cd35acf3546ad09ed57ea557) / [3ac34f44…](https://stellar.expert/explorer/testnet/tx/3ac34f441233efe86f2ef44e0f95dd6396ef723296cd0c472ee4263b10031c34) |
+| list XLM put 0.110, 2026-12-17 08:00 (series 1) | [fa666e52…](https://stellar.expert/explorer/testnet/tx/fa666e52c0518a24c8db1131bafec97cb523b096915255f6a9e7d2a30c1f447e) |
+| list XLM calls 0.115 / 0.125 (series 2, 3) | [d1a849da…](https://stellar.expert/explorer/testnet/tx/d1a849da4f59487ce94343f01981e4ec5289cbeb661c2e6383014ba3c3cddafa) / [5ed603a4…](https://stellar.expert/explorer/testnet/tx/5ed603a42865a024c95d068e7fd5cc39d1a0b08a3b28010aa698de64e6f3cfdb) |
+| **RFQ fill: user1 buys 1000 XLM put 0.110 for 2 USDC** (position 1) | [4196295c…](https://stellar.expert/explorer/testnet/tx/4196295cf3437c07194b4e70c371b75b066dd410636b5a3f8802d10e27954125) |
+| **RFQ fill: user1 buys 1000 XLM call spread 0.115/0.125 for 3 USDC** (position 2, locks 10 USDC) | [077b14cf…](https://stellar.expert/explorer/testnet/tx/077b14cf5c81b15cd3837903bad3e05a0572d751b2f1e6b3fb092f0767cb4671) |
+| **TEST MODE** list_test_series XLM put 0.1152, expiry 2026-12-16 22:20 UTC (series 4, `test: true`) | [08eaf30e…](https://stellar.expert/explorer/testnet/tx/08eaf30e1cd7d6921533209b17fa103abf2a5002f93ec3236d855e8749d52aa9) |
+| TEST MODE fill: user1 buys 100 XLM put for 0.5 USDC (position 3) | [f1a71b2d…](https://stellar.expert/explorer/testnet/tx/f1a71b2d34152c46f44e5f3ac8935c151535769fd0be9f528e6c69997c80f14e) |
+| record_fixing T−2 min / T+159 s (keeper) | [ccdc9554…](https://stellar.expert/explorer/testnet/tx/ccdc95541b98ad152edf13fb56379d96dfca99789fdcdd00da32ad12afa8b11a) / [05a53b1a…](https://stellar.expert/explorer/testnet/tx/05a53b1af58d620104a383c2849e0c9b66596ebf851417cc2a6746de80773176) |
+| **settle_series**: 0.1129957 = median(Reflector TWAP 0.113033, Chainlink 0.112996, RedStone 0.112941), rule Median, nothing rejected | [01ffb57c…](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
+| **claim** position 3: holder 0.22044 USDC = (0.1152 − 0.1129957) × 100, writer (maker vault) 11.29956 USDC | [622d8b51…](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
+
+Positions 1 and 2 expire 2026-12-17 08:00 UTC, and the keeper is not running yet. To settle them by hand after 08:02 UTC: `record_fixing` from 07:30, then `settle_expiry` + `claim`.
 
 ## External IDs we depend on (testnet)
 - USDC (Circle) SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`)
@@ -18,17 +47,20 @@ None deployed yet.
 - Reflector CEX `CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63`
 - RedStone multi-feed `CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3`
 - Chainlink proxy `CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4` (XLM `017be2f55a000332…`, BTC `01a0b4d920000332…`)
-- Pyth Pro verifier `CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52` (needs API key)
+- Pyth Pro verifier `CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52` (our token: BTC/ETH only, not XLM)
 - Noether market `CBHHWFAYLB3SXJCE232DC6WNSK74IBEOROAGCI2AFBA2H5NQOH2KYKNN`, Noether test USDC `CA63EPM4EEXUVUANF6FQUJEJ37RWRYIXCARWFXYUMPP7RLZWFNLTVNR4`
 - OZ spending-limit policy `CC3CEYQAP6NPNFIYSWL5MVZRCPJZGWX4XO7WDEJOUVGO2FZX5OONYPA5`; account WASM `c514d35e…b9e1`
 
-## Tx hashes
-None yet (recon was read-only).
+## Divergences from the design
+See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
-See the decisions list in the session-1 report: Channels API key, Pyth key, LLM API key, hosting, Q1/Q2.
+- Pyth Pro entitlement for XLM (feed 23), if we want Pyth as the preferred XLM source. BTC already works.
+- Aiven Runtime access confirmation (limited availability) before deploying services.
 
-## Next (session 2)
-1. Contracts workspace: `market` + `oracle_guard` (sdk 30) with unit tests; `ombrelle_policy` (sdk 28, stellar-accounts =0.8.0).
-2. Seed Circle USDC via DEX path payment for mm/user1/agent.
-3. Deploy to testnet, first RFQ fill end-to-end, record tx hashes here.
+## Next (session 3)
+1. Keeper: daily grid listing, `record_fixing` every 5 min in the window, `submit_pyth` for BTC at T, settle + claim, `extend_ttl`, alerts. This settles positions 1–2.
+2. Quoter (Python 3.12/uv): GARCH + smile for XLM, SVI for BTC, Greeks, caps, RFQ server signing with `ombrelle-mm-signer`, Noether hedge adapter.
+3. `ombrelle_policy` (sdk 28, OZ stellar-accounts 0.8.0) + agent.
+4. Indexer (Postgres) + dashboard + app (passkeys, Channels relayer).
+5. BTC TEST MODE run with Pyth `submit_pyth` on testnet.

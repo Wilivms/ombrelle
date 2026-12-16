@@ -17,31 +17,40 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 
 ## Contracts
 
-### market
-- **Series** `(underlying ∈ {XLM, BTC}, kind ∈ {Call, Put}, strike, expiry_ts)`, in persistent storage.
-  - `list_series` is permissionless but bounded by rules: the expiry must be on the schedule grid (daily 08:00 UTC, weekly Fri 08:00 UTC) and the strike must be on the grid around spot.
-  - The keeper auto-lists the next N expiries every day; nothing is hard-coded.
-- **Quote** (signed off-chain by the MM ed25519 key registered on-chain): `{market_id, series_id | spread legs, side, size, price (USDC per contract), quote_expiry_ts, nonce, taker: Option<Address>}`.
-  - The signed message is `sha256(network_id ‖ market_contract ‖ XDR(quote))`.
-- **`fill_rfq(taker, quote, sig)`** runs these steps:
-  1. `taker.require_auth()`.
-  2. Verify the signature: `env.crypto().ed25519_verify`.
-  3. Check the quote is unexpired (ledger timestamp) and its nonce is unused. Nonces live in temporary storage with TTL past quote expiry.
-  4. Check the taker matches if one is set.
-  5. Check per-series caps.
-  6. Move USDC atomically: premium taker→MM (or MM→taker when the user writes), plus writer collateral into the market escrow.
-  7. Record the position and emit an event.
-- **Collateral**:
-  - call writer: XLM-call covered by XLM, or USDC = notional cap (call max payoff is uncapped for cash, so calls written for cash must be capped spreads, or the call is covered).
-  - Cash-settled long calls require the writer to lock a USDC amount = cap. **Open question Q1.**
-  - put writer: locks `strike × size` USDC.
-  - Spreads (vertical, same underlying and expiry) lock only `max_loss = |K2−K1| × size` (bull/bear). Both legs open in one call and are recorded as one `SpreadPosition`, which cannot be partially closed.
-- **Settlement (pull model)**:
-  1. `settle_series(series)` (permissionless) reads the final fixing from oracle_guard and stores the settlement price.
-  2. Holders/writers call `claim(position)`; the keeper claims on their behalf. This avoids the 200-entry/tx limit.
-- **Storage/TTL**: instance holds config, admin, MM key and oracle_guard address. Persistent holds series, positions and settlements, extended to ≥60 days on write. The keeper calls `extend_ttl(keys)` daily.
+### market (as built, session 2)
+- **Series** `(underlying ∈ {XLM, BTC}, kind ∈ {Call, Put}, strike, expiry)` in persistent storage, keyed by id and by `(underlying, kind, strike, expiry)`. `list_series` is permissionless and idempotent. It requires all of:
+  - expiry on the grid (08:00 UTC, so weekly Fridays are a subset of the dailies), ≥1 h and ≤35 days ahead;
+  - strike on the per-asset tick (XLM 0.005 USD, BTC 500 USD);
+  - strike within 0.5×–2× of the oracle_guard spot (Reflector CEX, ≤15 min old).
+  The keeper lists the grid every day; nothing is hard-coded. `list_test_series` is **TEST MODE**: admin-only, off-grid (e.g. expiry in 5 minutes), flagged `test: true` in storage and in the `series` event.
+- **Quote** `{maker, instrument, side, size, premium (total USDC), valid_until, nonce, taker: Option}`, where instrument ∈ `Put(s) | CoveredCall(s) | CallSpread(lo, hi) | PutSpread(lo, hi)`.
+  - The maker's registered ed25519 key signs `sha256("ombrelle.quote.v1" ‖ network_id ‖ XDR(market address) ‖ XDR(quote))`; `quote_digest` returns it.
+  - A quote is bound to one network and one market deployment (tested).
+- **`fill_rfq(taker, quote, sig)`**, in order:
+  1. `taker.require_auth()`, the only on-chain auth.
+  2. Check paused, ttl ≤ 10 min, expiry, taker match, and self-trade.
+  3. Check the signature, nonce (temporary storage, TTL past `valid_until`), and size bounds.
+  4. Check per-series OI cap (both spread legs count) and the fill cutoff (60 s before expiry).
+  5. Move premium and collateral, then record the position.
+  Failed fills consume nothing.
+- **Maker vault (design change)**: makers pre-fund `maker_deposit`/`maker_withdraw` balances in the market. Premium and collateral for the maker side move inside the contract, so a fill only needs the taker's signature. The maker never signs a transaction, just the quote.
+- **Collateral (D1)**:
+  - put: USDC `K × size`.
+  - covered call: XLM `size`. Payout is in **XLM** worth the intrinsic value at the settlement price, `size × (S−K)/S`, which is always ≤ size.
+  - call/put spreads: USDC `(K2−K1) × size` = max loss. A spread is one position (no leg can be closed alone).
+  - Collateral rounds up and payoff rounds down. Property tests check `payoff ≤ collateral` and conservation of funds.
+- **Settlement (pull)**: `settle_expiry` / `settle_series` (permissionless) call `oracle_guard.finalize` once per (underlying, expiry) and store the price in the market. `claim(position)` is permissionless: it settles if needed, pays the holder its payoff and the writer the rest (a maker writer is credited to its vault). Positions are held to expiry; **no early close** in v1.
+- **Storage/TTL**: positions, series and settlements are persistent, kept alive until expiry + 60 days on every write; the keeper calls `extend_ttl(series_ids, position_ids)`.
+- **Admin**: `set_config`, `set_params`, `set_paused` (fills and listing only; claims always work), `register_maker`/`remove_maker`, `upgrade`, `set_admin`. Hand-written, not OZ: see "Divergences" below.
 
-### oracle_guard
+### oracle_guard (as built)
+`record_fixing` and `finalize` implement the rules below. Extra parameters not in the original design:
+- `finalize_delay_secs` = 120: `finalize` is refused until T+120 s, so the keeper can `submit_pyth` the exact-T Pyth update before anyone can lock a settlement without it.
+- `min_twap_buckets` = 4 (of 7) for a usable Reflector TWAP.
+- `spot_max_age_secs` = 900 for listing.
+Pyth is enabled for BTC (feed 1) only: our Pyth Pro token is **not entitled to XLM (feed 23)**. XLM settles on Reflector + Chainlink + RedStone.
+
+### oracle_guard (design)
 Sources: Reflector CEX (`price(asset, ts)` 5-min buckets), Chainlink (`latest_round` / `get_round`), RedStone (`read_price_data_for_feed`), and optionally Pyth Pro (`verify_update` with a signed update at exactly T).
 
 All prices are normalised to 1e14 fixed point. Each source is converted with its own decimals (14 / 18 / 8 / exp −8) and its own timestamp unit (s / s / **ms** / µs).
@@ -119,13 +128,18 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
 - Secrets go in Aiven service env vars, never in the repo.
 
 ## Risks and open questions
-- **R1 Testnet reset** in Jan 2027 (possible with ≥2 weeks' notice; none announced). Mitigation: `scripts/redeploy.sh` + reseed + keeper detection.
+- **R1 Testnet reset** in Jan 2027 (possible with ≥2 weeks' notice; none announced). Mitigation: `scripts/deploy.sh` (idempotent; redeploys what is gone) + reseed + keeper detection.
 - **R2 Sparse push feeds**: Chainlink XLM gaps up to 4.7 h, BTC 7.8 h. Mitigations: on-chain fixings, a Reflector 5-min TWAP as backbone, `max_age` per source, delayed-settlement fallback.
 - **R3 Reflector 24 h retention**: settlement data must be recorded or settled within 24 h. The keeper's `record_fixing` solves this, and anyone can call it.
 - **R4 Version split**: OZ stellar-accounts 0.8.0 (audited) is on soroban-sdk 28, while our contracts are on 30. The policy crate goes in its own workspace. The Pyth crate is on sdk 26, so we call the verifier raw.
 - **R5 Noether dependency**: unaudited, testnet only, own test USDC. The quoter must degrade gracefully.
 - **R6 Smart-account auth tree**: the USDC transfer sub-context needs its own rule and policy (rule B). Must be tested end-to-end on testnet early.
 - **R7 Channels fee cap** per key per 24 h (number unpublished). Monitor `FEE_LIMIT_EXCEEDED`, and fall back to a self-funded fee-bump from `ombrelle-admin`.
-- Q1: covered calls only in XLM (collateral XLM), or also cash-settled calls with USDC cap (= call spread)? Recommendation: cash calls only as call spreads; naked calls only XLM-covered.
-- Q2: oracle parameters (`max_age` 8 h, `max_dev` 1.5 %, window 30 min) need sign-off.
-- Q3: hosting choice and budget.
+
+## Divergences from the design (session 2)
+- **No OpenZeppelin crates in `market`/`oracle_guard`**: every released OZ stellar-contracts version (0.8.0, 0.9.0-rc.1) pins soroban-sdk 28, while testnet and our contracts are on 30. Admin, pause and upgrade are small hand-written guards with tests. Alternative: move the workspace to sdk 28 to use audited OZ 0.8.0.
+- **Pyth XLM not available** (token entitlement), see above.
+- **finalize_delay** added (see oracle_guard).
+- **Maker vault** instead of pulling from the maker's wallet on each fill.
+- **Covered-call payout in XLM** (not USDC), and **no early close** in v1.
+- `FixingData` stores optional values as 0/1-element vectors (a soroban testutils limitation with nested `Option<struct>`).
