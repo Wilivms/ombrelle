@@ -118,12 +118,6 @@ Agreement at 21:00 UTC, XLM: Reflector 0.113137 / RedStone 0.112954 / Chainlink 
 **Recommendation:** Reflector (TWAP via `price(asset, ts)`) + Chainlink + RedStone as three independent sources; Pyth as a fourth, exact-time source if we get a key. Push feeds are deviation-triggered, so a value up to several hours old is normal and does not by itself mean the feed has failed. See the staleness rules in architecture.md.
 
 
-**Run 2** (60 min, 2026-12-16 21:23–22:23 UTC, `docs/data/oracle-poll-2026-12-16-run2.csv`):
-- Reflector CEX updated every 300 s exactly (13 buckets) for XLM and BTC.
-- Chainlink XLM had 2 updates (gaps 50 and 23 min); RedStone XLM matched them within about 30 s.
-- Chainlink BTC and RedStone BTC each had 1 update in the hour; the gap to the previous one was 97 and 83 min.
-- At the end of the run, the deviation-triggered feeds were 30 min old (XLM) and 56 min old (BTC). This confirms the per-source `max_age` of 8 h and the Reflector TWAP as backbone.
-- The same three sources settled the TEST MODE series at 22:20 UTC within 0.08 % of each other.
 
 ## 4. Testnet USDC (Circle)
 
@@ -215,4 +209,11 @@ Run 1 (`docs/data/oracle-poll-2026-12-16.csv`): 36 polls over **19 min** (cut sh
 | Chainlink | XLM | 1 (no new update) | — | 42 min |
 | Chainlink | BTC | 1 (no new update) | — | 92 min |
 
-This is consistent with the 7-day history above: Reflector runs on a fixed 5-min cadence, while RedStone and Chainlink are deviation-triggered and often an hour or more old. Run 2 (full 60 min, `oracle-poll-2026-12-16-run2.csv`) is in progress, and STATUS.md will note its result.
+This is consistent with the 7-day history above: Reflector runs on a fixed 5-min cadence, while RedStone and Chainlink are deviation-triggered and often an hour or more old.
+
+**Run 2** (60 min, 2026-12-16 21:23–22:23 UTC, `docs/data/oracle-poll-2026-12-16-run2.csv`):
+- Reflector CEX updated every 300 s exactly (13 buckets) for XLM and BTC.
+- Chainlink XLM had 2 updates (gaps 50 and 23 min); RedStone XLM matched them within about 30 s.
+- Chainlink BTC and RedStone BTC each had 1 update in the hour; the gap to the previous one was 97 and 83 min.
+- At the end of the run, the deviation-triggered feeds were 30 min old (XLM) and 56 min old (BTC). This confirms the per-source `max_age` of 8 h and the Reflector TWAP as backbone.
+- The same three sources settled the TEST MODE series at 22:20 UTC within 0.08 % of each other.
