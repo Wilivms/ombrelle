@@ -197,4 +197,14 @@ Sources: https://docs.openzeppelin.com/stellar-contracts/accounts/{smart-account
 
 ## Live poll results
 
-_(filled in from `docs/data/oracle-poll-2026-12-16.csv` when the 60-min run ends)_
+Run 1 (`docs/data/oracle-poll-2026-12-16.csv`): 36 polls over **19 min** (cut short by a session restart).
+
+| Source | Asset | Distinct updates in 19 min | Gap | Age of value seen (max) |
+|---|---|---|---|---|
+| Reflector CEX | XLM / BTC | 5 / 5 | exactly 300 s | 323 s |
+| RedStone | XLM | 1 (no new update) | — | 41 min |
+| RedStone | BTC | 1 (no new update) | — | 78 min |
+| Chainlink | XLM | 1 (no new update) | — | 42 min |
+| Chainlink | BTC | 1 (no new update) | — | 92 min |
+
+This is consistent with the 7-day history above: Reflector runs on a fixed 5-min cadence, while RedStone and Chainlink are deviation-triggered and often an hour or more old. Run 2 (full 60 min, `oracle-poll-2026-12-16-run2.csv`) is in progress, and STATUS.md will note its result.
