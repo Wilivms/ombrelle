@@ -1,0 +1,20 @@
+{
+  "sentence": "protect 0.01 BTC against a drop of more than 15% for two weeks",
+  "ctx": {
+    "today": "2026-12-17",
+    "holdings": {
+      "XLM": 2000,
+      "USDC": 50
+    },
+    "spot": {
+      "XLM": 0.113,
+      "BTC": 44000
+    }
+  },
+  "model": "claude-opus-5-5",
+  "intent": {
+    "decision": "refuse",
+    "message": "Your smart account holds no BTC (only 2000 XLM and 50 USDC), so buying BTC puts would be speculation rather than a hedge. Deposit BTC first, or I can protect your XLM instead.",
+    "policy": null
+  }
+}

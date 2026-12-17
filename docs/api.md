@@ -211,3 +211,92 @@ Current model parameters:
 { "ok": true, "maker": "G...", "market": "C...", "signer": "G...", "models": { "xlm_asof": 1797467880.3, "btc_asof": 1797467880.3 },
   "book_age_s": 7.2, "degraded": false, "degraded_reason": "", "errors": {} }
 ```
+
+## Agent: `http://localhost:8784` (env `AGENT_PORT`)
+The protection agent (`agent/`) has two parts:
+- **Intent:** Claude (`claude-opus-5-5`, structured outputs) turns one sentence into a **draft** policy. Code then validates the draft and compares it with the smart account's on-chain limits.
+- **Executor:** every 5 min it runs the active policies: RFQ, best quote, fill through the smart account under rules A/B/C, gasless via Channels.
+
+The LLM never enforces anything. Hard limits live in the account's policy contracts.
+
+Numbers in policy objects are decimal strings (sizes, budgets) or fractions of spot (`*_pct`).
+
+### `POST /intent`
+```json
+{ "sentence": "protect half my XLM until March", "account": "C... (optional, default: the demo smart account)", "rules": { "market": 1, "usdc": 2, "xlm": 3 } }
+```
+`rules` holds the smart account's context-rule ids: A (market), B (USDC transfer to the market), C (XLM transfer to the market). It is required unless `account` is the demo account.
+
+The response depends on `decision`:
+- **`policy`**: a draft was stored.
+  ```json
+  { "decision": "policy", "message": "I'll buy puts protecting half your XLM (1,250 XLM) ... until 2027-03-01.", "model": "claude-opus-5-5",
+    "policy": { "id": "uuid", "account": "C...", "status": "draft", "sentence": "...", "message": "...", "model": "claude-opus-5-5",
+                "strategy": "protective_put", "asset": "XLM", "size": "1250.0000000", "put_strike_pct": 0.9, "call_strike_pct": null,
+                "start": 1797468400, "end": 1803945599, "end_iso": "2027-03-01T23:59:59.000Z", "max_premium_per_week": "1.4200000",
+                "rules": { "market": 1, "usdc": 2, "xlm": 3 }, "created_at": "...", "activated_at": null, "last_run_at": null },
+    "draft": { "strategy": "protective_put", "asset": "XLM", "size_mode": "fraction", "size_value": 0.5, "put_strike_pct": null,
+               "call_strike_pct": null, "end_date": "2027-03-01", "max_premium_per_week_usdc": null },
+    "required_limits": { "trades": ["buy_put"], "asset": "XLM", "maxExpiry": 1803945599, "premiumPerWeek": 1.42 },
+    "installed_limits": { "allowedTrades": 9, "assets": [ { "asset": "XLM", "maxSizePerFill": 2000, "maxSizePerPeriod": 5000 } ],
+                          "maxPremiumPerFill": 20, "maxPremiumPerPeriod": 50, "periodLedgers": 120960, "maxExpiry": 1800058762 },
+    "coverage_problems": [] }
+  ```
+  - `draft` is the model's raw output.
+  - `policy` is what the code validated and resolved, e.g. a fraction of holdings turned into a size.
+  - `coverage_problems` is non-empty when the on-chain rule does not allow the policy. The owner must first install or extend the rules (a passkey signature in the front).
+- **`clarify`**: the model needs more information. `message` is the question to show.
+  ```json
+  { "decision": "clarify", "message": "How much of your 2000 XLM would you like to protect, and until when?", "model": "claude-opus-5-5" }
+  ```
+- **`refuse`**: out of scope (leverage, other assets, transfers...). `message` explains why.
+- **`invalid`**: the model produced a policy, but validation failed.
+  ```json
+  { "decision": "invalid", "message": "...", "problems": ["covered calls need the XLM in the account (2500 XLM held)"], "draft": { "...": "..." } }
+  ```
+
+Policy rules:
+- `strategy` is one of `protective_put`, `covered_call_weekly` or `collar`.
+- Covered calls and collars are XLM only.
+- The executor never picks an expiry past min(`end`, on-chain `max_expiry`).
+
+### `POST /policies/:id/activate`
+- Moves a `draft` or `paused` policy to `active` and returns the policy object.
+- **409** `{ "error": "onchain_limits_missing", "problems": [...], "required_limits": {...} }` if the account's rule A does not cover the policy.
+
+### `POST /policies/:id/pause`, `POST /policies/:id/cancel`
+Stop the executor for this policy. Open positions are not closed: they settle at their expiry.
+
+### `POST /policies/:id/run`
+Runs one executor cycle now, for an `active` policy. Returns `{ "decisions": [Decision...] }`.
+
+### `GET /policies[?account=C...]`
+Returns `{ "policies": [policy object...] }`, newest first.
+
+### `GET /policies/:id`
+Returns the policy object plus `decisions` (the last 20).
+
+### `GET /policies/:id/decisions[?limit=200]`
+Returns the decision log, newest first. Every executor step is logged with its reason:
+```json
+{ "decisions": [ {
+  "ts": 1797468416, "policy": "uuid", "kind": "fill",
+  "reason": "protect 750 of 750 unprotected XLM (target 1250) below 90 % of spot 0.1134; best of 4 quote(s): lowest premium per day (0.0557 USDC/day, 0.0725023 USDC to 2026-12-18T08:00:00.000Z)",
+  "leg": { "side": "buy", "type": "Put", "size": 750 },
+  "chosen": { "series": 23, "expiry": 1797580800, "strike": 0.1, "premium": 0.0725023, "nonce": "1797468408670221" },
+  "alternatives": [ { "series": 37, "expiry": 1797667200, "strike": 0.1, "premium": 0.1625829 },
+                    { "series": 16, "expiry": 1797580800, "strike": 0.1, "premium": null, "error": "series_cap" } ],
+  "tx": "6b518c79...", "via": "channels", "status": "confirmed" } ] }
+```
+`kind` is one of:
+- `fill`
+- `skip`: nothing to do, with the reason.
+- `no_quote`: every quote was refused or over budget.
+- `rejected`: the smart-account policy refused the fill on-chain.
+- `error`
+- `activated`, `paused`, `ended`
+
+### `GET /health`
+```json
+{ "ok": true, "started_at": "...", "last_cycle": "...", "active_policies": 2, "default_account": "C..." }
+```

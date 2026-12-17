@@ -1,0 +1,29 @@
+{
+  "sentence": "put a collar on all my XLM for the next two weeks",
+  "ctx": {
+    "today": "2026-12-17",
+    "holdings": {
+      "XLM": 2000,
+      "USDC": 50
+    },
+    "spot": {
+      "XLM": 0.113,
+      "BTC": 44000
+    }
+  },
+  "model": "claude-opus-5-5",
+  "intent": {
+    "decision": "policy",
+    "message": "Collar on all your XLM (2000 XLM): buy protective puts financed by selling covered calls, rolled until 2026-12-31, with default strikes and no premium cap.",
+    "policy": {
+      "strategy": "collar",
+      "asset": "XLM",
+      "size_mode": "fraction",
+      "size_value": 1,
+      "put_strike_pct": null,
+      "call_strike_pct": null,
+      "end_date": "2026-12-31",
+      "max_premium_per_week_usdc": null
+    }
+  }
+}

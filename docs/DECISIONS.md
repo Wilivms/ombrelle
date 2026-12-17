@@ -116,3 +116,43 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
   - `scripts/quote.mjs` (fixed premium) is removed.
   - `scripts/rfq-fill.ts` asks the quoter, verifies the quote (digest + the maker key read from the market), and fills it.
   - `scripts/lib/quote.mjs` stays only for the TEST MODE script, because the quoter refuses test series.
+
+## Phase 5: protection agent (2026-12-17, overnight)
+
+### C1. Claude Opus 5.5 with structured outputs, effort low, server-side fallbacks
+- **Choice:**
+  - `claude-opus-5-5` (the current default model) via `client.beta.messages.parse`, with a zod schema as `output_config.format`.
+  - `effort: "low"`: one-shot extraction.
+  - `fallbacks: "default"` (beta `server-side-fallback-2026-07-01`): if the model declines, the API re-runs the request on a fallback model inside the same call.
+  - The model returns `decision` = policy | clarify | refuse, plus a message.
+- **Why:** structured outputs guarantee schema-valid JSON. Clarification and refusal are first-class outcomes, not errors.
+- **Alternative:** strict tool use. It is equivalent, but forced `tool_choice` returns a 400 on Opus 5.5.
+
+### C2. The model proposes, code validates, the chain enforces
+- **Choice:** three layers.
+  1. The draft is validated in code:
+     - sizes are resolved from real balances;
+     - strike levels must be 70–100 % (puts) or 100–150 % (calls) of spot;
+     - the end date must be 1–120 days away;
+     - the weekly budget must not exceed the USDC held;
+     - covered calls are XLM only, and need the XLM to be in the account.
+  2. Activation requires the account's on-chain rule A to cover the policy.
+  3. Fills go through rules A/B/C, so any breach is rejected on-chain (Phase 3 proofs).
+- **Why:** CLAUDE.md: "limits enforced on-chain by the smart account policy, never by the LLM".
+
+### C3. Executor policy
+- **Choice:** every 5 min, for each active policy:
+  - **Protective put:** cover `size` minus live puts already held. Puts are struck at the highest listed strike ≤ spot × pct.
+  - **Covered call:** one open at a time, struck at the lowest strike ≥ spot × pct.
+  - **Candidates:** every listed expiry from 12 h out up to min(policy end, on-chain `max_expiry`). The agent requests an RFQ for each. It keeps the **lowest premium per day** when buying, or the **highest** when selling, within the weekly budget and the per-fill cap.
+  - **Rolling:** when a position expires it stops counting, and the next cycle buys or sells again.
+  - **Fills the indexer hasn't seen yet** count for 10 min, so a fill is not repeated.
+  - **Submission:** Channels first. If the relayer fails, the agent pays the fee itself (risk 13).
+- **Why:** expiries are daily and listed 5 days ahead. "Weekly" therefore becomes a roll at each expiry of an up-to-5-day call.
+
+### C4. Recorded LLM fixtures
+- **Choice:** `agent/test/record-fixtures.ts` records real Claude responses for 8 sentences (including French, vague, leverage, withdrawal and BTC-not-held). The tests replay them with `FixtureModel`, so they run offline and under faketime.
+
+### C5. "The user signs once"
+- **Choice:** the owner's one signature is the install of rules A/B/C (passkey, done by the front). Policies inside those limits are activated without another signature. A policy outside them returns 409 with the limits to install.
+- **Why:** the agent never holds a key that can exceed what the owner signed.

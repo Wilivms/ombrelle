@@ -1,0 +1,29 @@
+{
+  "sentence": "protect half my XLM until March",
+  "ctx": {
+    "today": "2026-12-17",
+    "holdings": {
+      "XLM": 2000,
+      "USDC": 50
+    },
+    "spot": {
+      "XLM": 0.113,
+      "BTC": 44000
+    }
+  },
+  "model": "claude-opus-5-5",
+  "intent": {
+    "decision": "policy",
+    "message": "I'll buy puts protecting half of your XLM (1000 XLM) against a fall, rolled at each expiry until 2027-03-01. No strike level or weekly budget was set, so defaults apply.",
+    "policy": {
+      "strategy": "protective_put",
+      "asset": "XLM",
+      "size_mode": "fraction",
+      "size_value": 0.5,
+      "put_strike_pct": null,
+      "call_strike_pct": null,
+      "end_date": "2027-03-01",
+      "max_premium_per_week_usdc": null
+    }
+  }
+}

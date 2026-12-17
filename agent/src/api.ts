@@ -1,0 +1,136 @@
+// Agent HTTP API (shapes documented in docs/api.md).
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { Chain, Rules } from "./chainio.ts";
+import { runPolicy } from "./executor.ts";
+import type { IntentModel } from "./llm.ts";
+import { coverageProblems, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
+import type { PolicyRecord, Store } from "./store.ts";
+
+export interface Ctx {
+  chain: Chain;
+  store: Store;
+  model: IntentModel;
+  defaults: { account: string; rules: Rules };
+  startedAt: string;
+  lastCycle: () => string | null;
+}
+
+export class HttpError extends Error {
+  readonly status: number;
+  readonly body: unknown;
+  constructor(status: number, body: unknown) {
+    super(`HTTP ${status}`);
+    this.status = status;
+    this.body = body;
+  }
+}
+
+const view = (p: PolicyRecord) => ({
+  id: p.id, account: p.account, status: p.status, sentence: p.sentence, message: p.message, model: p.model,
+  strategy: p.policy.strategy, asset: p.policy.asset, size: p.policy.size.toFixed(7),
+  put_strike_pct: p.policy.putStrikePct, call_strike_pct: p.policy.callStrikePct,
+  start: p.policy.start, end: p.policy.end, end_iso: new Date(p.policy.end * 1000).toISOString(),
+  max_premium_per_week: p.policy.maxPremiumPerWeek.toFixed(7),
+  rules: p.rules, created_at: p.created_at, activated_at: p.activated_at, last_run_at: p.last_run_at,
+});
+
+async function readBody(req: IncomingMessage): Promise<any> {
+  let s = "";
+  for await (const c of req) s += c;
+  if (!s) return {};
+  try {
+    return JSON.parse(s);
+  } catch {
+    throw new HttpError(400, { error: "bad_json" });
+  }
+}
+
+export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMessage): Promise<{ status: number; body: unknown }> {
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const parts = path.split("/").filter(Boolean);
+
+  if (method === "GET" && path === "/health") {
+    const active = ctx.store.list().filter((p) => p.status === "active").length;
+    return { status: 200, body: { ok: true, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account } };
+  }
+
+  if (method === "POST" && path === "/intent") {
+    const b = await readBody(req);
+    if (typeof b.sentence !== "string" || !b.sentence.trim() || b.sentence.length > 500) throw new HttpError(400, { error: "sentence (1-500 chars) required" });
+    const account: string = b.account ?? ctx.defaults.account;
+    const rules: Rules | undefined = b.rules ?? (account === ctx.defaults.account ? ctx.defaults.rules : undefined);
+    if (!rules) throw new HttpError(400, { error: "rules {market, usdc, xlm} required for this account" });
+    const now = ctx.chain.now();
+    const [holdings, xlm, btc] = await Promise.all([ctx.chain.balances(account), ctx.chain.spot("XLM"), ctx.chain.spot("BTC")]);
+    const today = new Date(now * 1000).toISOString().slice(0, 10);
+    const { intent, model } = await ctx.model.parse(b.sentence, { today, holdings, spot: { XLM: xlm, BTC: btc } });
+    if (intent.decision !== "policy" || !intent.policy) return { status: 200, body: { decision: intent.decision, message: intent.message, model } };
+    let policy;
+    try {
+      policy = validateDraft(intent.policy, holdings, intent.policy.asset === "XLM" ? xlm : btc, now, b.sentence);
+    } catch (e) {
+      if (e instanceof PolicyRejected) return { status: 200, body: { decision: "invalid", message: intent.message, problems: e.problems, draft: intent.policy, model } };
+      throw e;
+    }
+    const installed = await ctx.chain.installed(account, rules.market);
+    const rec = ctx.store.create({ account, rules, sentence: b.sentence, message: intent.message, model, draft: intent.policy, policy });
+    return {
+      status: 200,
+      body: {
+        decision: "policy", message: intent.message, model, policy: view(rec), draft: intent.policy,
+        required_limits: requiredLimits(policy), installed_limits: installed, coverage_problems: coverageProblems(policy, installed),
+      },
+    };
+  }
+
+  if (method === "GET" && path === "/policies") {
+    return { status: 200, body: { policies: ctx.store.list(url.searchParams.get("account") ?? undefined).map(view) } };
+  }
+
+  if (parts[0] === "policies" && parts[1]) {
+    const rec = ctx.store.get(parts[1]);
+    if (!rec) throw new HttpError(404, { error: "not_found" });
+    const action = parts[2];
+    if (method === "GET" && !action) return { status: 200, body: { ...view(rec), decisions: ctx.store.decisions(rec.id, 20) } };
+    if (method === "GET" && action === "decisions") return { status: 200, body: { decisions: ctx.store.decisions(rec.id, Number(url.searchParams.get("limit") ?? 200)) } };
+    if (method === "POST" && action === "activate") {
+      if (!["draft", "paused"].includes(rec.status)) throw new HttpError(409, { error: `policy is ${rec.status}` });
+      const installed = await ctx.chain.installed(rec.account, rec.rules.market);
+      const problems = coverageProblems(rec.policy, installed);
+      if (problems.length) throw new HttpError(409, { error: "onchain_limits_missing", problems, required_limits: requiredLimits(rec.policy) });
+      ctx.store.update(rec.id, { status: "active", activated_at: rec.activated_at ?? new Date().toISOString() });
+      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "activated", reason: "on-chain limits cover the policy" });
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && (action === "pause" || action === "cancel")) {
+      ctx.store.update(rec.id, { status: action === "pause" ? "paused" : "cancelled" });
+      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "paused", reason: `${action} requested; open positions settle at their own expiry` });
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && action === "run") {
+      if (rec.status !== "active") throw new HttpError(409, { error: `policy is ${rec.status}` });
+      const decisions = await runPolicy(ctx.chain, ctx.store, rec);
+      return { status: 200, body: { decisions } };
+    }
+  }
+  throw new HttpError(404, { error: "not_found" });
+}
+
+export async function serve(ctx: Ctx, req: IncomingMessage, res: ServerResponse) {
+  res.setHeader("access-control-allow-origin", "*");
+  res.setHeader("access-control-allow-headers", "content-type");
+  res.setHeader("access-control-allow-methods", "GET, POST, OPTIONS");
+  if (req.method === "OPTIONS") return void res.writeHead(204).end();
+  let status = 200;
+  let body: unknown;
+  try {
+    ({ status, body } = await handle(ctx, req.method ?? "GET", new URL(req.url ?? "/", "http://x"), req));
+  } catch (e) {
+    if (e instanceof HttpError) ({ status, body } = e);
+    else {
+      status = 500;
+      body = { error: "internal", detail: String((e as Error).message).slice(0, 300) };
+    }
+  }
+  res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(body));
+}

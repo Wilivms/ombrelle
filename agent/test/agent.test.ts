@@ -1,0 +1,249 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Readable } from "node:stream";
+import type { IncomingMessage } from "node:http";
+import { FixtureModel } from "../src/llm.ts";
+import { coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
+import { pickBest, plan, type SeriesInfo } from "../src/planner.ts";
+import { runPolicy } from "../src/executor.ts";
+import { Store } from "../src/store.ts";
+import { handle, HttpError, type Ctx } from "../src/api.ts";
+import type { Chain, Rules } from "../src/chainio.ts";
+import { RfqRejected } from "../../shared/src/rfq.ts";
+import { SimulationError } from "../../shared/src/smartaccount.ts";
+import { CTX, SENTENCES } from "./sentences.ts";
+
+const FIX = new URL("./fixtures/", import.meta.url).pathname;
+const model = new FixtureModel(readdirSync(FIX).map((f) => join(FIX, f)));
+const T0 = Date.UTC(2026, 11, 17, 1, 0, 0) / 1000; // fixtures were recorded on 2026-12-17
+const DAY = 86400;
+
+// ------------------------------------------------------------- fixtures + validation
+test("recorded intents: policies, clarification and refusals", async () => {
+  const d = async (k: keyof typeof SENTENCES) => (await model.parse(SENTENCES[k])).intent;
+  assert.equal((await d("protect_half_until_march")).decision, "policy");
+  assert.equal((await d("covered_call_weekly")).policy?.strategy, "covered_call_weekly");
+  assert.equal((await d("collar_two_weeks")).policy?.strategy, "collar");
+  assert.equal((await d("french_budget")).policy?.max_premium_per_week_usdc, 3);
+  assert.equal((await d("vague")).decision, "clarify");
+  for (const k of ["leverage", "withdraw", "btc_units"] as const) {
+    const i = await d(k);
+    assert.equal(i.decision, "refuse", k);
+    assert.equal(i.policy, null);
+  }
+});
+
+test("drafts are validated in code, not trusted", async () => {
+  const half = (await model.parse(SENTENCES.protect_half_until_march)).intent.policy!;
+  const p = validateDraft(half, CTX.holdings, 0.113, T0, "x");
+  assert.equal(p.size, 1000);
+  assert.equal(p.putStrikePct, 0.9);
+  assert.equal(new Date(p.end * 1000).toISOString(), "2027-03-01T23:59:59.000Z");
+  assert.ok(p.maxPremiumPerWeek > 0 && p.maxPremiumPerWeek <= CTX.holdings.USDC);
+  const cc = validateDraft((await model.parse(SENTENCES.covered_call_weekly)).intent.policy!, CTX.holdings, 0.113, T0, "x");
+  assert.equal(cc.callStrikePct, 1.1);
+  assert.equal(cc.putStrikePct, null);
+
+  const bad = (over: object) => assert.throws(() => validateDraft({ ...half, ...over }, CTX.holdings, 0.113, T0, "x"), PolicyRejected);
+  bad({ strategy: "covered_call_weekly", asset: "BTC", size_mode: "units", size_value: 0.1 }); // covered calls are XLM only
+  bad({ size_value: 1.5 }); // fraction > 1
+  bad({ end_date: "2026-12-01" }); // in the past
+  bad({ end_date: "2027-12-31" }); // too long
+  bad({ put_strike_pct: 0.5 }); // too far OTM
+  bad({ strategy: "covered_call_weekly", size_mode: "units", size_value: 5000 }); // more XLM than held
+  bad({ max_premium_per_week_usdc: 500 }); // budget above USDC held
+});
+
+const INSTALLED: InstalledLimits = {
+  allowedTrades: 1 | 8, assets: [{ asset: "XLM", maxSizePerFill: 2000, maxSizePerPeriod: 5000 }],
+  maxPremiumPerFill: 20, maxPremiumPerPeriod: 50, periodLedgers: 120960, maxExpiry: T0 + 30 * DAY,
+};
+
+test("activation needs the on-chain rule to cover the policy", async () => {
+  const collar = validateDraft((await model.parse(SENTENCES.collar_two_weeks)).intent.policy!, CTX.holdings, 0.113, T0, "x");
+  assert.deepEqual(coverageProblems(collar, INSTALLED), []);
+  assert.match(coverageProblems(collar, { ...INSTALLED, allowedTrades: 1 }).join(), /sell_covered_call/);
+  assert.match(coverageProblems(collar, { ...INSTALLED, assets: [] }).join(), /XLM/);
+});
+
+// ------------------------------------------------------------------- planner
+const now = () => Date.now() / 1000; // real (faketime-shifted) clock
+const expiries = (t: number) => {
+  const first = Math.floor(t / DAY) * DAY + 8 * 3600;
+  return [0, 1, 2, 3, 4, 5].map((i) => first + i * DAY).filter((e) => e - t >= 3600).slice(0, 5);
+};
+function grid(t: number, spot = 0.113): SeriesInfo[] {
+  let id = 1;
+  return expiries(t).flatMap((e) =>
+    [-3, -2, -1, 0, 1, 2, 3].flatMap((i) =>
+      (["call", "put"] as const).map((kind) => ({ id: id++, asset: "XLM" as const, kind, strike: Math.round((spot + i * 0.005) * 1e4) / 1e4, expiry: e })),
+    ),
+  );
+}
+const policy = (o: Partial<Policy> = {}): Policy => ({
+  strategy: "protective_put", asset: "XLM", size: 1000, putStrikePct: 0.9, callStrikePct: null, start: now(), end: now() + 30 * DAY,
+  maxPremiumPerWeek: 5, sentence: "", ...o,
+});
+
+test("planner: puts at or below the protection level, within tenor and limits", () => {
+  const t = now();
+  const series = grid(t);
+  const pl = plan({ policy: policy(), now: t, spot: 0.113, series, positions: [], maxExpiry: t + 3 * DAY, maxSizePerFill: 600, xlmFree: 2500 });
+  assert.equal(pl.legs.length, 1);
+  const leg = pl.legs[0];
+  assert.equal(leg.size, 600); // capped per fill
+  assert.ok(leg.candidates.length >= 1);
+  for (const c of leg.candidates) {
+    assert.equal(c.kind, "put");
+    assert.ok(c.strike <= 0.113 * 0.9 + 1e-12);
+    assert.ok(c.expiry >= t + 12 * 3600 && c.expiry <= t + 3 * DAY);
+    // the highest such strike for that expiry
+    assert.ok(!series.some((s) => s.expiry === c.expiry && s.kind === "put" && s.strike > c.strike && s.strike <= 0.113 * 0.9 + 1e-12));
+  }
+});
+
+test("planner: covered positions are not bought twice; one covered call at a time", () => {
+  const t = now();
+  const series = grid(t);
+  const covered = [{ id: "9", instrument: "Put" as const, asset: "XLM" as const, expiry: t + DAY, size: 1000, takerSide: "buy" as const, strike: 0.1 }];
+  assert.equal(plan({ policy: policy(), now: t, spot: 0.113, series, positions: covered, maxExpiry: t + 9 * DAY, maxSizePerFill: 2000, xlmFree: 2500 }).legs.length, 0);
+  // expired protection no longer counts: roll
+  const expired = [{ ...covered[0], expiry: t - 60 }];
+  assert.equal(plan({ policy: policy(), now: t, spot: 0.113, series, positions: expired, maxExpiry: t + 9 * DAY, maxSizePerFill: 2000, xlmFree: 2500 }).legs.length, 1);
+  const cc = policy({ strategy: "covered_call_weekly", putStrikePct: null, callStrikePct: 1.05 });
+  const legs = plan({ policy: cc, now: t, spot: 0.113, series, positions: [], maxExpiry: t + 9 * DAY, maxSizePerFill: 2000, xlmFree: 2500 }).legs;
+  assert.equal(legs[0].side, "sell");
+  assert.ok(legs[0].candidates.every((c) => c.kind === "call" && c.strike >= 0.113 * 1.05 - 1e-12));
+  const open = [{ id: "8", instrument: "CoveredCall" as const, asset: "XLM" as const, expiry: t + DAY, size: 1000, takerSide: "sell" as const, strike: 0.12 }];
+  assert.equal(plan({ policy: cc, now: t, spot: 0.113, series, positions: open, maxExpiry: t + 9 * DAY, maxSizePerFill: 2000, xlmFree: 2500 }).legs.length, 0);
+  assert.deepEqual(plan({ policy: policy({ end: t - 1 }), now: t, spot: 0.113, series, positions: [], maxExpiry: t + 9 * DAY, maxSizePerFill: 2000, xlmFree: 2500 }).skipped, ["policy ended"]);
+});
+
+test("pickBest: buyer minimises premium per day, seller maximises it", () => {
+  const t = now();
+  const a = { series: { id: 1, asset: "XLM" as const, kind: "put" as const, strike: 0.1, expiry: t + DAY }, premium: 1 };
+  const b = { series: { ...a.series, id: 2, expiry: t + 4 * DAY }, premium: 2 };
+  assert.equal(pickBest({ side: "buy", type: "Put", size: 1, candidates: [], reason: "" }, [a, b], t)!.series.id, 2);
+  assert.equal(pickBest({ side: "sell", type: "CoveredCall", size: 1, candidates: [], reason: "" }, [a, b], t)!.series.id, 1);
+});
+
+// ------------------------------------------------------------------ executor
+class FakeChain implements Chain {
+  fills: { account: string; series: number; premium: number }[] = [];
+  positionsList: any[] = [];
+  premiumPerUnit = 0.001;
+  failWith: Error | null = null;
+  installedLimits = INSTALLED;
+  now() {
+    return Date.now() / 1000;
+  }
+  async spot() {
+    return 0.113;
+  }
+  async balances() {
+    return { XLM: 2500, USDC: 198 };
+  }
+  async installed() {
+    return { ...this.installedLimits, maxExpiry: this.now() + 30 * DAY };
+  }
+  async series() {
+    return grid(this.now());
+  }
+  async positions() {
+    return this.positionsList;
+  }
+  async quote(req: any) {
+    const s = grid(this.now()).find((x) => x.id === req.instrument.legs[0])!;
+    if (s.expiry - this.now() < 2 * DAY) throw new RfqRejected("series_cap", "test");
+    const days = (s.expiry - this.now()) / DAY;
+    const premium = (this.premiumPerUnit * Number(req.size) * Math.sqrt(days)).toFixed(7);
+    return { quote: { nonce: 1n, size: 0n } as any, signature: Buffer.alloc(64), market: "C", premium, unitPrice: "0", pricing: {}, degraded: false, _series: s.id } as any;
+  }
+  async fill(account: string, _r: Rules, q: any) {
+    if (this.failWith) throw this.failWith;
+    this.fills.push({ account, series: q._series, premium: Number(q.premium) });
+    return { hash: `tx${this.fills.length}`.padEnd(64, "0"), status: "SUCCESS", via: "channels" };
+  }
+}
+
+const RULES = { market: 1, usdc: 2, xlm: 3 };
+function freshStore() {
+  return new Store(mkdtempSync(join(tmpdir(), "agent-")));
+}
+function activeRecord(store: Store, pol: Policy) {
+  const r = store.create({ account: "CACCOUNT", rules: RULES, sentence: "s", message: "m", model: "fixture", draft: {} as any, policy: pol });
+  return store.update(r.id, { status: "active" });
+}
+
+test("executor: requests every candidate, fills the best affordable quote, logs reasons", async () => {
+  const chain = new FakeChain();
+  const store = freshStore();
+  const rec = activeRecord(store, policy({ size: 1000, maxPremiumPerWeek: 10 }));
+  const ds = await runPolicy(chain, store, rec);
+  const fill = ds.find((d) => d.kind === "fill")!;
+  assert.ok(fill, JSON.stringify(ds));
+  assert.equal(chain.fills.length, 1);
+  assert.ok(fill.alternatives!.length >= 2);
+  assert.ok(fill.alternatives!.some((a) => a.error === "series_cap")); // short expiries refused by the (fake) quoter
+  assert.match(fill.reason, /lowest premium per day/);
+  // a second cycle right away does not buy again (pending fill counts until indexed)
+  const again = await runPolicy(chain, store, rec);
+  assert.equal(chain.fills.length, 1);
+  assert.ok(again.some((d) => d.kind === "skip"));
+});
+
+test("executor: weekly budget and on-chain rejection", async () => {
+  const chain = new FakeChain();
+  chain.premiumPerUnit = 0.01; // 1000 XLM ~ 15+ USDC: over the 5 USDC budget
+  const store = freshStore();
+  const ds = await runPolicy(chain, store, activeRecord(store, policy({ maxPremiumPerWeek: 5 })));
+  assert.equal(chain.fills.length, 0);
+  assert.match(ds.find((d) => d.kind === "no_quote")!.reason, /over budget/);
+
+  const c2 = new FakeChain();
+  c2.failWith = new SimulationError("HostError: Error(Contract, #11)", []);
+  const s2 = freshStore();
+  const d2 = await runPolicy(c2, s2, activeRecord(s2, policy()));
+  assert.equal(d2.find((d) => d.kind === "rejected")!.kind, "rejected");
+});
+
+// ----------------------------------------------------------------------- API
+function req(body?: unknown): IncomingMessage {
+  return Readable.from(body ? [JSON.stringify(body)] : []) as unknown as IncomingMessage;
+}
+function apiCtx(chain = new FakeChain(), store = freshStore()): Ctx {
+  // the API resolves "today" from the chain clock: pin it to the recording date
+  chain.now = () => T0;
+  return { chain, store, model, defaults: { account: "CACCOUNT", rules: RULES }, startedAt: "", lastCycle: () => null };
+}
+const call = (ctx: Ctx, method: string, path: string, body?: unknown) => handle(ctx, method, new URL(path, "http://x"), req(body));
+
+test("API: intent -> draft policy -> activate; clarify/refuse pass through", async () => {
+  const ctx = apiCtx();
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.decision, "policy");
+  assert.equal(r.policy.status, "draft");
+  assert.equal(r.policy.size, "1250.0000000"); // half of the 2500 XLM the (fake) account holds
+  assert.deepEqual(r.coverage_problems, []);
+  const act: any = (await call(ctx, "POST", `/policies/${r.policy.id}/activate`)).body;
+  assert.equal(act.status, "active");
+  assert.equal(((await call(ctx, "GET", "/policies?account=CACCOUNT")).body as any).policies.length, 1);
+
+  const v: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.vague })).body;
+  assert.equal(v.decision, "clarify");
+  const w: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.withdraw })).body;
+  assert.equal(w.decision, "refuse");
+  await assert.rejects(call(ctx, "POST", "/intent", {}), HttpError);
+});
+
+test("API: activation refused when the on-chain rule does not cover the policy", async () => {
+  const chain = new FakeChain();
+  chain.installedLimits = { ...INSTALLED, allowedTrades: 1 }; // buy_put only
+  const ctx = apiCtx(chain);
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.collar_two_weeks })).body;
+  assert.match(r.coverage_problems.join(), /sell_covered_call/);
+  await assert.rejects(call(ctx, "POST", `/policies/${r.policy.id}/activate`), (e: HttpError) => e.status === 409);
+});

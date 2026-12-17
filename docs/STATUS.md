@@ -10,7 +10,10 @@ _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fill
   - Models: GARCH + parametric SVI for XLM, SVI per Deribit expiry for BTC, Black-76 + Greeks.
   - Quotes: signed, valid 30 s. Inventory skew, caps and a degraded mode.
   - Hedging is **live on Noether** (real positions). See "Reference quoter (Phase 4)" below.
-- Phase 5 Agent: pending.
+- **Phase 5 Agent**: DONE, running under pm2 (`agent`, :8784).
+  - Claude Opus 5.5 turns a sentence into a policy (or a clarification / refusal); code validates it and checks it against the on-chain limits.
+  - The executor buys or sells through the smart account, gasless.
+  - Live end-to-end on testnet: see "Protection agent (Phase 5)" below.
 - Decisions taken alone: `docs/DECISIONS.md`.
 
 ## Operating the services (pm2, this Mac)
@@ -20,6 +23,7 @@ pm2 logs keeper --lines 50              # live logs (JSON lines); files in keepe
 curl -s localhost:8781/health           # keeper health (503 if stale or contracts missing)
 curl -s localhost:8782/health           # indexer health;  curl -s localhost:8782/stats
 curl -s localhost:8783/health           # quoter health;   curl -s localhost:8783/book (inventory + hedge)
+curl -s localhost:8784/health           # agent health;    curl -s localhost:8784/policies
 pm2 restart keeper                      # restart (state in keeper/data/state.json)
 pm2 stop keeper                         # stop;  pm2 start ecosystem.config.cjs --only keeper  to start
 node keeper/src/main.ts --once          # one manual tick
@@ -91,6 +95,17 @@ The date tests (`scripts/date-test.sh`) also run the quoter suites under faketim
 | XLM short 269 XLM (offsets the short XLM puts) | `b13349b572015dac6ff1b492845147983af972ddb1502ba1c4cdfc6513c78f20` |
 
 Check it with `curl -s localhost:8783/book` and `curl -s localhost:8783/health`. Every quote and hedge decision is a JSON line in `quoter/logs/quoter.out.log`.
+
+## Protection agent (Phase 5)
+`agent/` (TypeScript). The HTTP API is in `docs/api.md`. Tests: 10, replaying recorded Claude fixtures plus a fake chain; they also run in `scripts/date-test.sh`.
+
+**Live run on testnet** (account `CCACJR3B…KYD`, agent signer `ombrelle-agent`, rules A/B/C, submitted through OpenZeppelin Channels):
+| Sentence | Claude's policy | Agent's action | Tx |
+|---|---|---|---|
+| "protect half my XLM until March" | protective_put, 1,250 XLM, puts at 90 %, until 2027-03-01, budget 1.42 USDC/week | 500 XLM were already covered → bought **750 XLM put 0.10** (2026-12-18) for 0.0725 USDC, best of 4 quotes by premium per day. The next cycle skipped: fully covered. | `6b518c797601790da083f4e1c52deec398f9b73c909ebad25bade3d745de355e` |
+| "sell a covered call every week on 1000 XLM, 5% above the price" | covered_call_weekly, 1,000 XLM, calls at 105 %, until 2027-01-14 | **sold 1,000 XLM covered call 0.12** (2026-12-21) for 1.55 USDC, the highest premium per day. XLM collateral moved under rule C. | `e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9` |
+
+The decision log is in `agent/data/decisions.jsonl` and at `GET /policies/:id/decisions`.
 
 ## Contract IDs (testnet)
 | Contract | ID | WASM hash |
