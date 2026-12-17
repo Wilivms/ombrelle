@@ -158,6 +158,27 @@ test("quoter inventory: vault, locked, net exposure by series", () => {
   assert.deepEqual(inv.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
 });
 
+test("makers: config joined with the on-chain registry, vault, fills (test mode excluded)", () => {
+  const { store } = load();
+  const GHOST = "GDGHOSTXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
+  const cfg = [
+    { id: "ref", name: "Reference", operator: "us", address: MAKER, rfq_url: "http://r", strategy: { summary: "s" } },
+    { id: "ghost", name: "Ghost", operator: "us", address: GHOST, rfq_url: "http://g", strategy: { summary: "s" } },
+  ];
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, makersConfig: () => cfg, explorer: "x", status: () => ({ ok: true }) };
+  const body: any = handle(ctx, new URL("/makers", "http://x")).body;
+  assert.deepEqual(body.makers.map((m: any) => [m.id, m.verified, m.on_chain.registered]), [["ref", true, true], ["ghost", false, false]]);
+  const ref = body.makers[0];
+  const expected = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0", MAKER)!.n;
+  assert.ok(expected > 0);
+  assert.equal(ref.fills, expected);
+  assert.equal(ref.on_chain.pubkey, "09".repeat(32));
+  assert.deepEqual(ref.vault.map((v: any) => [v.token, v.balance]), [["USDC", "9892.0000000"]]);
+  assert.deepEqual(ref.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
+  assert.equal((handle(ctx, new URL("/makers/ref", "http://x")).body as any).address, MAKER);
+  assert.equal(handle(ctx, new URL("/makers/nobody", "http://x")).status, 404);
+});
+
 test("series and expiries endpoints", () => {
   const { get } = load();
   assert.equal((get("/series?asset=XLM&status=live").body as any).series.length, 3);

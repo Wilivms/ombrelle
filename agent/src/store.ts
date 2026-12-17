@@ -28,8 +28,12 @@ export interface Decision {
   kind: "fill" | "skip" | "no_quote" | "rejected" | "error" | "activated" | "paused" | "ended";
   reason: string;
   leg?: { side: "buy" | "sell"; type: string; size: number };
-  chosen?: { series: number; expiry: number; strike: number; premium: number; nonce: string };
-  alternatives?: { series: number; expiry: number; strike: number; premium: number | null; error?: string }[];
+  chosen?: { series: number; expiry: number; strike: number; premium: number; nonce: string; maker?: string; maker_address?: string; why_maker?: string };
+  /** per candidate series: the winning maker's premium, every maker's quote, and why makers were dropped */
+  alternatives?: {
+    series: number; expiry: number; strike: number; premium: number | null; maker?: string; error?: string;
+    quotes?: { maker: string; premium: number }[]; dropped?: { maker: string; kind: string; reason: string }[];
+  }[];
   tx?: string;
   via?: string;
   status?: string;

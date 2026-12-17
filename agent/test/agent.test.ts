@@ -12,7 +12,7 @@ import { runPolicy } from "../src/executor.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
 import type { Chain, Rules } from "../src/chainio.ts";
-import { RfqRejected } from "../../shared/src/rfq.ts";
+import { explain, rankQuotes } from "../../shared/src/rfq.ts";
 import { SimulationError } from "../../shared/src/smartaccount.ts";
 import { CTX, SENTENCES } from "./sentences.ts";
 
@@ -155,12 +155,22 @@ class FakeChain implements Chain {
   async positions() {
     return this.positionsList;
   }
+  // two makers: "Wide" quotes 10 % above "Tight"; short expiries are refused by both
   async quote(req: any) {
     const s = grid(this.now()).find((x) => x.id === req.instrument.legs[0])!;
-    if (s.expiry - this.now() < 2 * DAY) throw new RfqRejected("series_cap", "test");
+    const makers = [["tight", "Tight", 1.0], ["wide", "Wide", 1.1]] as const;
+    if (s.expiry - this.now() < 2 * DAY) {
+      const dropped = makers.map(([id, name]) => ({ makerId: id, makerName: name, kind: "rejected" as const, reason: "series_cap: test" }));
+      return { quotes: [], winner: null, dropped, why: explain(req.side, [], dropped) };
+    }
     const days = (s.expiry - this.now()) / DAY;
-    const premium = (this.premiumPerUnit * Number(req.size) * Math.sqrt(days)).toFixed(7);
-    return { quote: { nonce: 1n, size: 0n } as any, signature: Buffer.alloc(64), market: "C", premium, unitPrice: "0", pricing: {}, degraded: false, _series: s.id } as any;
+    const quotes = makers.map(([id, name, k]) => {
+      const premium = (k * this.premiumPerUnit * Number(req.size) * Math.sqrt(days)).toFixed(7);
+      return { quote: { nonce: 1n, size: 0n, maker: `G${id.toUpperCase()}`, premium: BigInt(Math.round(Number(premium) * 1e7)), validUntil: 1 } as any,
+        signature: Buffer.alloc(64), market: "C", premium, unitPrice: "0", pricing: {}, degraded: false, makerId: id, makerName: name, latencyMs: 1, _series: s.id } as any;
+    });
+    const ranked = rankQuotes(quotes, req.side);
+    return { quotes: ranked, winner: ranked[0], dropped: [], why: explain(req.side, ranked, []) };
   }
   async fill(account: string, _r: Rules, q: any) {
     if (this.failWith) throw this.failWith;
@@ -189,6 +199,11 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
   assert.ok(fill.alternatives!.length >= 2);
   assert.ok(fill.alternatives!.some((a) => a.error === "series_cap")); // short expiries refused by the (fake) quoter
   assert.match(fill.reason, /lowest premium per day/);
+  // which maker won, and against whom
+  assert.equal(fill.chosen!.maker, "Tight");
+  assert.match(fill.reason, /maker: Tight won: lowest premium [\d.]+ USDC of 2 valid quote\(s\) vs Wide/);
+  const alt = fill.alternatives!.find((a) => a.premium !== null)!;
+  assert.deepEqual(alt.quotes!.map((q) => q.maker), ["Tight", "Wide"]);
   // a second cycle right away does not buy again (pending fill counts until indexed)
   const again = await runPolicy(chain, store, rec);
   assert.equal(chain.fills.length, 1);

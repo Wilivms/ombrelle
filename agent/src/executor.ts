@@ -1,8 +1,10 @@
-// One executor cycle per active policy: read state, plan, request RFQs for
-// every candidate, pick the best quote within budget, fill through the smart
-// account under rules A/B/C, and log every decision with its reason.
+// One executor cycle per active policy: read state, plan, request RFQs from
+// every maker for every candidate series, pick the best quote within budget,
+// fill through the smart account under rules A/B/C, and log every decision
+// with its reason, including which maker won and against whom.
 import type { Chain } from "./chainio.ts";
-import { RfqRejected, SimulationError } from "./chainio.ts";
+import { SimulationError } from "./chainio.ts";
+import type { MakerQuote } from "../../shared/src/rfq.ts";
 import { pickBest, plan, spentLastWeek, type Offer } from "./planner.ts";
 import type { Decision, PolicyRecord, Store } from "./store.ts";
 
@@ -43,15 +45,25 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   for (const leg of pl.legs) {
     const legInfo = { side: leg.side, type: leg.type, size: leg.size };
     const alternatives: NonNullable<Decision["alternatives"]> = [];
-    const offers: (Offer & { q: Awaited<ReturnType<Chain["quote"]>> })[] = [];
+    const offers: (Offer & { q: MakerQuote; why: string })[] = [];
+    // every candidate series is quoted by every maker (in parallel per series)
     for (const s of leg.candidates) {
+      const base = { series: s.id, expiry: s.expiry, strike: s.strike };
       try {
-        const q = await chain.quote({ instrument: { type: leg.type, legs: [s.id] }, side: leg.side, size: fmtSize(leg.size), taker: rec.account });
-        const premium = Number(q.premium);
-        offers.push({ series: s, premium, q });
-        alternatives.push({ series: s.id, expiry: s.expiry, strike: s.strike, premium });
+        const agg = await chain.quote({ instrument: { type: leg.type, legs: [s.id] }, side: leg.side, size: fmtSize(leg.size), taker: rec.account });
+        const quotes = agg.quotes.map((q) => ({ maker: q.makerName, premium: Number(q.premium) }));
+        const dropped = agg.dropped.map((d) => ({ maker: d.makerName, kind: d.kind, reason: d.reason.slice(0, 160) }));
+        if (agg.winner) {
+          const premium = Number(agg.winner.premium);
+          offers.push({ series: s, premium, q: agg.winner, why: agg.why });
+          alternatives.push({ ...base, premium, maker: agg.winner.makerName, quotes, dropped });
+        } else {
+          // the makers' own reasons, e.g. "series_cap" or "series_cap,too_close_to_expiry"
+          const reasons = [...new Set(agg.dropped.map((d) => (d.kind === "rejected" ? d.reason.split(":")[0] : d.kind)))].join(",") || "no_maker";
+          alternatives.push({ ...base, premium: null, error: reasons, quotes, dropped });
+        }
       } catch (e) {
-        alternatives.push({ series: s.id, expiry: s.expiry, strike: s.strike, premium: null, error: e instanceof RfqRejected ? e.reason : String((e as Error).message).slice(0, 120) });
+        alternatives.push({ ...base, premium: null, error: String((e as Error).message).slice(0, 120) });
       }
     }
     // budget: the policy's weekly premium budget, then the on-chain caps (also enforced on-chain)
@@ -63,9 +75,12 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
       log({ kind: "no_quote", reason: `${leg.reason}: ${why}`, leg: legInfo, alternatives });
       continue;
     }
-    const chosen = { series: best.series.id, expiry: best.series.expiry, strike: best.series.strike, premium: best.premium, nonce: best.q.quote.nonce.toString() };
+    const chosen = {
+      series: best.series.id, expiry: best.series.expiry, strike: best.series.strike, premium: best.premium, nonce: best.q.quote.nonce.toString(),
+      maker: best.q.makerName, maker_address: best.q.quote.maker, why_maker: best.why,
+    };
     const perDay = (o: Offer) => (o.premium / Math.max((o.series.expiry - now) / 86400, 1 / 24)).toFixed(4);
-    const reason = `${leg.reason}; best of ${offers.length} quote(s): ${leg.side === "buy" ? "lowest" : "highest"} premium per day (${perDay(best)} USDC/day, ${best.premium} USDC to ${new Date(best.series.expiry * 1000).toISOString()})`;
+    const reason = `${leg.reason}; best of ${offers.length} series: ${leg.side === "buy" ? "lowest" : "highest"} premium per day (${perDay(best)} USDC/day, ${best.premium} USDC to ${new Date(best.series.expiry * 1000).toISOString()}); maker: ${best.why}`;
     try {
       const r = await chain.fill(rec.account, rec.rules, best.q);
       log({ kind: "fill", reason, leg: legInfo, chosen, alternatives, tx: r.hash, via: r.via, status: r.status });

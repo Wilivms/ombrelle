@@ -29,6 +29,8 @@ export interface Ctx {
   usdc: string;
   xlm: string;
   maker: string;
+  /** deployments/makers.json entries (off-chain names, endpoints, strategies) */
+  makersConfig?: () => { id: string; name: string; operator: string; address: string; rfq_url: string; enabled?: boolean; strategy: unknown }[];
   explorer: string;
   status: () => Record<string, unknown>;
 }
@@ -229,6 +231,49 @@ export function handle(ctx: Ctx, url: URL): Response {
       };
     }
 
+    case "makers": {
+      // on-chain registry (maker events) joined with the off-chain config; a
+      // configured maker is "verified" only if the contract holds an active key for it
+      const chainRows = new Map(store.all<any>("SELECT * FROM makers").map((r) => [r.maker, r]));
+      const cfg = ctx.makersConfig?.() ?? [];
+      const addrs = [...new Set([...cfg.map((c) => c.address), ...chainRows.keys()])];
+      const one = (addr: string) => {
+        const c = cfg.find((x) => x.address === addr);
+        const onchain = chainRows.get(addr);
+        const vault = store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
+        const f = store.get<any>(
+          `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS INTEGER)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr)!;
+        const open = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0 AND status = 'open'", addr)!;
+        const tests = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 1", addr)!;
+        const locked = store.all<any>(
+          "SELECT collateral_token, SUM(CAST(collateral AS INTEGER)) AS c FROM positions WHERE status = 'open' AND writer = ? GROUP BY collateral_token", addr);
+        return {
+          id: c?.id ?? null,
+          name: c?.name ?? null,
+          operator: c?.operator ?? null,
+          address: addr,
+          rfq_url: c?.rfq_url ?? null,
+          enabled: c ? c.enabled !== false : false,
+          strategy: c?.strategy ?? null,
+          on_chain: onchain ? { registered: true, active: !!onchain.active, pubkey: onchain.pubkey, updated_at: onchain.updated_at } : { registered: false },
+          verified: !!onchain?.active && !!c,
+          vault: vault.map((b) => ({ token: tokenName(ctx, b.token), balance: dec(b.balance), updated_at: b.updated_at })),
+          locked_as_writer: locked.map((r) => ({ token: tokenName(ctx, r.collateral_token), amount: dec(BigInt(r.c)) })),
+          fills: f.n,
+          open_positions: open.n,
+          premium_volume_usdc: dec(BigInt(f.prem)),
+          last_fill_at: f.last ?? null,
+          test_fills_excluded: tests.n,
+        };
+      };
+      if (parts[1]) {
+        if (!addrs.includes(parts[1]) && !cfg.some((c) => c.id === parts[1])) return { status: 404, body: { error: "unknown maker" } };
+        return { status: 200, body: one(cfg.find((c) => c.id === parts[1])?.address ?? parts[1]) };
+      }
+      const order = (a: string) => { const i = cfg.findIndex((c) => c.address === a); return i < 0 ? 1e9 : i; };
+      return { status: 200, body: { makers: addrs.sort((a, b) => order(a) - order(b)).map(one), excludes_test_mode: true } };
+    }
+
     case "quoter": {
       if (parts[1] !== "inventory") break;
       const maker = q.get("maker") ?? ctx.maker;
@@ -258,5 +303,5 @@ export function handle(ctx: Ctx, url: URL): Response {
       };
     }
   }
-  return { status: 404, body: { error: "not found", endpoints: ["/health", "/series", "/series/:id", "/expiries", "/positions", "/positions/:id", "/settlements", "/settlements/:asset/:expiry", "/stats", "/quoter/inventory"] } };
+  return { status: 404, body: { error: "not found", endpoints: ["/health", "/series", "/series/:id", "/expiries", "/positions", "/positions/:id", "/settlements", "/settlements/:asset/:expiry", "/stats", "/makers", "/makers/:id", "/quoter/inventory"] } };
 }

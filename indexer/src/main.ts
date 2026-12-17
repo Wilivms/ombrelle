@@ -7,6 +7,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { EXPLORER, loadDeployment, loadEnv, log, ROOT, rpcServer } from "../../shared/src/chain.ts";
 import { handle, type Ctx } from "./api.ts";
+import { loadMakerConfig } from "../../shared/src/makers.ts";
 import { ingestOnce } from "./ingest.ts";
 import { openStore, type Store } from "./store.ts";
 
@@ -61,6 +62,20 @@ const ctx: Ctx = {
   usdc: d.usdc,
   xlm: d.xlm,
   maker: d.maker,
+  makersConfig: (() => {
+    let cache: { at: number; v: any[] } | null = null;
+    return () => {
+      if (!cache || Date.now() - cache.at > 60_000) {
+        try {
+          cache = { at: Date.now(), v: loadMakerConfig() };
+        } catch (e: any) {
+          log("warn", "makers.json unreadable", { error: String(e?.message ?? e).slice(0, 200) });
+          cache = { at: Date.now(), v: cache?.v ?? [] };
+        }
+      }
+      return cache.v;
+    };
+  })(),
   explorer: EXPLORER,
   status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, market: d.market, oracle_guard: d.oracle_guard, ...status }),
 };

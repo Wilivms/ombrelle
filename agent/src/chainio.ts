@@ -1,10 +1,12 @@
 // Everything the executor reads from or writes to the outside world:
 // indexer (series, positions), oracle guard (spot), token + policy contracts
-// (balances, installed limits), the quoter (RFQ), and the smart account (fill).
+// (balances, installed limits), the makers (multi-maker RFQ through the shared
+// aggregator), and the smart account (fill).
 import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { loadDeployment, signer, type Deployment } from "../../shared/src/chain.ts";
 import { simulateRaw } from "../../shared/src/quote.ts";
-import { fillInvocation, requestQuote, verifyQuote, RfqRejected, type RfqRequest, type RfqResponse } from "../../shared/src/rfq.ts";
+import { fillInvocation, RfqRejected, type Aggregate, type RfqRequest, type RfqResponse } from "../../shared/src/rfq.ts";
+import { liveAggregator } from "../../shared/src/makers.ts";
 import {
   authContexts, entryAddress, prepareAuth, signSmartAccountEntries, submitChannels, submitDirect, toEntry, SimulationError,
 } from "../../shared/src/smartaccount.ts";
@@ -28,7 +30,8 @@ export interface Chain {
   installed(account: string, rule: number): Promise<InstalledLimits>;
   series(asset: "XLM" | "BTC"): Promise<SeriesInfo[]>;
   positions(account: string): Promise<(PositionInfo & { openTx: string })[]>;
-  quote(req: RfqRequest): Promise<RfqResponse>;
+  /** every maker's verified quote for `req`, ranked; `winner` is the best for the taker */
+  quote(req: RfqRequest): Promise<Aggregate>;
   fill(account: string, rules: Rules, q: RfqResponse): Promise<{ hash: string; status: string; via: string }>;
 }
 
@@ -41,11 +44,12 @@ async function getJson(url: string) {
 export class LiveChain implements Chain {
   readonly d: Deployment & Record<string, any>;
   readonly agent: Keypair;
-  private makerKey?: Buffer;
+  readonly rfq: ReturnType<typeof liveAggregator>;
 
   constructor() {
     this.d = loadDeployment() as any;
     this.agent = signer("ombrelle-agent", "AGENT_SECRET");
+    this.rfq = liveAggregator(this.d.market, this.d.admin);
   }
 
   now() {
@@ -91,11 +95,8 @@ export class LiveChain implements Chain {
       }));
   }
 
-  async quote(req: RfqRequest) {
-    const res = await requestQuote(req);
-    if (!this.makerKey) this.makerKey = Buffer.from(scValToNative(await simulateRaw(this.d.market, "maker_key", [new Address(this.d.maker).toScVal()], this.d.admin)));
-    verifyQuote(res, req, this.d.market, this.makerKey);
-    return res;
+  quote(req: RfqRequest) {
+    return this.rfq.request(req);
   }
 
   /** fill_rfq as the smart account, authorised by the agent signer under rules A (+B for USDC, +C for XLM). */
