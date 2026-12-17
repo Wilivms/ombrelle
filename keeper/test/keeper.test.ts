@@ -10,11 +10,11 @@ import { FakeChain, FakePyth } from "./fake-chain.ts";
 const NOW = Math.floor(Date.now() / 1000);
 const quiet = () => {};
 
-function setup(start = NOW) {
+function setup(start = NOW, cfg = { ...DEFAULT_CONFIG, listBudgetPerTick: 1_000_000 }) {
   const chain = new FakeChain();
   chain.now = start;
   const logs: { level: string; msg: string }[] = [];
-  const k = new Keeper(chain, new FakePyth(chain), DEFAULT_CONFIG, emptyState(), (level, msg) => logs.push({ level, msg }));
+  const k = new Keeper(chain, new FakePyth(chain), cfg, emptyState(), (level, msg) => logs.push({ level, msg }));
   return { chain, k, logs };
 }
 
@@ -43,6 +43,18 @@ test("lists the next 5 grid expiries with a strike ladder, idempotently", async 
   // an hour later nothing new unless a new day entered the window
   const expected = listableExpiries(chain.now).slice(0, 5).filter((t) => !exps.includes(t)).length * 2 * (xlm + btc);
   assert.equal(chain.seriesList.length, before + expected);
+});
+
+test("listing is budgeted per tick and resumes on the next tick", async () => {
+  const { chain, k } = setup(NOW, { ...DEFAULT_CONFIG, listBudgetPerTick: 10 });
+  await k.tick(NOW);
+  assert.equal(chain.seriesList.length, 10);
+  await k.tick(NOW + 60); // not an hour later: listing continues because the run was incomplete
+  assert.equal(chain.seriesList.length, 20);
+  const full = listableExpiries(NOW).slice(0, 5).length * 2 *
+    (strikeLadder(1_100_000n, DEFAULT_LADDERS.XLM).length + strikeLadder(440_000_000_000n, DEFAULT_LADDERS.BTC).length);
+  for (let i = 2; chain.seriesList.length < full && i < 100; i++) await k.tick(NOW + 60 * i);
+  assert.equal(chain.seriesList.length, full);
 });
 
 test("full lifecycle for the next expiry: fixings in window, pyth at T, settle after delay, claim", async () => {

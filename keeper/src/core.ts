@@ -45,6 +45,8 @@ export interface KeeperConfig {
   underlyings: number[];
   /** how many upcoming daily grid expiries to keep listed */
   listExpiries: number;
+  /** Max list_series txs per tick, so listing never delays fixings or settlement. */
+  listBudgetPerTick: number;
   ladders: Record<UnderlyingName, Ladder>;
   /** oracle_guard parameters (mirrors on-chain config) */
   windowSecs: number;
@@ -63,6 +65,7 @@ export interface KeeperConfig {
 export const DEFAULT_CONFIG: KeeperConfig = {
   underlyings: [0, 1],
   listExpiries: 5,
+  listBudgetPerTick: 12,
   ladders: DEFAULT_LADDERS,
   windowSecs: 1800,
   finalizeDelaySecs: 120,
@@ -164,6 +167,7 @@ export class Keeper {
   async listGrid(now: number) {
     const expiries = listableExpiries(now).slice(0, this.cfg.listExpiries);
     const have = new Set(Object.values(this.state.series).filter((s) => !s.test).map((s) => `${s.underlying}:${s.kind}:${s.strike}:${s.expiry}`));
+    let budget = this.cfg.listBudgetPerTick;
     for (const u of this.cfg.underlyings) {
       const spot7 = (await this.chain.spot(u)) / 10_000_000n;
       const strikes = strikeLadder(spot7, this.cfg.ladders[underlyingName(u)]);
@@ -171,6 +175,7 @@ export class Keeper {
         for (const kind of [0, 1])
           for (const k of strikes) {
             if (have.has(`${u}:${kind}:${k}:${t}`)) continue;
+            if (budget-- <= 0) return; // continue next tick; lastListing not advanced
             try {
               const r = await this.chain.listSeries(u, kind, k, t);
               this.state.series[r.id] = { id: r.id, underlying: u, kind, strike: k, expiry: t, test: false };

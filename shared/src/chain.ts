@@ -133,6 +133,9 @@ export class Contract {
   async send<T = any>(method: string, args: Record<string, unknown> = {}): Promise<TxResult<T>> {
     if (!this.kp) throw new Error("read-only contract handle");
     const tx = await this.assemble(method, args);
+    // Nothing to write (e.g. TTL already extended, series already listed):
+    // the call is a no-op, so report its result without sending a tx.
+    if (tx.isReadCall) return { result: unwrap(tx.result) as T, hash: undefined };
     const sent = await tx.signAndSend();
     const hash: string | undefined = sent.sendTransactionResponse?.hash ?? sent.getTransactionResponse?.txHash;
     return { result: unwrap(sent.result) as T, hash };

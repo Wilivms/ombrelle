@@ -156,3 +156,13 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
 ### C5. "The user signs once"
 - **Choice:** the owner's one signature is the install of rules A/B/C (passkey, done by the front). Policies inside those limits are activated without another signature. A policy outside them returns 409 with the limits to install.
 - **Why:** the agent never holds a key that can exceed what the owner signed.
+
+## Keeper fixes (2026-12-17 morning)
+
+### A14. No-op writes are not sent
+- **Bug:** `extend_ttl` failed 80 times in a row, and some re-listings failed too. When the simulation shows nothing to write (TTL already above the target, series already listed), the SDK client refuses to send ("This is a read call").
+- **Fix:** `Contract.send` returns the simulated result without a tx in that case.
+
+### A15. Listing budget per tick
+- **Choice:** at most 12 `list_series` txs per tick. An unfinished run resumes on the next tick, which happens about a minute later.
+- **Why:** a full re-centred grid can be more than 100 listings (several minutes). Settlement work comes first in each tick, but a long listing run delayed the *next* tick's fixings. The 5-minute fixing cadence in the settlement window must not depend on listing.
