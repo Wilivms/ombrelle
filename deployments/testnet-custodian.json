@@ -1,0 +1,147 @@
+{
+  "label": "Ombrelle Custodian demo (operated by the Ombrelle team, testnet)",
+  "smart_account": "CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3",
+  "market": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+  "custodian_signer": "GCBVYHEXISIGZHNYVXGWPBGCY74HYYS42G6VHYYTJVARUBOY4DI5NIMO",
+  "rounds": [
+    {
+      "expiry": 1797498900,
+      "expiry_iso": "2026-12-17T09:15:00.000Z",
+      "spot": 0.11728993570038,
+      "legs": [
+        {
+          "client_id": "1",
+          "floor_pct": 1.02,
+          "size": "100",
+          "strike": 0.1196,
+          "series": 154,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAAECJ4",
+          "list_tx": "487f27495ed9346482e26fabc0835e535a4b313b2a7f5786577fa336e79fb0cb",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.2657 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.2656638"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.2656638",
+          "fill_tx": "e3b4a27a3c32ab7124ef806c611d67b71f3ea7263c1f0b2119f8105ec53756db",
+          "fill_via": "channels",
+          "position": "15",
+          "payout": 0.2524,
+          "claim_tx": "67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193"
+        },
+        {
+          "client_id": "2",
+          "floor_pct": 1,
+          "size": "100",
+          "strike": 0.1172,
+          "series": 155,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAAJT24",
+          "list_tx": "5aa6b183a520cf3c6e59d1fb741699c8db7f3e79e7934bb83994a8ba3d77d463",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.0247 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.0246862"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.0246862",
+          "fill_tx": "c03831789809b56c4a72beb958ce36597aea436d70fa1f68a9762f4881806644",
+          "fill_via": "channels",
+          "position": "16",
+          "payout": 0.0124,
+          "claim_tx": "edfd8740183174d5b3da60ccc035131c4bf105a6b1f73590c0df45ce6d669563"
+        },
+        {
+          "client_id": "3",
+          "floor_pct": 0.98,
+          "size": "100",
+          "strike": 0.1149,
+          "series": 156,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAANDL4",
+          "list_tx": "34bf7251637f67a762967d812afce4c2b3c1a87369afa184e4e62c5920a804d2",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.0000 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.0000024"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.0000024",
+          "fill_tx": "9276af8765405dda42ab351922db162ca1aa03b062921ce61a0774591f71eb45",
+          "fill_via": "channels",
+          "position": "17",
+          "payout": 0,
+          "claim_tx": "9f5e092fed537848f2d18a277103bdbbc1dbee39d68674ad4bd3a5a8d99dfb35"
+        }
+      ],
+      "settlement_price": 0.117076,
+      "claimed": true
+    }
+  ],
+  "txs": {
+    "deploy_account": "3bb4fc242e81f3d4ba4cdd067ff1e58b94839a9cb8c7dd77171c0a49fde45f56",
+    "fund_usdc": "2aec2c0d4a2096c150eeac021ce627e0729203384219c75c81e1c6405792304d"
+  }
+}

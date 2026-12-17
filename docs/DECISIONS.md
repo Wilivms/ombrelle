@@ -206,3 +206,65 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
 ### M5. maker-min is registered but not polled by default
 - **Choice:** `examples/maker-min` uses a fixed 80 % vol with mid ± 15 %, and puts and covered calls only. It is registered on-chain and funded (2 000 USDC), and its quote was filled on testnet. Its `makers.json` entry has `enabled: false`, so the agent's aggregator doesn't poll it, and `ONLY=maker-min` forces it in `scripts/rfq-fill.ts`.
 - **Why:** it is a teaching example with a naive model. Left on, it would win most short-dated XLM puts (an 80 % flat vol is cheaper than our GARCH vol near the money) and sell under-priced protection with our money.
+
+## Bell (Protocol 30): payouts to muxed contract addresses, CAP-84 (2026-12-17)
+Numbering continues after the quoter's B1–B7, so these are B8 onwards.
+
+### B8. Feasibility gate: passed
+- **Test (soroban-sdk 30.0.0, testutils, scratch crate):** a contract takes a `MuxedAddress` and calls the USDC SAC `transfer(current_contract, to, amount)` with `to = MuxedAddress::new(contract, id)` for ids 0, 7 and u64::MAX. Results:
+  - every transfer succeeds;
+  - the balance lands on the underlying contract;
+  - the SAC event data is `{amount, to_muxed_id: id}`;
+  - `to.address()` and `to.id()` return the contract and the id in contract code.
+- **Testnet:** a scratch payer contract (`CAXVGS3E…TEI4`, not part of Ombrelle) paid 0.1234567 USDC to `WCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJGAAAAAAAAAAAFLJFM` (demo smart account + id 42), tx `62da7d255174b31a21744c8a5757054277496b9bad37a4831a8526d53c374242`.
+  - The smart account's USDC balance rose by exactly 1234567 stroops.
+  - The event data is `{amount: 1234567, to_muxed_id: 42}`.
+  - `@stellar/stellar-sdk` 17.5.0 parses and encodes `W…` (`Address.fromString`, type `muxedContract`, `StrKey.encodeMuxedContract`).
+- The scratch code stayed outside the repo.
+
+### B9. `claim_to` redirects only the caller's own side
+- **Choice:** `claim_to(position_id, to: MuxedAddress)`:
+  - `to.address()` must be the position's holder or writer, and not the maker. The maker's payouts are vault credits, and a vault has no client ids.
+  - That address must authorize (`require_auth`).
+  - The same settlement and amounts as `claim`. The other party is paid exactly as by `claim`.
+  - It emits `muxed_payout {position, owner, muxed_id, amount, token}` and the usual `claim` event, so every existing consumer still sees the position as claimed.
+  - `muxed_id` is `None` when a plain address is passed, which is allowed: `MuxedAddress` accepts `Address`.
+  - A zero payout still emits the event, so a custodian's books show the client's position closed at 0.
+- **Why:** a payout can never be sent to an address the owner doesn't control, and `claim` (permissionless, used by the keeper) is unchanged. `to` is never stored (a muxed address can't be a storage key), and nothing new is stored at all.
+- **Alternatives:** storing a payout id per position at fill time (more state, and a field `fill_rfq` callers would have to set); redirecting both sides (meaningless for the maker vault).
+
+### B10. Market upgraded in place
+- The market is upgradeable, so `scripts/deploy.sh` uploaded the new WASM (`db6d739c…`) and called `upgrade` (tx `cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d`).
+- The market ID, every series, position, vault and settlement are kept.
+- deploy.sh also re-applied the config, params and maker registrations: no-op values, recorded as new txs.
+
+### B11. Keeper grace period for self-claiming custodians
+- **Problem:** the keeper claims every settled position with plain `claim`. It would claim a custodian's positions before the custodian can call `claim_to`, and the client id would be lost. Funds would still go to the custodian, but unlabelled.
+- **Choice:** the keeper reads `deployments/testnet-custodian.json` and leaves positions whose holder or writer is listed there alone for 24 h after expiry. After that it claims them normally, so nothing can stay locked if the custodian never claims.
+- **Alternatives:**
+  - make the keeper call `claim_to`: impossible, since it needs the owner's auth and only the custodian knows the ids;
+  - a `claim` delay for everyone: worse UX for every user.
+
+### B12. Custodian demo uses TEST MODE series, so only the example maker quotes them
+- **Choice:**
+  - Three 100 XLM test-mode puts (floors at 102 %, 100 % and 98 % of spot) expire ~25–30 min after listing, so the flow settles in one sitting.
+  - They are bought through the normal aggregator, which asks every registered maker, including the example maker-min.
+  - The three model makers refuse with `test_series`. That is by design: our quoter never quotes test series, as the trust assumptions say. maker-min, which has no such rule, wins.
+  - Each refusal is logged in the round's `rfq.dropped`.
+- **Why:** the request asked for test series, and the alternative was to weaken the "test series are never quoted" invariant of our makers. Test-mode positions stay excluded from every stat. `/custodians/:address/payouts` shows them only with `include_test=1`.
+- **Alternatives:** a grid series (settles the next day at 08:00 and counts in stats); letting the reference maker quote test series (breaks the invariant).
+
+### B13. The custodian is a smart account with its own ed25519 signer
+- **Choice:** "Ombrelle Custodian demo" (`deployments/testnet-custodian.json`, labelled as operated by us) is an OZ v0.8.0 smart account (the same account WASM as the demo user's). It has one External ed25519 signer (`ombrelle-custodian`, the custodian's ops key) on the Default rule.
+  - Fills and `claim_to` are signed by that key and relayed gaslessly by Channels, with a paid fallback.
+  - No agent policy is installed: the custodian trades for itself.
+- **Why:** this shows the CAP-84 path from a contract account, which a `G…` account with memos can't do.
+
+### B14. Exchange-held XLM: the directory tag as the only definition
+- **Choice:**
+  - Accounts tagged `exchange` in the stellar.expert directory (every page), with native balances from mainnet Horizon.
+  - The share is of the SDF `circulatingSupply` (dashboard API).
+  - Included: accounts also tagged `unsafe` (reported separately), and accounts that no longer exist (counted as 0).
+  - Excluded: the 3 contract entries (DeFi protocols; Horizon has no account balance for them).
+  - Nothing is added from other sources.
+- **Why:** "no estimates". The figure is a sum anyone can recompute with `node scripts/exchange-xlm.ts`. The document says plainly that it is a lower bound limited to tagged accounts: Coinbase's main custody, for example, is not tagged.

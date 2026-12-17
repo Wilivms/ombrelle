@@ -73,6 +73,7 @@ Results are newest first.
   "holder_payout": null, "writer_payout": null, "payout_token": "USDC",
   "opened_at": "2026-12-16T22:12:09.000Z", "open_tx": "077b...",
   "claimed_at": null, "claim_tx": null,
+  "payout_to": null, "muxed_id": null, "muxed_payouts": [],
   "test": false } ] }
 ```
 Field notes:
@@ -84,6 +85,7 @@ Field notes:
 - `size` is in units of the underlying.
 - `holder` has the option and `writer` posted the collateral. `taker_side` is from the user's (taker's) point of view.
 - After `claim`: `holder_payout + writer_payout = collateral`, in `payout_token`.
+- `payout_to` / `muxed_id` are set when the position was claimed with `claim_to` (CAP-84). `payout_to` is the address the owner's payout was sent to: `W…` (contract + id), `M…` (account + id), or the plain owner address. `muxed_id` is the client id as a decimal string (u64, so not a JSON number), or `null`. `muxed_payouts` lists each such payout (`position, owner, payout_to, muxed_id, amount, token, paid_at, tx_hash`). With a plain `claim`, they are `null` / `[]`.
 
 ### `GET /positions/:id`
 Returns one position object, or 404.
@@ -112,9 +114,24 @@ Returns the settlement (or `null` if not settled yet) plus every fixing recorded
 ```json
 { "settlement": { "...": "as above" },
   "fixings": [ { "source": "chainlink", "price": "0.11299568962037", "price_14": "11299568962037", "ts": 1797457979,
-                 "recorded_at": "2026-12-16T22:18:02.000Z", "tx_hash": "ccdc..." } ] }
+                 "recorded_at": "2026-12-16T22:18:02.000Z", "tx_hash": "ccdc..." } ],
+  "payouts": [ { "position": "21", "owner": "CCV2...", "payout_to": "WCV2...", "muxed_id": "1", "amount": "0.2290000",
+                 "token": "USDC", "paid_at": "...", "tx_hash": "..." } ] }
 ```
-Returns 404 if there is neither a settlement nor any fixing.
+`payouts` lists the `claim_to` payouts of positions on that expiry. Returns 404 if there is neither a settlement nor any fixing.
+
+### `GET /custodians/:address/payouts[?include_test=1]`
+Every `claim_to` payout received by `:address` (a custodial contract or account), grouped by client id. Test mode is excluded unless `include_test=1`.
+```json
+{ "custodian": "CCV2...",
+  "clients": [ { "muxed_id": "1", "payout_to": "WCV2...AAAAE", "payouts": 1, "positions": ["21"], "totals": { "USDC": "0.2290000" } },
+               { "muxed_id": null, "payout_to": "CCV2...", "payouts": 1, "positions": ["30"], "totals": { "USDC": "1.0000000" } } ],
+  "totals": { "USDC": "1.2290000" },
+  "payouts": [ { "position": "21", "owner": "CCV2...", "payout_to": "WCV2...", "muxed_id": "1", "amount": "0.2290000",
+                 "token": "USDC", "paid_at": "...", "tx_hash": "...", "test": true } ],
+  "excludes_test_mode": false }
+```
+Clients are sorted by id; `muxed_id: null` (claimed to the plain address) comes last. The source is the market's `muxed_payout` event. The USDC transfer event in the same transaction carries the same id as `to_muxed_id`.
 
 ### `GET /stats`
 For the public dashboard. Test mode is always excluded.

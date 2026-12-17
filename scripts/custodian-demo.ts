@@ -144,9 +144,12 @@ for (const leg of round.legs) {
   if (leg.position) continue;
   for (const id of ids) {
     const p = await market.read("position", { id });
-    const series = Array.isArray(p.instrument) ? Number(p.instrument[1]) : NaN;
+    // Instrument is a contracttype enum: { tag: "Put", values: [series] } (older readers gave ["Put", series])
+    const ins = p.instrument;
+    const series = Array.isArray(ins) ? Number(ins[1]) : Array.isArray(ins?.values) ? Number(ins.values[0]) : NaN;
     if (p.holder === ACCOUNT && series === leg.series) leg.position = id.toString();
   }
+  if (!leg.position) throw new Error(`no position found for client ${leg.client_id} (series ${leg.series}) among ${ids.join(",")}`);
 }
 save();
 

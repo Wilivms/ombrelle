@@ -32,6 +32,7 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 - No hard-coded dates. Expiries come from the daily 08:00 UTC grid, and date tests run every day until 2027-01-29.
 - The protection agent acts only through smart-account rules A/B/C. The LLM output is always validated in code.
 - Maker quote keys come only from the chain (`maker_key`). `deployments/makers.json` lists endpoints and names, never keys. Every quote is verified before it is ranked (`shared/src/rfq.ts`).
+- `claim_to` (CAP-84) pays only the caller's own side, to its own address with an optional muxed id. It never stores the muxed address, and `claim` stays permissionless and unchanged. The keeper's grace for self-claiming custodians (`deployments/testnet-custodian.json`) must end in a plain claim.
 
 ## Services
 pm2, `ecosystem.config.cjs`:

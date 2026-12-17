@@ -57,6 +57,7 @@ Details:
 - `docs/api.md`: indexer, maker and agent HTTP APIs.
 - `docs/MAKERS.md`: become a maker (quote format, signing, RFQ HTTP contract, vaults, risks), with a ~50-line example in `examples/maker-min/`.
 - `docs/STATUS.md`: live status, IDs, tx hashes.
+- `docs/market-data.md`: XLM held by exchange-tagged mainnet accounts (sources, endpoints, limits).
 
 ## What is live on testnet (verifiable)
 | Contract | ID |
@@ -66,6 +67,7 @@ Details:
 | MarketLimitsPolicy (rule A) | [`CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) |
 | TransferToPolicy (rules B/C) | [`CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) |
 | makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) |
+| custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
 Key transactions. The full list is in `docs/STATUS.md`; links go to `https://stellar.expert/explorer/testnet/tx/<hash>`.
@@ -90,8 +92,35 @@ Key transactions. The full list is in `docs/STATUS.md`; links go to `https://ste
 | Multi-maker, agent: **Mistral** wins the XLM put roll | `9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e` |
 | Multi-maker, agent: **Sirocco** wins a BTC put | `42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4` |
 | `examples/maker-min` (50-line maker) quote filled | `6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf` |
+| Market upgraded in place with `claim_to` (CAP-84 muxed payouts) | `cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d` |
+| **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | `67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193` |
 
 The keeper lists new series every day (08:00 UTC expiries, about 5 days ahead) and settles every expiry. It keeps running through January 2027.
+
+## Built on Bell (Protocol 30): payouts to muxed contract addresses
+Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.
+
+- **How it works:**
+  - `claim_to(position, to)` takes a CAP-84 `MuxedAddress`: the owner's own `C…` (or `G…`) plus a u64 client id, written `W…` (or `M…`).
+  - It pays through the USDC SAC `transfer`, so the standard SAC event carries `to_muxed_id`. That is the same signal an exchange already uses to credit a tagged deposit.
+- **Limits:**
+  - Only the position's owner can call it, and only to its own address (`InvalidPayoutAddress` otherwise).
+  - Nothing muxed is stored.
+  - `claim` is unchanged.
+- **Indexer:** it exposes the per-client statement at `GET /custodians/:address/payouts`.
+
+Demo on testnet: the "Ombrelle Custodian demo" smart account is operated by us. It bought 100 XLM puts for client ids 1, 2 and 3 through the normal RFQ, each with its own floor (102 / 100 / 98 % of spot). After settlement it claimed each payout to `W…:id`:
+
+| Step | Tx |
+|---|---|
+| Settlement, XLM 09:15 UTC = 0.11707609 (median of 3 sources) | [`d7e2e273…`](https://stellar.expert/explorer/testnet/tx/d7e2e273c90686835f1ac91bf8af11de8dd94d0c2180671baa692c28b05a3688) |
+| `claim_to` client 1: 0.2524 USDC, SAC event `to_muxed_id: 1` | [`67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |
+| `claim_to` client 2: 0.0124 USDC | [`edfd8740…`](https://stellar.expert/explorer/testnet/tx/edfd8740183174d5b3da60ccc035131c4bf105a6b1f73590c0df45ce6d669563) |
+| `claim_to` client 3: 0 (out of the money), payout still recorded for id 3 | [`9f5e092f…`](https://stellar.expert/explorer/testnet/tx/9f5e092fed537848f2d18a277103bdbbc1dbee39d68674ad4bd3a5a8d99dfb35) |
+
+Replay it with `node scripts/custodian-demo.ts --new`. All the transactions (deploy, fund, listings, fills) are in `docs/STATUS.md`.
+
+**Why it matters:** exchange-tagged accounts on mainnet hold **4.03 B XLM, 11.31 % of circulating supply**: a lower bound, from the stellar.expert directory and Horizon (`docs/market-data.md`, reproducible with `node scripts/exchange-xlm.ts`). That is the XLM that custodians, not end users, would hedge.
 
 ## How to run
 **Prerequisites:**
@@ -108,7 +137,7 @@ npm install                     # TS workspaces: shared, scripts, keeper, indexe
 (cd quoter && uv sync)          # Python 3.12 quoter
 
 # Tests
-cargo test                                          # market + oracle_guard (63 tests)
+cargo test                                          # market + oracle_guard (69 tests)
 (cd contracts/ombrelle_policy && cargo test)        # smart-account policies (13)
 npm test                                            # RFQ aggregator, keeper, indexer, agent, scripts
 (cd quoter && PYTHONPATH=src uv run pytest -q)      # pricing property tests (37)
@@ -130,6 +159,8 @@ curl -s -X POST localhost:8784/intent -H 'content-type: application/json' \
 node scripts/rfq-fill.ts Put <series-id> buy 500   # multi-maker RFQ, best verified quote filled as a classic account
 ONLY=mistral node scripts/rfq-fill.ts Put <id> buy 500   # ask a single maker
 node scripts/policy-e2e.ts                         # smart account + rules + agent fill + rejection proofs
+node scripts/custodian-demo.ts --new               # custodian smart account: 3 client puts, settle, claim_to W…:id (≈30 min)
+node scripts/exchange-xlm.ts                       # mainnet XLM held by exchange-tagged accounts → docs/market-data.md
 ```
 
 > **Testnet reset:** SDF may reset testnet with two weeks' notice. `scripts/deploy.sh` recreates every contract and re-applies the config. The keeper detects a reset (contracts gone), alerts, and resumes listing once `deployments/testnet.json` changes. `scripts/policy-e2e.ts` recreates the demo smart account and its rules.

@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-17 ~08:30 UTC (session 3, multi-maker RFQ). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-17 ~09:30 UTC (session 3, Bell/CAP-84 muxed payouts + exchange-XLM figure). Deadline: 2026-12-29 20:00 UTC._
 
 ## Morning report (2026-12-17)
 **All five phases are done, tested, committed and pushed.** Four services run under pm2 (`pm2 ls`), and `caffeinate -s` keeps the Mac awake.
@@ -45,6 +45,39 @@ The keeper did everything on its own: fixings every 5 min in the window, the BTC
 | claim position 1 (XLM put 0.110, OTM): holder 0, 110 USDC back to the maker vault | [bc0f4e64…](https://stellar.expert/explorer/testnet/tx/bc0f4e64b43a22193bb0fc1d0bad31f961f1eebe9ddde03f5841a292fb201424) |
 | claim position 2 (call spread 0.115/0.125): holder 3.0478 USDC = (0.1180478 − 0.115) × 1000, writer 6.9522 | [0a55a9d9…](https://stellar.expert/explorer/testnet/tx/0a55a9d9384c4b52aa5b6c84daab17656f98c6481c7d80f5f3fad41f72b8bc90) |
 | claim position 6 (BTC put, OTM): holder 0, 88 USDC back to the maker vault | [b9a0696d…](https://stellar.expert/explorer/testnet/tx/b9a0696d2c423f0424bd64fa146119ea5bce41eda2dbca88992a5130ea07af95) |
+
+## Bell (Protocol 30): payouts to muxed contract addresses, CAP-84 (2026-12-17)
+**Done end to end on testnet.** Decisions are B8–B14 in `docs/DECISIONS.md`.
+
+**Gate (step 0): passed.**
+- soroban-sdk 30 testutils: SAC `transfer` to `MuxedAddress(contract, id)` works for ids 0, 7 and u64::MAX. The balance lands on the contract, and the event data is `{amount, to_muxed_id}`.
+- Testnet: a scratch payer contract (`CAXVGS3E…TEI4`, outside the repo) paid 0.1234567 USDC to `WCACJR3B…FLJFM` (demo account + id 42), [62da7d25…](https://stellar.expert/explorer/testnet/tx/62da7d255174b31a21744c8a5757054277496b9bad37a4831a8526d53c374242). The event is `{amount: 1234567, to_muxed_id: 42}` and the balance rose by exactly that.
+
+**Market upgrade (same ID, wasm `db6d739c…`):**
+- `claim_to(position, MuxedAddress)`, error `InvalidPayoutAddress = 25`, event `muxed_payout`.
+- Upload [98d1eae8…](https://stellar.expert/explorer/testnet/tx/98d1eae8820672dc6909b74415271982de53e10d31a7f51e758394f222db53c7), upgrade [cf88ca78…](https://stellar.expert/explorer/testnet/tx/cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d).
+
+**Custodian demo** (`node scripts/custodian-demo.ts`; state in `deployments/testnet-custodian.json`; `--new` starts a new round):
+
+| What | Tx |
+|---|---|
+| Deploy "Ombrelle Custodian demo" smart account `CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3` (OZ account, ed25519 signer `GCBVYHEX…NIMO`) | [3bb4fc24…](https://stellar.expert/explorer/testnet/tx/3bb4fc242e81f3d4ba4cdd067ff1e58b94839a9cb8c7dd77171c0a49fde45f56) |
+| Fund 20 USDC for premiums | [2aec2c0d…](https://stellar.expert/explorer/testnet/tx/2aec2c0d4a2096c150eeac021ce627e0729203384219c75c81e1c6405792304d) |
+| List TEST MODE puts expiring 09:15 UTC: 0.1196 (#154) / 0.1172 (#155) / 0.1149 (#156): floors at 102 / 100 / 98 % of spot 0.11729 | [487f2749…](https://stellar.expert/explorer/testnet/tx/487f27495ed9346482e26fabc0835e535a4b313b2a7f5786577fa336e79fb0cb) / [5aa6b183…](https://stellar.expert/explorer/testnet/tx/5aa6b183a520cf3c6e59d1fb741699c8db7f3e79e7934bb83994a8ba3d77d463) / [34bf7251…](https://stellar.expert/explorer/testnet/tx/34bf7251637f67a762967d812afce4c2b3c1a87369afa184e4e62c5920a804d2) |
+| RFQ fills, 100 XLM each, gasless via Channels. maker-min won all three; the 3 model makers refused `test_series` (B12). Client 1: 0.2657, client 2: 0.0247, client 3: 0.0000 USDC | [e3b4a27a…](https://stellar.expert/explorer/testnet/tx/e3b4a27a3c32ab7124ef806c611d67b71f3ea7263c1f0b2119f8105ec53756db) / [c0383178…](https://stellar.expert/explorer/testnet/tx/c03831789809b56c4a72beb958ce36597aea436d70fa1f68a9762f4881806644) / [9276af87…](https://stellar.expert/explorer/testnet/tx/9276af8765405dda42ab351922db162ca1aa03b062921ce61a0774591f71eb45) |
+| record_fixing at T | [e796f31b…](https://stellar.expert/explorer/testnet/tx/e796f31bd04dbfe5b9be6626c691db61e7d5812986b506b35c0d7b97c3f7ef9c) |
+| **Settle XLM 09:15 = 0.11707609** (keeper), rule `median` of Reflector CEX 0.117157 · Chainlink 0.116832 · RedStone 0.117076 | [d7e2e273…](https://stellar.expert/explorer/testnet/tx/d7e2e273c90686835f1ac91bf8af11de8dd94d0c2180671baa692c28b05a3688) |
+| **claim_to(15, `W…ECJ4` = account:1)**: 0.2524 USDC = (0.1196 − 0.117076) × 100. SAC event `to_muxed_id: 1` | [67ad8795…](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |
+| **claim_to(16, `W…JT24` = account:2)**: 0.0124 USDC | [edfd8740…](https://stellar.expert/explorer/testnet/tx/edfd8740183174d5b3da60ccc035131c4bf105a6b1f73590c0df45ce6d669563) |
+| **claim_to(17, `W…NDL4` = account:3)**: 0 (OTM). `muxed_payout` still recorded with id 3 | [9f5e092f…](https://stellar.expert/explorer/testnet/tx/9f5e092fed537848f2d18a277103bdbbc1dbee39d68674ad4bd3a5a8d99dfb35) |
+
+- Indexer statement: `curl -s 'localhost:8782/custodians/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3/payouts?include_test=1'` returns clients 1 / 2 / 3 with totals 0.2524 / 0.0124 / 0 USDC.
+- The keeper reads `deployments/testnet-custodian.json` and leaves this account's positions alone for 24 h after expiry (B11). Restart it (`pm2 restart keeper`) if the file changes.
+
+**Market figure (step 4): `docs/market-data.md`, from `node scripts/exchange-xlm.ts`.**
+- Mainnet accounts tagged `exchange` on stellar.expert hold **4 029 005 950.92 XLM = 11.31 % of circulating supply** (35.63 B XLM, SDF dashboard API, 2026-12-17T08:46Z).
+- Read from Horizon at ledgers 66041243–66041246 (08:52:18–08:52:33 UTC).
+- It is a lower bound (directory coverage). Upbit cold storage alone is 70.9 % of it.
 
 ## Multi-maker RFQ (2026-12-17)
 **Done end to end on testnet.**
