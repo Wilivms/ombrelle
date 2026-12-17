@@ -125,6 +125,12 @@ pub struct Quote {
     pub nonce: u64,
     /// Only this taker may fill, if set.
     pub taker: Option<Address>,
+    /// Underlying and expiry of the series traded. Redundant with the
+    /// instrument's series and checked against them: they let a smart-account
+    /// policy enforce asset and duration limits from the call arguments alone
+    /// (a policy cannot call back into the market during auth).
+    pub underlying: Underlying,
+    pub expiry: u64,
 }
 
 #[contracttype]
@@ -769,6 +775,9 @@ impl Market {
 
         // instrument, caps, collateral
         let (payoff, token, s, legs) = resolve(&env, &cfg, &quote.instrument)?;
+        if s.underlying != quote.underlying || s.expiry != quote.expiry {
+            return Err(Error::InvalidInstrument);
+        }
         if now + cfg.fill_cutoff_secs >= s.expiry {
             return Err(Error::SeriesClosed);
         }

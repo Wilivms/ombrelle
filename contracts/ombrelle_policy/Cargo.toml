@@ -1,0 +1,32 @@
+# Own workspace: OZ stellar-accounts 0.8.0 (audited) pins soroban-sdk 28,
+# while the rest of the contracts are on 30 (CLAUDE.md risk 10).
+[workspace]
+
+[package]
+name = "ombrelle-policy"
+description = "Smart-account policies for the Ombrelle protection agent: market-call limits (rule A) and USDC transfer-to-market (rule B)"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = "28"
+stellar-accounts = "=0.8.0"
+
+[dev-dependencies]
+soroban-sdk = { version = "28", features = ["testutils"] }
+
+[profile.release]
+opt-level = "z"
+overflow-checks = true
+debug = 0
+strip = "symbols"
+debug-assertions = false
+panic = "abort"
+codegen-units = 1
+lto = true

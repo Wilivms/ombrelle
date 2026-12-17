@@ -264,7 +264,19 @@ impl M {
     fn quote(&self, instrument: Instrument, side: Side, size: i128, premium: i128) -> Quote {
         let n = self.nonce.get();
         self.nonce.set(n + 1);
+        let first = match instrument {
+            Instrument::Put(a)
+            | Instrument::CoveredCall(a)
+            | Instrument::CallSpread(a, _)
+            | Instrument::PutSpread(a, _) => a,
+        };
+        let (underlying, expiry) = match self.market.try_series(&first) {
+            Ok(Ok(s)) => (s.underlying, s.expiry),
+            _ => (Underlying::Xlm, EXP),
+        };
         Quote {
+            underlying,
+            expiry,
             maker: self.maker.clone(),
             instrument,
             side,
@@ -556,6 +568,18 @@ fn wrong_taker_and_self_trade_rejected() {
     let mut q3 = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S);
     q3.taker = Some(m.taker.clone());
     m.fill(&q3);
+}
+
+#[test]
+fn quote_underlying_and_expiry_must_match_the_series() {
+    let m = setup();
+    let id = m.put(1_100_000);
+    let mut q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S);
+    q.underlying = Underlying::Btc;
+    assert_eq!(m.try_fill(&q), Err(Ok(Error::InvalidInstrument)));
+    let mut q2 = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S);
+    q2.expiry = EXP + 86_400;
+    assert_eq!(m.try_fill(&q2), Err(Ok(Error::InvalidInstrument)));
 }
 
 #[test]
@@ -894,6 +918,8 @@ fn every_day_until_2027_01_29() {
         let n = m.nonce.get();
         m.nonce.set(n + 1);
         let q = Quote {
+            underlying: Underlying::Xlm,
+            expiry: exp,
             maker: m.maker.clone(),
             instrument: Instrument::Put(put),
             side: Side::TakerBuys,

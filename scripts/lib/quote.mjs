@@ -11,7 +11,13 @@ export const toUnits = (x) => BigInt(Math.round(Number(x) * 1e7)).toString();
 
 export function buildQuote({ instrument, side, size, premium, taker = null, ttl = 120 }) {
   const d = deployment();
+  // the quote names the series' underlying and expiry (checked on chain)
+  const firstLeg = Object.values(instrument)[0];
+  const leg = Array.isArray(firstLeg) ? firstLeg[0] : firstLeg;
+  const { result: series } = invoke("ombrelle-admin", d.market, "series", { id: leg }, { send: "no" });
   return {
+    underlying: series.underlying,
+    expiry: series.expiry,
     maker: d.maker,
     instrument,
     side: SIDE[side] ?? side,
