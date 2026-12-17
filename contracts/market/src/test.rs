@@ -9,9 +9,13 @@ use oracle_guard::{
 };
 use proptest::prelude::*;
 use soroban_sdk::events::Event as _;
-use soroban_sdk::testutils::{Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke};
+use soroban_sdk::testutils::{
+    Address as _, Events as _, Ledger as _, MockAuth, MockAuthInvoke, MuxedAddress as _,
+};
 use soroban_sdk::token::{StellarAssetClient, TokenClient};
-use soroban_sdk::{contract, contractimpl, contracttype, Env, IntoVal, String, Symbol, I256, U256};
+use soroban_sdk::{
+    contract, contractimpl, contracttype, Env, IntoVal, MuxedAddress, String, Symbol, I256, U256,
+};
 
 // ------------------------------------------------------------ oracle mocks
 
@@ -813,6 +817,172 @@ fn claim_is_permissionless_but_pays_parties() {
     assert_eq!(m.usdc.balance(&m.taker), t0 + 10 * S);
 }
 
+// ------------------------------------------------- claim_to (CAP-84 payouts)
+
+fn has_event(m: &M, ev: &MuxedPayout) -> bool {
+    m.env
+        .events()
+        .all()
+        .events()
+        .iter()
+        .any(|e| *e == ev.to_xdr(&m.env, &m.market.address))
+}
+
+#[test]
+fn claim_to_pays_the_owner_through_a_muxed_contract_address() {
+    let m = setup();
+    let id = m.put(1_100_000);
+    // the taker is a contract (Address::generate): W... = taker + client id
+    let ids = [0u64, 42, u64::MAX];
+    let pos: std::vec::Vec<u64> = ids
+        .iter()
+        .map(|_| m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S)))
+        .collect();
+    m.settle_at(10_000_000_000_000); // 0.10: each put pays 10 USDC
+    for (p, cid) in pos.iter().zip(ids) {
+        let to = MuxedAddress::new(&m.taker, cid);
+        assert!(std::string::ToString::to_string(&to.to_strkey()).starts_with('W'));
+        let (t0, v0) = (m.usdc.balance(&m.taker), m.vault(&m.usdc));
+        assert_eq!(m.market.claim_to(p, &to), (10 * S, 100 * S));
+        // (auths and events describe the last invocation: check them first)
+        // only the owner authorized
+        assert_eq!(m.env.auths().len(), 1);
+        assert_eq!(m.env.auths()[0].0, m.taker);
+        let ok = has_event(
+            &m,
+            &MuxedPayout {
+                position_id: *p,
+                owner: m.taker.clone(),
+                muxed_id: Some(cid),
+                amount: 10 * S,
+                token: m.usdc.address.clone(),
+            },
+        );
+        assert!(ok);
+        // funds land on the underlying contract; the maker side is paid as by claim
+        assert_eq!(m.usdc.balance(&m.taker), t0 + 10 * S);
+        assert_eq!(m.vault(&m.usdc), v0 + 100 * S);
+        assert_eq!(m.market.position(p).status, PositionStatus::Claimed);
+    }
+}
+
+#[test]
+fn claim_to_writer_side_and_plain_address() {
+    let m = setup();
+    let id = m.put(1_000_000);
+    // taker sells the put: the taker is the writer and gets the collateral back
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, S));
+    m.settle_at(11_000_000_000_000); // OTM
+    let t0 = m.usdc.balance(&m.taker);
+    // a plain address is a valid MuxedAddress with no id
+    assert_eq!(
+        m.market.claim_to(&pos, &MuxedAddress::from(&m.taker)),
+        (0, 100 * S)
+    );
+    assert!(has_event(
+        &m,
+        &MuxedPayout {
+            position_id: pos,
+            owner: m.taker.clone(),
+            muxed_id: None,
+            amount: 100 * S,
+            token: m.usdc.address.clone(),
+        }
+    ));
+    assert_eq!(m.usdc.balance(&m.taker), t0 + 100 * S);
+}
+
+#[test]
+fn claim_to_zero_payout_still_records_the_payout() {
+    let m = setup();
+    let id = m.put(1_000_000);
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    m.settle_at(11_000_000_000_000); // OTM: holder gets 0
+    let t0 = m.usdc.balance(&m.taker);
+    assert_eq!(
+        m.market.claim_to(&pos, &MuxedAddress::new(&m.taker, 3)),
+        (0, 100 * S)
+    );
+    assert!(has_event(
+        &m,
+        &MuxedPayout {
+            position_id: pos,
+            owner: m.taker.clone(),
+            muxed_id: Some(3),
+            amount: 0,
+            token: m.usdc.address.clone(),
+        }
+    ));
+    assert_eq!(m.usdc.balance(&m.taker), t0);
+}
+
+#[test]
+fn claim_to_cannot_redirect_a_payout() {
+    let m = setup();
+    let id = m.put(1_100_000);
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    m.settle_at(10_000_000_000_000);
+    let stranger = Address::generate(&m.env);
+    for to in [
+        MuxedAddress::new(&stranger, 1),         // someone else's account
+        MuxedAddress::new(&m.maker, 1),          // the maker: its payouts go to its vault
+        MuxedAddress::new(&m.market.address, 1), // the market itself
+    ] {
+        assert_eq!(
+            m.market.try_claim_to(&pos, &to),
+            Err(Ok(Error::InvalidPayoutAddress))
+        );
+    }
+    assert_eq!(m.market.position(&pos).status, PositionStatus::Open);
+}
+
+#[test]
+fn claim_to_requires_the_owner_signature() {
+    let m = setup();
+    let id = m.put(1_100_000);
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    m.settle_at(10_000_000_000_000);
+    m.env.set_auths(&[]); // nobody signs
+    assert!(m
+        .market
+        .try_claim_to(&pos, &MuxedAddress::new(&m.taker, 1))
+        .is_err());
+    assert_eq!(m.market.position(&pos).status, PositionStatus::Open);
+    // plain claim stays permissionless
+    m.market.claim(&pos);
+}
+
+#[test]
+fn claim_to_double_claim_and_unsettled() {
+    let m = setup();
+    let id = m.put(1_100_000);
+    let a = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    let b = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    let to = MuxedAddress::new(&m.taker, 9);
+    // before expiry: not settled
+    assert_eq!(m.market.try_claim_to(&a, &to), Err(Ok(Error::NotExpired)));
+    // after expiry with no oracle agreement: settlement delayed, nothing paid
+    at(&m.env, EXP + 600);
+    assert!(m.market.try_claim_to(&a, &to).is_err());
+    assert_eq!(m.market.position(&a).status, PositionStatus::Open);
+    m.settle_at(10_000_000_000_000);
+    m.market.claim_to(&a, &to);
+    assert_eq!(
+        m.market.try_claim_to(&a, &to),
+        Err(Ok(Error::AlreadyClaimed))
+    );
+    assert_eq!(m.market.try_claim(&a), Err(Ok(Error::AlreadyClaimed)));
+    m.market.claim(&b);
+    assert_eq!(
+        m.market.try_claim_to(&b, &to),
+        Err(Ok(Error::AlreadyClaimed))
+    );
+    assert_eq!(
+        m.market.try_claim_to(&999, &to),
+        Err(Ok(Error::UnknownPosition))
+    );
+}
+
 #[test]
 fn maker_vault_requires_maker_auth_and_known_maker() {
     let m = setup();
@@ -939,7 +1109,15 @@ fn every_day_until_2027_01_29() {
         m.guard.record_fixing(&Underlying::Xlm, &exp);
         let st = m.market.settle_series(&put);
         assert_eq!(st.price_14, spot);
-        let (h, w) = m.market.claim(&pos);
+        // alternate the two payout paths: plain claim and claim_to(W...:id)
+        let (h, w) = if settled % 2 == 0 {
+            m.market.claim(&pos)
+        } else {
+            let t0 = m.usdc.balance(&m.taker);
+            let r = m.market.claim_to(&pos, &MuxedAddress::new(&m.taker, settled as u64));
+            assert_eq!(m.usdc.balance(&m.taker), t0 + r.0);
+            r
+        };
         assert_eq!(h + w, 110 * S / 10);
         // keeper: keep the first position's record alive
         m.market.extend_ttl(

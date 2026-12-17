@@ -24,7 +24,8 @@ use ombrelle_common::{OracleGuardClient, SettlementRule, Underlying, PRICE_TO_AM
 use payoff::Payoff;
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
-    token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, ContractExecutable, Env, Vec,
+    token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, ContractExecutable, Env, MuxedAddress,
+    Vec,
 };
 
 const DAY_SECS: u64 = 86_400;
@@ -65,6 +66,9 @@ pub enum Error {
     SelfTrade = 22,
     Overflow = 23,
     InvalidConfig = 24,
+    /// claim_to: the payout address is not the position's holder or writer,
+    /// or it is the maker (maker payouts are credited to its vault).
+    InvalidPayoutAddress = 25,
 }
 
 #[contracttype]
@@ -278,6 +282,20 @@ pub struct Claimed {
     pub token: Address,
 }
 
+/// A position party's payout sent to a (possibly muxed, CAP-84) address of
+/// its own: `muxed_id` is the client id a custodian uses to credit the payout.
+#[contractevent(topics = ["muxed_payout"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MuxedPayout {
+    #[topic]
+    pub position_id: u64,
+    #[topic]
+    pub owner: Address,
+    pub muxed_id: Option<u64>,
+    pub amount: i128,
+    pub token: Address,
+}
+
 #[contractevent(topics = ["maker_funds"])]
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct MakerFunds {
@@ -481,6 +499,79 @@ fn pay(
         transfer(env, token, &env.current_contract_address(), party, amount);
     }
     Ok(())
+}
+
+fn claim_impl(
+    env: &Env,
+    position_id: u64,
+    to: Option<MuxedAddress>,
+) -> Result<(i128, i128), Error> {
+    let key = DataKey::Position(position_id);
+    let mut pos: Position = env
+        .storage()
+        .persistent()
+        .get(&key)
+        .ok_or(Error::UnknownPosition)?;
+    if pos.status == PositionStatus::Claimed {
+        return Err(Error::AlreadyClaimed);
+    }
+    if let Some(to) = &to {
+        let owner = to.address();
+        if (owner != pos.holder && owner != pos.writer) || owner == pos.maker {
+            return Err(Error::InvalidPayoutAddress);
+        }
+        owner.require_auth();
+    }
+    let st = Market::settle_expiry(env.clone(), pos.underlying, pos.expiry)?;
+    let cfg = config(env);
+    let (payoff, _, _, legs) = resolve(env, &cfg, &pos.instrument)?;
+    let holder_payout = payoff
+        .payoff(pos.size, st.price)
+        .ok_or(Error::Overflow)?
+        .min(pos.collateral);
+    let writer_payout = pos.collateral - holder_payout;
+    pos.status = PositionStatus::Claimed;
+    pos.holder_payout = holder_payout;
+    pos.writer_payout = writer_payout;
+    env.storage().persistent().set(&key, &pos);
+    bump_until(env, &key, pos.expiry);
+    for id in legs.iter() {
+        let k = DataKey::OpenInterest(id);
+        let oi: i128 = env.storage().persistent().get(&k).unwrap_or(0);
+        env.storage().persistent().set(&k, &(oi - pos.size).max(0));
+    }
+    for (party, amount) in [(&pos.holder, holder_payout), (&pos.writer, writer_payout)] {
+        match &to {
+            Some(to) if to.address() == *party => {
+                if amount > 0 {
+                    TokenClient::new(env, &pos.collateral_token).transfer(
+                        &env.current_contract_address(),
+                        to,
+                        &amount,
+                    );
+                }
+                MuxedPayout {
+                    position_id,
+                    owner: party.clone(),
+                    muxed_id: to.id(),
+                    amount,
+                    token: pos.collateral_token.clone(),
+                }
+                .publish(env);
+            }
+            _ => pay(env, &pos.collateral_token, party, &pos.maker, amount)?,
+        }
+    }
+    Claimed {
+        position_id,
+        holder: pos.holder,
+        holder_payout,
+        writer: pos.writer,
+        writer_payout,
+        token: pos.collateral_token,
+    }
+    .publish(env);
+    Ok((holder_payout, writer_payout))
 }
 
 #[contract]
@@ -932,57 +1023,17 @@ impl Market {
     /// Pay out a position after settlement. Permissionless (the keeper claims
     /// for everyone); funds always go to the holder / writer, never the caller.
     pub fn claim(env: Env, position_id: u64) -> Result<(i128, i128), Error> {
-        let key = DataKey::Position(position_id);
-        let mut pos: Position = env
-            .storage()
-            .persistent()
-            .get(&key)
-            .ok_or(Error::UnknownPosition)?;
-        if pos.status == PositionStatus::Claimed {
-            return Err(Error::AlreadyClaimed);
-        }
-        let st = Self::settle_expiry(env.clone(), pos.underlying, pos.expiry)?;
-        let cfg = config(&env);
-        let (payoff, _, _, legs) = resolve(&env, &cfg, &pos.instrument)?;
-        let holder_payout = payoff
-            .payoff(pos.size, st.price)
-            .ok_or(Error::Overflow)?
-            .min(pos.collateral);
-        let writer_payout = pos.collateral - holder_payout;
-        pos.status = PositionStatus::Claimed;
-        pos.holder_payout = holder_payout;
-        pos.writer_payout = writer_payout;
-        env.storage().persistent().set(&key, &pos);
-        bump_until(&env, &key, pos.expiry);
-        for id in legs.iter() {
-            let k = DataKey::OpenInterest(id);
-            let oi: i128 = env.storage().persistent().get(&k).unwrap_or(0);
-            env.storage().persistent().set(&k, &(oi - pos.size).max(0));
-        }
-        pay(
-            &env,
-            &pos.collateral_token,
-            &pos.holder,
-            &pos.maker,
-            holder_payout,
-        )?;
-        pay(
-            &env,
-            &pos.collateral_token,
-            &pos.writer,
-            &pos.maker,
-            writer_payout,
-        )?;
-        Claimed {
-            position_id,
-            holder: pos.holder,
-            holder_payout,
-            writer: pos.writer,
-            writer_payout,
-            token: pos.collateral_token,
-        }
-        .publish(&env);
-        Ok((holder_payout, writer_payout))
+        claim_impl(&env, position_id, None)
+    }
+
+    /// Same as `claim`, but the caller's own payout goes to `to`, which may be
+    /// a muxed address (`W...` contract + id, or `M...`, CAP-84), so a
+    /// custodial account can credit the client `id` like any other deposit.
+    /// `to.address()` must be the position's holder or writer (not the maker)
+    /// and must authorize: a payout can never be redirected to someone else.
+    /// The other party is paid exactly as by `claim`. `to` is never stored.
+    pub fn claim_to(env: Env, position_id: u64, to: MuxedAddress) -> Result<(i128, i128), Error> {
+        claim_impl(&env, position_id, Some(to))
     }
 
     /// Keep series, positions and settlement records alive (keeper, daily).
