@@ -4,7 +4,8 @@ _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fill
 
 ## Overnight run 2026-12-16/17 — progress
 - **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
-- Phase 2 Indexer: pending. Phase 3 Policy spike: pending. Phase 4 Quoter: pending. Phase 5 Agent: pending.
+- **Phase 2 Indexer**: DONE, running under pm2. API on :8782, shapes in `docs/api.md`, SQLite file `indexer/data/indexer-<market>.sqlite` (one DB per deployment).
+- Phase 3 Policy spike: pending. Phase 4 Quoter: pending. Phase 5 Agent: pending.
 - Decisions taken alone: `docs/DECISIONS.md`.
 
 ## Operating the services (pm2, this Mac)
@@ -12,6 +13,7 @@ _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fill
 pm2 ls                                  # status of keeper / indexer / quoter / agent
 pm2 logs keeper --lines 50              # live logs (JSON lines); files in keeper/logs/
 curl -s localhost:8781/health           # keeper health (503 if stale or contracts missing)
+curl -s localhost:8782/health           # indexer health;  curl -s localhost:8782/stats
 pm2 restart keeper                      # restart (state in keeper/data/state.json)
 pm2 stop keeper                         # stop;  pm2 start ecosystem.config.cjs --only keeper  to start
 node keeper/src/main.ts --once          # one manual tick

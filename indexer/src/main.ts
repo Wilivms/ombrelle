@@ -1,0 +1,80 @@
+// Ombrelle indexer: ingests market + oracle_guard events into SQLite and
+// serves the read API (docs/api.md).
+//
+//   node indexer/src/main.ts        # pm2: ecosystem.config.cjs
+import { createServer } from "node:http";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { EXPLORER, loadDeployment, loadEnv, log, ROOT, rpcServer } from "../../shared/src/chain.ts";
+import { handle, type Ctx } from "./api.ts";
+import { ingestOnce } from "./ingest.ts";
+import { openStore, type Store } from "./store.ts";
+
+loadEnv();
+const PORT = Number(process.env.INDEXER_PORT ?? 8782);
+const POLL_MS = Number(process.env.INDEXER_POLL_SECS ?? 5) * 1000;
+const DATA = join(ROOT, "indexer", "data");
+mkdirSync(DATA, { recursive: true });
+
+let d = loadDeployment();
+let store: Store;
+const status = { started_at: new Date().toISOString(), last_ingest: 0, latest_ledger: 0, events_applied: 0, errors: 0, last_error: "" };
+
+/** One database per market deployment, so a testnet reset starts a clean history. */
+function open() {
+  store?.close();
+  store = openStore(undefined, join(DATA, `indexer-${d.market}.sqlite`));
+  if (!store.meta()) store.setMeta({ market: d.market, oracle_guard: d.oracle_guard, cursor: null, last_ledger: 0 });
+  log("info", "store opened", { market: d.market, oracle_guard: d.oracle_guard });
+}
+open();
+
+const server = rpcServer();
+async function poll() {
+  try {
+    const fresh = loadDeployment();
+    if (fresh.market !== d.market || fresh.oracle_guard !== d.oracle_guard) {
+      d = fresh;
+      open();
+    }
+    for (;;) {
+      const r = await ingestOnce(server, store, [d.market, d.oracle_guard]);
+      status.events_applied += r.applied;
+      status.latest_ledger = r.latestLedger;
+      if (r.applied) log("info", "ingested", { applied: r.applied, ledger: r.latestLedger });
+      if (r.seen < 200 && r.cursorLedger >= r.latestLedger - 2) break; // caught up
+    }
+    status.last_ingest = Math.floor(Date.now() / 1000);
+  } catch (e: any) {
+    status.errors++;
+    status.last_error = String(e?.message ?? e).slice(0, 300);
+    log("error", "ingest failed", { error: status.last_error });
+  }
+  setTimeout(poll, POLL_MS);
+}
+
+const ctx: Ctx = {
+  get store() {
+    return store;
+  },
+  now: () => Math.floor(Date.now() / 1000),
+  usdc: d.usdc,
+  xlm: d.xlm,
+  maker: d.maker,
+  explorer: EXPLORER,
+  status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, market: d.market, oracle_guard: d.oracle_guard, ...status }),
+};
+
+createServer((req, res) => {
+  const url = new URL(req.url ?? "/", "http://localhost");
+  let out;
+  try {
+    out = req.method === "GET" ? handle(ctx, url) : { status: 405, body: { error: "GET only" } };
+  } catch (e: any) {
+    out = { status: 500, body: { error: String(e?.message ?? e) } };
+  }
+  res.writeHead(out.status, { "content-type": "application/json", "access-control-allow-origin": "*" });
+  res.end(JSON.stringify(out.body, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 1));
+}).listen(PORT, () => log("info", "indexer api", { url: `http://localhost:${PORT}` }));
+
+await poll();

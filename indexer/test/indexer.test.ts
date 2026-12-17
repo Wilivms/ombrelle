@@ -1,0 +1,175 @@
+// Indexer: decode -> idempotent store -> API shapes, from synthetic XDR events
+// built exactly like the contracts emit them.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { Keypair, nativeToScVal, xdr, StrKey } from "@stellar/stellar-sdk";
+import { decode, type RawEvent } from "../src/decode.ts";
+import { SqliteStore } from "../src/store.ts";
+import { dec, handle, type Ctx } from "../src/api.ts";
+import { cursorLedger } from "../src/ingest.ts";
+
+const NOW = Math.floor(Date.now() / 1000);
+const DAY = 86_400;
+const EXP = Math.floor(NOW / DAY) * DAY + DAY + 8 * 3600;
+const TEST_EXP = NOW - 600;
+const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
+const GUARD = StrKey.encodeContract(Buffer.alloc(32, 2));
+const USDC = StrKey.encodeContract(Buffer.alloc(32, 3));
+const XLM = StrKey.encodeContract(Buffer.alloc(32, 4));
+const MAKER = Keypair.random().publicKey();
+const ALICE = Keypair.random().publicKey();
+const BOB = Keypair.random().publicKey();
+
+const sym = (s: string) => xdr.ScVal.scvSymbol(s);
+const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
+const u64 = (n: number | bigint) => nativeToScVal(BigInt(n), { type: "u64" });
+const i128 = (n: number | bigint) => nativeToScVal(BigInt(n), { type: "i128" });
+const addr = (a: string) => nativeToScVal(a, { type: "address" });
+const bool = (b: boolean) => xdr.ScVal.scvBool(b);
+const vec = (xs: xdr.ScVal[]) => xdr.ScVal.scvVec(xs);
+const map = (fields: Record<string, xdr.ScVal>) =>
+  xdr.ScVal.scvMap(
+    Object.keys(fields)
+      .sort()
+      .map((k) => new xdr.ScMapEntry({ key: sym(k), val: fields[k] })),
+  );
+const sv = (source: number, price: bigint, ts: number) => map({ source: u32(source), price: i128(price), ts: u64(ts) });
+
+let seq = 0;
+function ev(contract: string, topics: xdr.ScVal[], value: xdr.ScVal): RawEvent {
+  seq++;
+  return {
+    id: `${String(seq).padStart(19, "0")}-0000000001`,
+    ledger: 1000 + seq,
+    closedAt: new Date((NOW - 3600 + seq) * 1000).toISOString(),
+    txHash: seq.toString(16).padStart(64, "0"),
+    contractId: contract,
+    topics,
+    value,
+  };
+}
+
+const series = (id: number, u: number, kind: number, strike: bigint, expiry: number, t = false) =>
+  ev(MARKET, [sym("series"), u32(id)], map({ underlying: u32(u), kind: u32(kind), strike: i128(strike), expiry: u64(expiry), test: bool(t) }));
+const fill = (pos: number, taker: string, instrument: xdr.ScVal, side: number, size: bigint, premium: bigint, token: string, collateral: bigint) =>
+  ev(
+    MARKET,
+    [sym("fill"), u64(pos), addr(MAKER), addr(taker)],
+    map({ instrument, side: u32(side), size: i128(size), premium: i128(premium), collateral_token: addr(token), collateral: i128(collateral), nonce: u64(pos * 7) }),
+  );
+const S = 10_000_000n;
+
+const EVENTS: RawEvent[] = [
+  ev(MARKET, [sym("maker"), addr(MAKER)], map({ pubkey: xdr.ScVal.scvBytes(Buffer.alloc(32, 9)), active: bool(true) })),
+  ev(MARKET, [sym("maker_funds"), addr(MAKER)], map({ token: addr(USDC), delta: i128(10_000n * S), balance: i128(10_000n * S) })),
+  series(1, 0, 1, 1_100_000n, EXP), // XLM put 0.11
+  series(2, 0, 0, 1_150_000n, EXP), // XLM call 0.115
+  series(3, 0, 0, 1_250_000n, EXP), // XLM call 0.125
+  series(4, 0, 1, 1_152_000n, TEST_EXP, true), // TEST MODE
+  fill(1, ALICE, vec([sym("Put"), u32(1)]), 0, 1000n * S, 2n * S, USDC, 110n * S),
+  ev(MARKET, [sym("maker_funds"), addr(MAKER)], map({ token: addr(USDC), delta: i128(-108n * S), balance: i128(9892n * S) })),
+  fill(2, ALICE, vec([sym("CallSpread"), u32(2), u32(3)]), 0, 1000n * S, 3n * S, USDC, 10n * S),
+  fill(3, BOB, vec([sym("CoveredCall"), u32(2)]), 1, 500n * S, S, XLM, 500n * S), // Bob writes, maker holds
+  fill(4, ALICE, vec([sym("Put"), u32(4)]), 0, 100n * S, S / 2n, USDC, 1152n * S / 100n), // test
+  ev(GUARD, [sym("fixing"), u32(0), u64(TEST_EXP)], map({ source: u32(0), price: i128(11_303_257_062_488n), ts: u64(TEST_EXP) })),
+  ev(GUARD, [sym("settled"), u32(0), u64(TEST_EXP)], map({
+    price: i128(11_299_568_962_037n), rule: u32(1),
+    used: vec([sv(0, 11_303_257_062_488n, TEST_EXP), sv(1, 11_299_568_962_037n, TEST_EXP - 1600)]), rejected: vec([sv(2, 12_000_000_000_000n, TEST_EXP - 100)]),
+  })),
+  ev(MARKET, [sym("settle"), u32(0), u64(TEST_EXP)], map({ price: i128(1_129_956n), rule: u32(1) })),
+  ev(MARKET, [sym("claim"), u64(4)], map({ holder: addr(ALICE), holder_payout: i128(2_204_400n), writer: addr(MAKER), writer_payout: i128(112_995_600n), token: addr(USDC) })),
+];
+
+function load() {
+  const store = new SqliteStore(":memory:");
+  for (const e of EVENTS) assert.ok(store.apply(e, decode(e)));
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }) };
+  const get = (path: string) => handle(ctx, new URL(path, "http://x"));
+  return { store, get };
+}
+
+test("decodes every event kind", () => {
+  const kinds = EVENTS.map((e) => decode(e)?.kind);
+  assert.deepEqual([...new Set(kinds)].sort(), ["claim", "fill", "fixing", "maker", "maker_funds", "series", "settle", "settled"]);
+  const f = decode(EVENTS[8]) as any;
+  assert.deepEqual(f.instrument, { type: "CallSpread", legs: [2, 3] });
+  assert.equal(decode(ev(MARKET, [sym("other")], vec([]))), null);
+});
+
+test("apply is idempotent", () => {
+  const { store, get } = load();
+  for (const e of EVENTS) assert.equal(store.apply(e, decode(e)), false);
+  assert.equal((get("/positions?include_test=1").body as any).positions.length, 4);
+  assert.equal(store.get<any>("SELECT COUNT(*) n FROM events")!.n, EVENTS.length);
+});
+
+test("stats exclude test mode and count open interest + locked collateral", () => {
+  const s: any = load().get("/stats").body;
+  assert.equal(s.fills, 3);
+  assert.equal(s.open_positions, 3);
+  assert.equal(s.open_interest.XLM, "2500.0000000");
+  assert.deepEqual(s.locked_collateral, { USDC: "120.0000000", XLM: "500.0000000" });
+  assert.equal(s.premium_volume_usdc, "6.0000000");
+  assert.equal(s.settled_expiries, 0, "the only settlement is a test expiry");
+  assert.equal(s.live_series, 3);
+  assert.equal(s.traders, 2);
+});
+
+test("positions: holder/writer from side, legs joined, filters", () => {
+  const { get } = load();
+  const p3: any = get("/positions/3").body;
+  assert.equal(p3.holder, MAKER);
+  assert.equal(p3.writer, BOB);
+  assert.equal(p3.taker_side, "sell");
+  assert.equal(p3.collateral_token, "XLM");
+  assert.equal(p3.legs[0].strike, "0.1150000");
+  assert.equal((get(`/positions?account=${BOB}`).body as any).positions.length, 1);
+  assert.equal((get(`/positions?account=${ALICE}`).body as any).positions.length, 2, "test position hidden");
+  const p4: any = get("/positions/4").body;
+  assert.equal(p4.status, "claimed");
+  assert.equal(p4.holder_payout, "0.2204400");
+  assert.equal(p4.test, true);
+  assert.equal(get("/positions/99").status, 404);
+});
+
+test("settlements carry sources, rule, rejected values, and the test flag", () => {
+  const { get } = load();
+  assert.equal((get("/settlements").body as any).settlements.length, 0);
+  const all: any = get("/settlements?include_test=1").body;
+  assert.equal(all.settlements.length, 1);
+  const s = all.settlements[0];
+  assert.equal(s.rule, "median");
+  assert.equal(s.price, "0.11299568962037");
+  assert.deepEqual(s.used.map((u: any) => u.source), ["reflector_cex", "chainlink"]);
+  assert.equal(s.rejected[0].source, "redstone");
+  assert.equal(s.test, true);
+  assert.ok(s.market_tx);
+  const one: any = get(`/settlements/XLM/${TEST_EXP}`).body;
+  assert.equal(one.fixings.length, 1);
+  assert.equal(one.settlement.expiry, TEST_EXP);
+});
+
+test("quoter inventory: vault, locked, net exposure by series", () => {
+  const inv: any = load().get("/quoter/inventory").body;
+  assert.deepEqual(inv.vault.map((v: any) => [v.token, v.balance]), [["USDC", "9892.0000000"]]);
+  const net = Object.fromEntries(inv.net.map((n: any) => [n.series.id, n.net_size]));
+  // short 1000 put(1); call spread sold: short 1000 call(2), long 1000 call(3); covered call bought: long 500 call(2)
+  assert.deepEqual(net, { 1: "-1000.0000000", 2: "-500.0000000", 3: "1000.0000000" });
+  assert.deepEqual(inv.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
+});
+
+test("series and expiries endpoints", () => {
+  const { get } = load();
+  assert.equal((get("/series?asset=XLM&status=live").body as any).series.length, 3);
+  assert.equal((get("/series?include_test=1").body as any).series.length, 4);
+  assert.equal((get("/series?kind=call").body as any).series.length, 2);
+  assert.deepEqual((get("/expiries").body as any).expiries, [{ asset: "XLM", expiry: EXP, expiry_iso: new Date(EXP * 1000).toISOString(), series: 3 }]);
+  assert.equal(get("/nope").status, 404);
+});
+
+test("decimal formatting and cursor ledger", () => {
+  assert.equal(dec(1n), "0.0000001");
+  assert.equal(dec(-25_000_000n), "-2.5000000");
+  assert.equal(dec("11299568962037", 14), "0.11299568962037");
+  assert.equal(cursorLedger(((6288437n << 32n) + 5n).toString().padStart(19, "0") + "-0000000001"), 6288437);
+});

@@ -20,5 +20,6 @@ const app = (name, cwd, script, extra = {}) => ({
 module.exports = {
   apps: [
     app("keeper", "keeper", "src/main.ts"),
+    app("indexer", "indexer", "src/main.ts"),
   ],
 };

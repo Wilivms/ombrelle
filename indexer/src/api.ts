@@ -1,0 +1,262 @@
+// Read API for the front end and the quoter. Shapes are documented in
+// docs/api.md; the front is built from them, so change both together.
+//
+// Conventions: amounts and prices are decimal strings (7 dp, the on-chain
+// precision; oracle prices 14 dp in *_14 fields too), times are unix seconds
+// plus ISO strings, assets are "XLM" | "BTC". Test-mode series and anything
+// attached to them are excluded unless ?include_test=1.
+import type { Store } from "./store.ts";
+
+export const ASSET = ["XLM", "BTC"] as const;
+const KIND = ["call", "put"] as const;
+const RULES = ["pyth_preferred", "median", "outlier_dropped", "extended_window", "degraded"] as const;
+const SOURCES = ["reflector_cex", "chainlink", "redstone", "pyth_pro"] as const;
+
+export function dec(v: string | bigint | null | undefined, dp = 7): string | null {
+  if (v === null || v === undefined) return null;
+  let s = BigInt(v).toString();
+  const neg = s.startsWith("-");
+  if (neg) s = s.slice(1);
+  s = s.padStart(dp + 1, "0");
+  return `${neg ? "-" : ""}${s.slice(0, -dp)}.${s.slice(-dp)}`;
+}
+const iso = (t: number | null) => (t === null || t === undefined ? null : new Date(t * 1000).toISOString());
+const assetIdx = (a: string | null) => (a === null ? null : ASSET.indexOf(a.toUpperCase() as any));
+
+export interface Ctx {
+  store: Store;
+  now: () => number;
+  usdc: string;
+  xlm: string;
+  maker: string;
+  explorer: string;
+  status: () => Record<string, unknown>;
+}
+export interface Response {
+  status: number;
+  body: unknown;
+}
+
+const tokenName = (ctx: Ctx, t: string) => (t === ctx.usdc ? "USDC" : t === ctx.xlm ? "XLM" : t);
+
+function seriesOut(s: any) {
+  return {
+    id: s.id,
+    asset: ASSET[s.underlying],
+    kind: KIND[s.kind],
+    strike: dec(s.strike),
+    expiry: s.expiry,
+    expiry_iso: iso(s.expiry),
+    test: !!s.test,
+    listed_at: s.listed_at,
+    tx_hash: s.tx_hash,
+  };
+}
+
+function positionOut(ctx: Ctx, p: any, series: Map<number, any>) {
+  const legs = [p.leg1, p.leg2].filter((x) => x !== null).map((id: number) => (series.has(id) ? seriesOut(series.get(id)) : { id }));
+  return {
+    id: p.id,
+    instrument: p.instrument, // Put | CoveredCall | CallSpread | PutSpread
+    legs,
+    asset: p.underlying === null ? null : ASSET[p.underlying],
+    expiry: p.expiry,
+    expiry_iso: iso(p.expiry),
+    size: dec(p.size),
+    premium: dec(p.premium),
+    premium_token: "USDC",
+    holder: p.holder,
+    writer: p.writer,
+    maker: p.maker,
+    taker: p.taker,
+    taker_side: p.side === 0 ? "buy" : "sell",
+    collateral: dec(p.collateral),
+    collateral_token: tokenName(ctx, p.collateral_token),
+    status: p.status, // open | claimed
+    holder_payout: dec(p.holder_payout),
+    writer_payout: dec(p.writer_payout),
+    payout_token: tokenName(ctx, p.collateral_token),
+    opened_at: p.opened_at,
+    open_tx: p.open_tx,
+    claimed_at: p.claimed_at,
+    claim_tx: p.claim_tx,
+    test: !!p.test,
+  };
+}
+
+function settlementOut(s: any, test: boolean) {
+  const sv = (xs: any[]) => xs.map((x) => ({ source: SOURCES[x.source], price: dec(x.price, 14), price_14: String(x.price), ts: x.ts }));
+  return {
+    asset: ASSET[s.underlying],
+    expiry: s.expiry,
+    expiry_iso: iso(s.expiry),
+    price: dec(s.price_14, 14),
+    price_14: s.price_14,
+    rule: RULES[s.rule],
+    used: sv(JSON.parse(s.used)),
+    rejected: sv(JSON.parse(s.rejected)),
+    settled_at: s.settled_at,
+    tx_hash: s.tx_hash,
+    market_tx: s.market_tx,
+    test,
+  };
+}
+
+/** expiries that only have test series */
+function testExpiries(store: Store): Set<string> {
+  const rows = store.all<{ underlying: number; expiry: number }>("SELECT underlying, expiry FROM series GROUP BY underlying, expiry HAVING MIN(test) = 1");
+  return new Set(rows.map((r) => `${r.underlying}:${r.expiry}`));
+}
+
+function seriesMap(store: Store, ids: number[]): Map<number, any> {
+  const m = new Map<number, any>();
+  if (ids.length === 0) return m;
+  const uniq = [...new Set(ids)];
+  for (const s of store.all(`SELECT * FROM series WHERE id IN (${uniq.map(() => "?").join(",")})`, ...uniq)) m.set((s as any).id, s);
+  return m;
+}
+
+export function handle(ctx: Ctx, url: URL): Response {
+  const { store } = ctx;
+  const q = url.searchParams;
+  const includeTest = q.get("include_test") === "1";
+  const testClause = includeTest ? "" : " AND test = 0";
+  const parts = url.pathname.split("/").filter(Boolean);
+  const limit = Math.min(Number(q.get("limit") ?? 200), 1000);
+
+  switch (parts[0]) {
+    case "health":
+      return { status: 200, body: ctx.status() };
+
+    case "series": {
+      if (parts[1]) {
+        const s = store.get("SELECT * FROM series WHERE id = ?", Number(parts[1]));
+        return s ? { status: 200, body: seriesOut(s) } : { status: 404, body: { error: "unknown series" } };
+      }
+      let sql = "SELECT * FROM series WHERE 1=1" + testClause;
+      const p: any[] = [];
+      const a = assetIdx(q.get("asset"));
+      if (a !== null) (sql += " AND underlying = ?"), p.push(a);
+      if (q.get("expiry")) (sql += " AND expiry = ?"), p.push(Number(q.get("expiry")));
+      if (q.get("kind")) (sql += " AND kind = ?"), p.push(KIND.indexOf(q.get("kind") as any));
+      if (q.get("status") === "live") (sql += " AND expiry > ?"), p.push(ctx.now());
+      if (q.get("status") === "expired") (sql += " AND expiry <= ?"), p.push(ctx.now());
+      sql += " ORDER BY expiry, underlying, kind, CAST(strike AS INTEGER) LIMIT ?";
+      p.push(limit);
+      return { status: 200, body: { series: store.all(sql, ...p).map(seriesOut) } };
+    }
+
+    case "expiries": {
+      const rows = store.all<any>(
+        `SELECT underlying, expiry, COUNT(*) AS n FROM series WHERE expiry > ?${testClause} GROUP BY underlying, expiry ORDER BY expiry, underlying`,
+        ctx.now(),
+      );
+      return { status: 200, body: { expiries: rows.map((r) => ({ asset: ASSET[r.underlying], expiry: r.expiry, expiry_iso: iso(r.expiry), series: r.n })) } };
+    }
+
+    case "positions": {
+      let rows: any[];
+      if (parts[1]) {
+        rows = store.all("SELECT * FROM positions WHERE id = ?", parts[1]);
+        if (rows.length === 0) return { status: 404, body: { error: "unknown position" } };
+      } else {
+        let sql = "SELECT * FROM positions WHERE 1=1" + testClause;
+        const p: any[] = [];
+        const acct = q.get("account");
+        if (acct) (sql += " AND (holder = ? OR writer = ?)"), p.push(acct, acct);
+        if (q.get("status")) (sql += " AND status = ?"), p.push(q.get("status"));
+        const a = assetIdx(q.get("asset"));
+        if (a !== null) (sql += " AND underlying = ?"), p.push(a);
+        sql += " ORDER BY idn DESC LIMIT ?";
+        p.push(limit);
+        rows = store.all(sql, ...p);
+      }
+      const sm = seriesMap(store, rows.flatMap((r) => [r.leg1, r.leg2].filter((x) => x !== null)));
+      const out = rows.map((r) => positionOut(ctx, r, sm));
+      return { status: 200, body: parts[1] ? out[0] : { positions: out } };
+    }
+
+    case "settlements": {
+      const tests = testExpiries(store);
+      if (parts[1] && parts[2]) {
+        const a = assetIdx(parts[1]);
+        const s = store.get<any>("SELECT * FROM settlements WHERE underlying = ? AND expiry = ?", a, Number(parts[2]));
+        const fixings = store
+          .all<any>("SELECT * FROM fixings WHERE underlying = ? AND expiry = ? ORDER BY recorded_at, source", a, Number(parts[2]))
+          .map((f) => ({ source: SOURCES[f.source], price: dec(f.price_14, 14), price_14: f.price_14, ts: f.ts, recorded_at: f.recorded_at, tx_hash: f.tx_hash }));
+        if (!s && fixings.length === 0) return { status: 404, body: { error: "no settlement or fixings" } };
+        return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${parts[2]}`)) : null, fixings } };
+      }
+      let sql = "SELECT * FROM settlements WHERE 1=1";
+      const p: any[] = [];
+      const a = assetIdx(q.get("asset"));
+      if (a !== null) (sql += " AND underlying = ?"), p.push(a);
+      sql += " ORDER BY expiry DESC LIMIT ?";
+      p.push(limit);
+      const out = store
+        .all<any>(sql, ...p)
+        .map((s) => settlementOut(s, tests.has(`${s.underlying}:${s.expiry}`)))
+        .filter((s) => includeTest || !s.test);
+      return { status: 200, body: { settlements: out } };
+    }
+
+    case "stats": {
+      const open = store.all<any>("SELECT * FROM positions WHERE status = 'open' AND test = 0");
+      const oi: Record<string, bigint> = { XLM: 0n, BTC: 0n };
+      const locked: Record<string, bigint> = {};
+      for (const p of open) {
+        if (p.underlying !== null) oi[ASSET[p.underlying]] += BigInt(p.size);
+        const t = tokenName(ctx, p.collateral_token);
+        locked[t] = (locked[t] ?? 0n) + BigInt(p.collateral);
+      }
+      const all = store.get<any>("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS INTEGER)), 0) AS prem FROM positions WHERE test = 0")!;
+      const settled = store.all<any>("SELECT underlying, expiry FROM settlements");
+      const tests = testExpiries(store);
+      const traders = store.get<any>("SELECT COUNT(DISTINCT taker) AS n FROM positions WHERE test = 0")!;
+      return {
+        status: 200,
+        body: {
+          open_interest: Object.fromEntries(Object.entries(oi).map(([k, v]) => [k, dec(v)])),
+          open_positions: open.length,
+          locked_collateral: Object.fromEntries(Object.entries(locked).map(([k, v]) => [k, dec(v)])),
+          fills: all.n,
+          premium_volume_usdc: dec(BigInt(all.prem)),
+          traders: traders.n,
+          settled_expiries: settled.filter((s) => !tests.has(`${s.underlying}:${s.expiry}`)).length,
+          live_series: store.get<any>("SELECT COUNT(*) AS n FROM series WHERE test = 0 AND expiry > ?", ctx.now())!.n,
+          excludes_test_mode: true,
+        },
+      };
+    }
+
+    case "quoter": {
+      if (parts[1] !== "inventory") break;
+      const maker = q.get("maker") ?? ctx.maker;
+      const balances = store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ?", maker);
+      // net exposure per series from the maker's open positions (+ long, - short), test mode included
+      // only on request since the quoter must also respect test-series risk
+      const rows = store.all<any>(`SELECT * FROM positions WHERE status = 'open' AND (maker = ?)${testClause}`, maker);
+      const net = new Map<number, bigint>();
+      const add = (id: number, v: bigint) => net.set(id, (net.get(id) ?? 0n) + v);
+      for (const p of rows) {
+        const sign = p.holder === maker ? 1n : -1n;
+        const size = BigInt(p.size);
+        if (p.instrument === "Put" || p.instrument === "CoveredCall") add(p.leg1, sign * size);
+        else if (p.instrument === "CallSpread") add(p.leg1, sign * size), add(p.leg2, -sign * size); // long K1 call, short K2 call
+        else if (p.instrument === "PutSpread") add(p.leg2, sign * size), add(p.leg1, -sign * size); // long K2 put, short K1 put
+      }
+      const sm = seriesMap(store, [...net.keys()]);
+      const lockedRows = store.all<any>(`SELECT collateral_token, SUM(CAST(collateral AS INTEGER)) AS c FROM positions WHERE status = 'open' AND writer = ?${testClause} GROUP BY collateral_token`, maker);
+      return {
+        status: 200,
+        body: {
+          maker,
+          vault: balances.map((b) => ({ token: tokenName(ctx, b.token), balance: dec(b.balance), updated_at: b.updated_at })),
+          locked_as_writer: lockedRows.map((r) => ({ token: tokenName(ctx, r.collateral_token), amount: dec(BigInt(r.c)) })),
+          net: [...net.entries()].filter(([, v]) => v !== 0n).map(([id, v]) => ({ series: sm.has(id) ? seriesOut(sm.get(id)) : { id }, net_size: dec(v) })),
+        },
+      };
+    }
+  }
+  return { status: 404, body: { error: "not found", endpoints: ["/health", "/series", "/series/:id", "/expiries", "/positions", "/positions/:id", "/settlements", "/settlements/:asset/:expiry", "/stats", "/quoter/inventory"] } };
+}
