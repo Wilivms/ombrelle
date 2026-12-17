@@ -1,0 +1,2476 @@
+{
+ "start": {
+  "sequence": 66041243,
+  "closed_at": "2026-12-17T08:52:18Z"
+ },
+ "end": {
+  "sequence": 66041246,
+  "closed_at": "2026-12-17T08:52:33Z"
+ },
+ "supply": {
+  "updatedAt": "2026-12-17T08:46:39.811Z",
+  "originalSupply": "100000000000",
+  "inflationLumens": "5443902087.3472865",
+  "burnedLumens": "55442115250.0523175",
+  "totalSupply": "50001786837.294969",
+  "upgradeReserve": "258885847.5156006",
+  "feePool": "11243408.9479390",
+  "sdfMandate": "14100296061.5813728",
+  "circulatingSupply": "35631361519.2500566",
+  "_details": "https://www.stellar.org/developers/guides/lumen-supply-metrics.html"
+ },
+ "directory_size": 204,
+ "accounts": [
+  {
+   "address": "GA2XP4KMY4KWNPW4KUCUKYUF2J7Y6HO5HLPUEA3VPVSMYCM3TGNEZP5S",
+   "paging_token": "GA2XP4KMY4KWNPW4KUCUKYUF2J7Y6HO5HLPUEA3VPVSMYCM3TGNEZP5S",
+   "domain": "coinswitch.co",
+   "name": "CoinSwitchPro",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "2783.1204050",
+   "status": "ok"
+  },
+  {
+   "address": "GA3CINHTGMUMRVPJPVHYJWQJ2EF7EX2PCRAFN4H4ZPO77WB6RHXEHMJT",
+   "paging_token": "GA3CINHTGMUMRVPJPVHYJWQJ2EF7EX2PCRAFN4H4ZPO77WB6RHXEHMJT",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "2519.4074748",
+   "status": "ok"
+  },
+  {
+   "address": "GA3NTBDIKQVDDM6ZDKJLGXJFESWJ636AGRIW34RH5WL24LUMX3YASKX2",
+   "paging_token": "GA3NTBDIKQVDDM6ZDKJLGXJFESWJ636AGRIW34RH5WL24LUMX3YASKX2",
+   "domain": "bitstamp.net",
+   "name": "Bitstamp",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "389.8647587",
+   "status": "ok"
+  },
+  {
+   "address": "GA4BYMUO5D7OLGVJWZ2D5FCWU7SB63FNZ4QUU574SMNA6ELK5TZD3SO3",
+   "paging_token": "GA4BYMUO5D7OLGVJWZ2D5FCWU7SB63FNZ4QUU574SMNA6ELK5TZD3SO3",
+   "domain": "cryptomover.com",
+   "name": "Cryptomover",
+   "tags": [
+    "issuer",
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "1.5096366",
+   "status": "ok"
+  },
+  {
+   "address": "GA4IRJ52YGZQJDS7XJ375UGSI4FE4KQXHFYUUYNR5QXDVQNAXQTLRJAB",
+   "paging_token": "GA4IRJ52YGZQJDS7XJ375UGSI4FE4KQXHFYUUYNR5QXDVQNAXQTLRJAB",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "206449.6786183",
+   "status": "ok"
+  },
+  {
+   "address": "GA5X5JLMZBG5IPNGW3LLSI5N3T6T3DFT772FGH6QCVSBJBJDIXOZ74LA",
+   "paging_token": "GA5X5JLMZBG5IPNGW3LLSI5N3T6T3DFT772FGH6QCVSBJBJDIXOZ74LA",
+   "domain": "altilly.com",
+   "name": "Altilly",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "9.9992838",
+   "status": "ok"
+  },
+  {
+   "address": "GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM",
+   "paging_token": "GA5XIGA5C7QTPTWXQHY6MCJRMTRZDOSHR6EFIBNDQTCQHG262N4GGKTM",
+   "domain": "kraken.com",
+   "name": "Kraken",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "25790.4245448",
+   "status": "ok"
+  },
+  {
+   "address": "GA6SXIZIKLJHCZI2KEOBEUUOFMM4JUPPM2UTWX6STAWT25JWIEUFIMFF",
+   "paging_token": "GA6SXIZIKLJHCZI2KEOBEUUOFMM4JUPPM2UTWX6STAWT25JWIEUFIMFF",
+   "domain": "wazirx.com",
+   "name": "WazirX",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2008.7799510",
+   "status": "ok"
+  },
+  {
+   "address": "GABFQIK63R2NETJM7T673EAMZN4RJLLGP3OFUEJU5SZVTGWUKULZJNL6",
+   "paging_token": "GABFQIK63R2NETJM7T673EAMZN4RJLLGP3OFUEJU5SZVTGWUKULZJNL6",
+   "domain": "binance.com",
+   "name": "Binance Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2522.0929449",
+   "status": "ok"
+  },
+  {
+   "address": "GABRNO3RCFT5VS3JZ5K6A5PBVI47BKKNO6SH3XFQQHIPCW5AWIU3F4SL",
+   "paging_token": "GABRNO3RCFT5VS3JZ5K6A5PBVI47BKKNO6SH3XFQQHIPCW5AWIU3F4SL",
+   "domain": "bitpanda.com",
+   "name": "Bitpanda Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "4.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GABSZVZBYEO5F4V5LZKV7GR4SAJ5IKJGGOF43BIN42FNDUG7QPH6IMRQ",
+   "paging_token": "GABSZVZBYEO5F4V5LZKV7GR4SAJ5IKJGGOF43BIN42FNDUG7QPH6IMRQ",
+   "domain": "cryptomover.com",
+   "name": "Cryptomover",
+   "tags": [
+    "issuer",
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "5.6079090",
+   "status": "ok"
+  },
+  {
+   "address": "GACIQZ6GM22K2TH7BABPTLSTA7E2DG42OP676HBYJDWVGSOF6NZE4MQY",
+   "paging_token": "GACIQZ6GM22K2TH7BABPTLSTA7E2DG42OP676HBYJDWVGSOF6NZE4MQY",
+   "domain": "digifinex.com",
+   "name": "DigiFinex",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "31.9947192",
+   "status": "ok"
+  },
+  {
+   "address": "GACVB2E6IEV2UT6IDVOO5B5CNN7WPKJFR36B7KD7ZNXDANPTSYNMZYQM",
+   "paging_token": "GACVB2E6IEV2UT6IDVOO5B5CNN7WPKJFR36B7KD7ZNXDANPTSYNMZYQM",
+   "domain": "binance.com",
+   "name": "Binance ColdStorage",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0000101",
+   "status": "ok"
+  },
+  {
+   "address": "GAESQGK5TTKPT2JY4STRN6MJU56LNHQVBFROGX5GFIWUPK3JHZ5F5FCI",
+   "paging_token": "GAESQGK5TTKPT2JY4STRN6MJU56LNHQVBFROGX5GFIWUPK3JHZ5F5FCI",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GAESWA2UEUPPRYQMQ2DY5RNFHMXDTLUN2I2CU4LEAFXHFLDNU7SXLDHQ",
+   "paging_token": "GAESWA2UEUPPRYQMQ2DY5RNFHMXDTLUN2I2CU4LEAFXHFLDNU7SXLDHQ",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "44887.0469755",
+   "status": "ok"
+  },
+  {
+   "address": "GAF4V5RJCSEKLNVPXZHF2ARSRYETAI7R72CLFVDU4DQBRVDQTE35ISXE",
+   "paging_token": "GAF4V5RJCSEKLNVPXZHF2ARSRYETAI7R72CLFVDU4DQBRVDQTE35ISXE",
+   "domain": "altilly.com",
+   "name": "Altilly",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "175.6820673",
+   "status": "ok"
+  },
+  {
+   "address": "GAFXNMKY74VQ2OY3VXWFCV7YLNKVEWRWWTPBVRPN6AMZQCTGK3754TZV",
+   "paging_token": "GAFXNMKY74VQ2OY3VXWFCV7YLNKVEWRWWTPBVRPN6AMZQCTGK3754TZV",
+   "domain": "wazirx.com",
+   "name": "WazirX",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.2186878",
+   "status": "ok"
+  },
+  {
+   "address": "GAGL7APMF7BZT6AVGNLBXKCMEHHLKPOL6PADWSLWFVYULGHPQQSIUU2W",
+   "paging_token": "GAGL7APMF7BZT6AVGNLBXKCMEHHLKPOL6PADWSLWFVYULGHPQQSIUU2W",
+   "domain": "upbit.com",
+   "name": "Upbit ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "2856954233.8849853",
+   "status": "ok"
+  },
+  {
+   "address": "GAGUCZ2Q3QWASHTJJN7SPGED4HCOHBTLRQBC3NK3EXEGDWYX5RTDQHP2",
+   "paging_token": "GAGUCZ2Q3QWASHTJJN7SPGED4HCOHBTLRQBC3NK3EXEGDWYX5RTDQHP2",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "157469.4527597",
+   "status": "ok"
+  },
+  {
+   "address": "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A",
+   "paging_token": "GAHK7EEG2WWHVKDNT4CEQFZGKF2LGDSW2IVM4S5DP42RBW3K6BTODB4A",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "23.4043642",
+   "status": "ok"
+  },
+  {
+   "address": "GAJ4BSGJE6UQHZAZ5U5IUOABPDCYPKPS3RFS2NVNGFGFXGVQDLBQJW2P",
+   "paging_token": "GAJ4BSGJE6UQHZAZ5U5IUOABPDCYPKPS3RFS2NVNGFGFXGVQDLBQJW2P",
+   "domain": "kucoin.com",
+   "name": "KuCoin",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "362.0165818",
+   "status": "ok"
+  },
+  {
+   "address": "GAJMSPEVWNZ52NHZWH6TV4FBN7BZRFMDBQ6LEXU3EW2KJKFACNJCQQOK",
+   "paging_token": "GAJMSPEVWNZ52NHZWH6TV4FBN7BZRFMDBQ6LEXU3EW2KJKFACNJCQQOK",
+   "domain": "bitpanda.com",
+   "name": "Bitpanda Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "166895.6762156",
+   "status": "ok"
+  },
+  {
+   "address": "GAL2IMMFZQD2MDT4GOMTPFIB6HQSVNY7PZRWELUMJYJTH7JLLZWG2QBH",
+   "paging_token": "GAL2IMMFZQD2MDT4GOMTPFIB6HQSVNY7PZRWELUMJYJTH7JLLZWG2QBH",
+   "domain": "sideshift.ai",
+   "name": "SideShift",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "202425.2401994",
+   "status": "ok"
+  },
+  {
+   "address": "GALIZARG6U5CZKHJHVGL2WJBL4AU7MOIY3GCBQ44Z45IRPU4RSEGOV67",
+   "paging_token": "GALIZARG6U5CZKHJHVGL2WJBL4AU7MOIY3GCBQ44Z45IRPU4RSEGOV67",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "134914.2258060",
+   "status": "ok"
+  },
+  {
+   "address": "GALKEUDKJYXIAWPB2W4L6CP44ZRZR5KD2IQOUIXIO6U2FFTUL4MNTDVK",
+   "paging_token": "GALKEUDKJYXIAWPB2W4L6CP44ZRZR5KD2IQOUIXIO6U2FFTUL4MNTDVK",
+   "domain": "ndax.io",
+   "name": "NDAX",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "956174.7037832",
+   "status": "ok"
+  },
+  {
+   "address": "GANZM2JP5ZFHI2UZCFTK5OAPLJJVEWRKCLGJD5RTAI7WRTHX6OB6O6CC",
+   "paging_token": "GANZM2JP5ZFHI2UZCFTK5OAPLJJVEWRKCLGJD5RTAI7WRTHX6OB6O6CC",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "17905.7415336",
+   "status": "ok"
+  },
+  {
+   "address": "GAOI655SL5VJ3SNMCHLGIAJRITHHPFP43TQZSSDLPZ3KE4W76X2NGGG7",
+   "paging_token": "GAOI655SL5VJ3SNMCHLGIAJRITHHPFP43TQZSSDLPZ3KE4W76X2NGGG7",
+   "domain": "expertstellar.com",
+   "name": "SCAM-Counterfeiter",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": null,
+   "status": "not_found"
+  },
+  {
+   "address": "GAPQZLGAUN6DOCHGVGTIHW3OCCCAZHGXIRLMKH76Z7764CINF4P7LBD4",
+   "paging_token": "GAPQZLGAUN6DOCHGVGTIHW3OCCCAZHGXIRLMKH76Z7764CINF4P7LBD4",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "39413002.9957305",
+   "status": "ok"
+  },
+  {
+   "address": "GAPRC4SRTZSIUA34CWP7KB7FIMURX3ZT2CPNBGET5TJ4XZBONKHS6TPF",
+   "paging_token": "GAPRC4SRTZSIUA34CWP7KB7FIMURX3ZT2CPNBGET5TJ4XZBONKHS6TPF",
+   "domain": "nicehash.com",
+   "name": "NiceHash",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2.5088911",
+   "status": "ok"
+  },
+  {
+   "address": "GAQZU7Y7GB3E4XOA3ZXEZDOTIEIWQRYOAIVJ6STY2YTUQAGZL3GYJCXG",
+   "paging_token": "GAQZU7Y7GB3E4XOA3ZXEZDOTIEIWQRYOAIVJ6STY2YTUQAGZL3GYJCXG",
+   "domain": "kraken.com",
+   "name": "Kraken",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "118824081.6123364",
+   "status": "ok"
+  },
+  {
+   "address": "GAR6LML2TJ43TRHGG4CZZTASXZ4PWECJQUHNMS3OYX6SCKJ2T6F6WR5Q",
+   "paging_token": "GAR6LML2TJ43TRHGG4CZZTASXZ4PWECJQUHNMS3OYX6SCKJ2T6F6WR5Q",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GARAR5QR7WRL24MQMSO4INWV7C5SE4EE2YVXTLD6ORONYFHSUAGZYSLN",
+   "paging_token": "GARAR5QR7WRL24MQMSO4INWV7C5SE4EE2YVXTLD6ORONYFHSUAGZYSLN",
+   "domain": "blockchain.com",
+   "name": "Blockchain.com",
+   "tags": [
+    "custodian",
+    "wallet",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "54.4073861",
+   "status": "ok"
+  },
+  {
+   "address": "GARFP7JOFVM2HMO2NPWYRXCJQWAMN5TQZPBDNGQCWAMXUJWMLRBG32HX",
+   "paging_token": "GARFP7JOFVM2HMO2NPWYRXCJQWAMN5TQZPBDNGQCWAMXUJWMLRBG32HX",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0299001",
+   "status": "ok"
+  },
+  {
+   "address": "GAU5RIRH2V4OQZMUWZ64WCZD4KHJ5RJ2NGTYGDVPUVKRRVXDSZU3IFTL",
+   "paging_token": "GAU5RIRH2V4OQZMUWZ64WCZD4KHJ5RJ2NGTYGDVPUVKRRVXDSZU3IFTL",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GAUKMQKGMYTYEUDQXBZAV4FDH7OCK6EXLR726YKWV3XQOXMNUVQKXXBK",
+   "paging_token": "GAUKMQKGMYTYEUDQXBZAV4FDH7OCK6EXLR726YKWV3XQOXMNUVQKXXBK",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GAV6J5L473K4H6226IFNCAL7E5A2PR63YRCZDYJPTQH3S35YODXUUADV",
+   "paging_token": "GAV6J5L473K4H6226IFNCAL7E5A2PR63YRCZDYJPTQH3S35YODXUUADV",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "4509.5867118",
+   "status": "ok"
+  },
+  {
+   "address": "GAW4E6NGM4NPNX2LO2BKDPCCTUX3FJLKWHPU4VQPGBIBQGD6JTVF5C7C",
+   "paging_token": "GAW4E6NGM4NPNX2LO2BKDPCCTUX3FJLKWHPU4VQPGBIBQGD6JTVF5C7C",
+   "domain": "upbit.com",
+   "name": "Upbit",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2.1048337",
+   "status": "ok"
+  },
+  {
+   "address": "GAW62PTNT5SRWAB5KYO6V4TWSWIIFCW3RA2LBSQIZY6SKZOVIQ52R32P",
+   "paging_token": "GAW62PTNT5SRWAB5KYO6V4TWSWIIFCW3RA2LBSQIZY6SKZOVIQ52R32P",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "8.5105885",
+   "status": "ok"
+  },
+  {
+   "address": "GAWPTHY6233GRWZZ7JXDMVXDUDCVQVVQ2SXCSTG3R3CNP5LQPDAHNBKL",
+   "paging_token": "GAWPTHY6233GRWZZ7JXDMVXDUDCVQVVQ2SXCSTG3R3CNP5LQPDAHNBKL",
+   "domain": "bitfinex.com",
+   "name": "Bitfinex",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "7147189.5176888",
+   "status": "ok"
+  },
+  {
+   "address": "GAX5KN5SZKIJFSJJ6X2ARE3PUBX63LBGU5FG7SYS4FDM3YALCZUAEBUH",
+   "paging_token": "GAX5KN5SZKIJFSJJ6X2ARE3PUBX63LBGU5FG7SYS4FDM3YALCZUAEBUH",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GAY4G3PY3TPOVOSHDD2PZ4PIKA533VBBKEEJ5ASTOMPZOHAVKEWZ3ADS",
+   "paging_token": "GAY4G3PY3TPOVOSHDD2PZ4PIKA533VBBKEEJ5ASTOMPZOHAVKEWZ3ADS",
+   "domain": "coinbase.com",
+   "name": "Coinbase withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "90001.0200208",
+   "status": "ok"
+  },
+  {
+   "address": "GAZPKFKAB77OLKE7EGEQK6I4ZGBJXSYCWMG654KLOWRX3KEK7MLZPYED",
+   "paging_token": "GAZPKFKAB77OLKE7EGEQK6I4ZGBJXSYCWMG654KLOWRX3KEK7MLZPYED",
+   "domain": "exmarkets.com",
+   "name": "ExMarkets",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "316.7270050",
+   "status": "ok"
+  },
+  {
+   "address": "GB2ES2N326MZK4EGJBKN3ZARCQ5RTFQSAWIJAAKFVIIIJSCC35TXIMLB",
+   "paging_token": "GB2ES2N326MZK4EGJBKN3ZARCQ5RTFQSAWIJAAKFVIIIJSCC35TXIMLB",
+   "domain": "robinhood.com",
+   "name": "Robinhood",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2689.4674486",
+   "status": "ok"
+  },
+  {
+   "address": "GB3DWRWMLXN3DZBGN573LIQ2F4QZGO4FQISROLKRLGPN7M72W7RNQY7R",
+   "paging_token": "GB3DWRWMLXN3DZBGN573LIQ2F4QZGO4FQISROLKRLGPN7M72W7RNQY7R",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GB3RMPTL47E4ULVANHBNCXSXM2ZA5JFY5ISDRERPCXNJUDEO73QFZUNK",
+   "paging_token": "GB3RMPTL47E4ULVANHBNCXSXM2ZA5JFY5ISDRERPCXNJUDEO73QFZUNK",
+   "domain": "cex.io",
+   "name": "CEX.IO",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "229524.4164633",
+   "status": "ok"
+  },
+  {
+   "address": "GB3TUMH5JJFDLYE72XDP3F33YKHEDWSRINKOMW6MC5GNF7OTETEHGXD4",
+   "paging_token": "GB3TUMH5JJFDLYE72XDP3F33YKHEDWSRINKOMW6MC5GNF7OTETEHGXD4",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GB554CPXC2T37J2ABBF4GNZBAAOZFM5FOC6BHYHRKTQ5YBQ3K2YBM3AC",
+   "paging_token": "GB554CPXC2T37J2ABBF4GNZBAAOZFM5FOC6BHYHRKTQ5YBQ3K2YBM3AC",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GB5CLRWUCBQ6DFK2LR5ZMWJ7QCVEB3XKMPTQUYCDIYB4DRZJBEW6M26D",
+   "paging_token": "GB5CLRWUCBQ6DFK2LR5ZMWJ7QCVEB3XKMPTQUYCDIYB4DRZJBEW6M26D",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GB5FUSCVVV7ZLKJVL7FRCSBQHZXYLMSWWXXYC7NH35GV57S5XWKEVA4V",
+   "paging_token": "GB5FUSCVVV7ZLKJVL7FRCSBQHZXYLMSWWXXYC7NH35GV57S5XWKEVA4V",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1452.3678638",
+   "status": "ok"
+  },
+  {
+   "address": "GB67TJFJO3GUA432EJ4JTODHFYSBTM44P4XQCDOFTXJNNPV2UKUJYVBF",
+   "paging_token": "GB67TJFJO3GUA432EJ4JTODHFYSBTM44P4XQCDOFTXJNNPV2UKUJYVBF",
+   "domain": "crypto.com",
+   "name": "CryptoCom",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "4187.6961364",
+   "status": "ok"
+  },
+  {
+   "address": "GB6C6WDH7RX6Z37SI7HXSYUITBPAK2BU5YOBM6ITYNHNMU7HA7HULDDB",
+   "paging_token": "GB6C6WDH7RX6Z37SI7HXSYUITBPAK2BU5YOBM6ITYNHNMU7HA7HULDDB",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4953864",
+   "status": "ok"
+  },
+  {
+   "address": "GB6DQO6LDNGANIWKPA4E5Y6GRRFAP56Y2N3BIU54JQ3NT66L53RZCOM5",
+   "paging_token": "GB6DQO6LDNGANIWKPA4E5Y6GRRFAP56Y2N3BIU54JQ3NT66L53RZCOM5",
+   "domain": "kraken.com",
+   "name": "Kraken ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "267988350.0105743",
+   "status": "ok"
+  },
+  {
+   "address": "GB6JTIT5PHAZA4VMFI7TGGG44TE3LEDFPG52GSKBZOPDDDMNJAGSF46T",
+   "paging_token": "GB6JTIT5PHAZA4VMFI7TGGG44TE3LEDFPG52GSKBZOPDDDMNJAGSF46T",
+   "domain": "www.kucoin.com",
+   "name": "KuCoin Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "5.5201092",
+   "status": "ok"
+  },
+  {
+   "address": "GB6UZI3NWBU66O3VPOEVKPIUA7LL23A42KBOXSUIM75T6RJDBMWZXT34",
+   "paging_token": "GB6UZI3NWBU66O3VPOEVKPIUA7LL23A42KBOXSUIM75T6RJDBMWZXT34",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GB6YPGW5JFMMP2QB2USQ33EUWTXVL4ZT5ITUNCY3YKVWOJPP57CANOF3",
+   "paging_token": "GB6YPGW5JFMMP2QB2USQ33EUWTXVL4ZT5ITUNCY3YKVWOJPP57CANOF3",
+   "domain": "bittrex.com",
+   "name": "Bittrex",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "3523.6578485",
+   "status": "ok"
+  },
+  {
+   "address": "GB74KSRBBV4HPPGJCXHN54VEHKWW5DYV2EKBQJAU7TO5NQFMCG2736YX",
+   "paging_token": "GB74KSRBBV4HPPGJCXHN54VEHKWW5DYV2EKBQJAU7TO5NQFMCG2736YX",
+   "domain": "upbit.com",
+   "name": "Upbit Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0109918",
+   "status": "ok"
+  },
+  {
+   "address": "GB7GRJ5DTE3AA2TCVHQS2LAD3D7NFG7YLTOEWEBVRNUUI2Q3TJ5UQIFM",
+   "paging_token": "GB7GRJ5DTE3AA2TCVHQS2LAD3D7NFG7YLTOEWEBVRNUUI2Q3TJ5UQIFM",
+   "domain": "btc38.com",
+   "name": "BTC38",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "1.0000001",
+   "status": "ok"
+  },
+  {
+   "address": "GBAIA5U6E3FSRUW55AXACIVGX2QR5JYAS74OWLED3S22EGXVYEHPLGPA",
+   "paging_token": "GBAIA5U6E3FSRUW55AXACIVGX2QR5JYAS74OWLED3S22EGXVYEHPLGPA",
+   "domain": "binance.com",
+   "name": "Binance ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "588075758.1259889",
+   "status": "ok"
+  },
+  {
+   "address": "GBAOY3CUDXLVHVEZJOSSFNQWZZS7XBO3QL7FVRJS3CGBTIWMIMIT62YO",
+   "paging_token": "GBAOY3CUDXLVHVEZJOSSFNQWZZS7XBO3QL7FVRJS3CGBTIWMIMIT62YO",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0020101",
+   "status": "ok"
+  },
+  {
+   "address": "GBBALM76B5OUPOZCMFCNT5PVIFV3WTUYX3VVGC7FMN4ZPQLGCG2C4X3D",
+   "paging_token": "GBBALM76B5OUPOZCMFCNT5PVIFV3WTUYX3VVGC7FMN4ZPQLGCG2C4X3D",
+   "domain": "kraken.com",
+   "name": "Kraken",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "50.0000106",
+   "status": "ok"
+  },
+  {
+   "address": "GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW",
+   "paging_token": "GBC6NRTTQLRCABQHIR5J4R4YDJWFWRAO4ZRQIM2SVI5GSIZ2HZ42RINW",
+   "domain": "gate.io",
+   "name": "GateIO",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "29424887.0850202",
+   "status": "ok"
+  },
+  {
+   "address": "GBCAZ6C5UP5G5DVIMYJCFL3OCSM5KJPN6GQJCB45EBWCNPMQX2CZL5YC",
+   "paging_token": "GBCAZ6C5UP5G5DVIMYJCFL3OCSM5KJPN6GQJCB45EBWCNPMQX2CZL5YC",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "247185.8137382",
+   "status": "ok"
+  },
+  {
+   "address": "GBCEYVPTL6BFCEIAVTSWVLEKCLVKEPSBXXM6BMHCN5A6VFANO4KWCVZI",
+   "paging_token": "GBCEYVPTL6BFCEIAVTSWVLEKCLVKEPSBXXM6BMHCN5A6VFANO4KWCVZI",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GBDUXW4E5WRM5EM6UXBLE7Y5XGSXJX472BSSBPKFPQ3PJCJHRIA6SH4C",
+   "paging_token": "GBDUXW4E5WRM5EM6UXBLE7Y5XGSXJX472BSSBPKFPQ3PJCJHRIA6SH4C",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "222.1108326",
+   "status": "ok"
+  },
+  {
+   "address": "GBETVVQEX35VB2VDM4MDUX6KQXX6H4IIWFJ36FC3W3K7462ZE3ODJ64B",
+   "paging_token": "GBETVVQEX35VB2VDM4MDUX6KQXX6H4IIWFJ36FC3W3K7462ZE3ODJ64B",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1590.2479621",
+   "status": "ok"
+  },
+  {
+   "address": "GBEUMX5LZNQOSD3SG7G4BJCHLXFPQUXBBLI4UOHU7GFXLEXPVXUIJCXL",
+   "paging_token": "GBEUMX5LZNQOSD3SG7G4BJCHLXFPQUXBBLI4UOHU7GFXLEXPVXUIJCXL",
+   "domain": "wirecash.com",
+   "name": "Wirecash  (legacy)",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": null,
+   "status": "not_found"
+  },
+  {
+   "address": "GBEW2BYUP2PCKWVOQWL2Z2DDU6CBBYLPHDK3RR2LS4PI2CZUU5HL3GTC",
+   "paging_token": "GBEW2BYUP2PCKWVOQWL2Z2DDU6CBBYLPHDK3RR2LS4PI2CZUU5HL3GTC",
+   "domain": "changenow.io",
+   "name": "ChangeNow",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0001301",
+   "status": "ok"
+  },
+  {
+   "address": "GBF6SZEZ4AJY7BCBUV3ZYJ3Q27YMO4NJU6IZQP7ODY47MPVFWCO24SNW",
+   "paging_token": "GBF6SZEZ4AJY7BCBUV3ZYJ3Q27YMO4NJU6IZQP7ODY47MPVFWCO24SNW",
+   "domain": "blockchain.com",
+   "name": "Blockchain.com",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "69.9999922",
+   "status": "ok"
+  },
+  {
+   "address": "GBG7H54CDJVO2S2ZEVIKLDDB3BFDGMQLPSGPAYD5YELR7QD7FP3JIDQI",
+   "paging_token": "GBG7H54CDJVO2S2ZEVIKLDDB3BFDGMQLPSGPAYD5YELR7QD7FP3JIDQI",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "34686.9130159",
+   "status": "ok"
+  },
+  {
+   "address": "GBGII2C7M4TOEC2MVAZYG3TRFM3ATCCEWANSN4Q3AHEX3NRKXJCVZDEV",
+   "paging_token": "GBGII2C7M4TOEC2MVAZYG3TRFM3ATCCEWANSN4Q3AHEX3NRKXJCVZDEV",
+   "domain": "okex.com",
+   "name": "OKEX",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "50.0768000",
+   "status": "ok"
+  },
+  {
+   "address": "GBGVRE5DH6HGNYNLWQITKRQYGR4PWQEH6MOE5ELPY3I4XJPTZ7CVT4YW",
+   "paging_token": "GBGVRE5DH6HGNYNLWQITKRQYGR4PWQEH6MOE5ELPY3I4XJPTZ7CVT4YW",
+   "domain": "papayabot.com",
+   "name": "PapayaSwap",
+   "tags": [
+    "anchor",
+    "memo-required",
+    "exchange"
+   ],
+   "xlm": "3162.3821459",
+   "status": "ok"
+  },
+  {
+   "address": "GBI7IEDTM6EDNURWNLBCU27MVP45OVJE7LRD4PFS67NHTTRKDZQGFLKN",
+   "paging_token": "GBI7IEDTM6EDNURWNLBCU27MVP45OVJE7LRD4PFS67NHTTRKDZQGFLKN",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "4873.6322154",
+   "status": "ok"
+  },
+  {
+   "address": "GBIBK4J7NA6EBCMD3PBSDQ3ATIKBEG3EQUCGNTEZXCW7D7GFNFFXOWNY",
+   "paging_token": "GBIBK4J7NA6EBCMD3PBSDQ3ATIKBEG3EQUCGNTEZXCW7D7GFNFFXOWNY",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "custodian",
+    "exchange"
+   ],
+   "xlm": "5.1099926",
+   "status": "ok"
+  },
+  {
+   "address": "GBJNV2MQA7M5GNBRDFW46JLXIN7ZLYVVM4UW4CWDZO4KZKXIXCRYHMH2",
+   "paging_token": "GBJNV2MQA7M5GNBRDFW46JLXIN7ZLYVVM4UW4CWDZO4KZKXIXCRYHMH2",
+   "domain": "www.kucoin.com",
+   "name": "KuCoin Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "189.9730011",
+   "status": "ok"
+  },
+  {
+   "address": "GBKTJSNUSR6OCXA5WDWGT33MNSCNQHOBQUBYC7TVS7BOXDKWFNHI4QNH",
+   "paging_token": "GBKTJSNUSR6OCXA5WDWGT33MNSCNQHOBQUBYC7TVS7BOXDKWFNHI4QNH",
+   "domain": "exrates.me",
+   "name": "Exrates",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": null,
+   "status": "not_found"
+  },
+  {
+   "address": "GBL42UC3XH7SSYO5QAPMS5CLYL5IHLR3BTUZYZTBQCMSNIPZ2Y2VRKBP",
+   "paging_token": "GBL42UC3XH7SSYO5QAPMS5CLYL5IHLR3BTUZYZTBQCMSNIPZ2Y2VRKBP",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GBMP2N7INAKJ3GUONXUTQVIYBXHZVMAQD7RIZQIJDV5HPMD7UPTLLKOO",
+   "paging_token": "GBMP2N7INAKJ3GUONXUTQVIYBXHZVMAQD7RIZQIJDV5HPMD7UPTLLKOO",
+   "domain": "ndax.io",
+   "name": "NDAX ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "27000200.0045876",
+   "status": "ok"
+  },
+  {
+   "address": "GBOEEVARKVASOQSSXCAHNTGJTVALJE2QM3AQQ2K3VXACQ6JJREQRJZKB",
+   "paging_token": "GBOEEVARKVASOQSSXCAHNTGJTVALJE2QM3AQQ2K3VXACQ6JJREQRJZKB",
+   "domain": "okex.com",
+   "name": "OKEX",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "1.0015326",
+   "status": "ok"
+  },
+  {
+   "address": "GBOFQCVZF2DSFLJPJMKH7CIECCN7TYVAT2CSD73IVEBJJQU2VW6JNFHT",
+   "paging_token": "GBOFQCVZF2DSFLJPJMKH7CIECCN7TYVAT2CSD73IVEBJJQU2VW6JNFHT",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "96471.2932372",
+   "status": "ok"
+  },
+  {
+   "address": "GBOYDKMW7MKSXV3UAPTEWVF3IX2EIJ4YOCEH6MOO5XTYOJKIH73YESVB",
+   "paging_token": "GBOYDKMW7MKSXV3UAPTEWVF3IX2EIJ4YOCEH6MOO5XTYOJKIH73YESVB",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GBP4RYNGHJXLLSMUA4ZXE7TZBN7ILFUTLTIKUJFJQGALD3764HJBB5AX",
+   "paging_token": "GBP4RYNGHJXLLSMUA4ZXE7TZBN7ILFUTLTIKUJFJQGALD3764HJBB5AX",
+   "domain": "coinbase.com",
+   "name": "Coinbase ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GBPJ35BBTUOXNSGUTB6TQQZWUA7EFZS55KY7Y5Z75TVTN7SPNJKXMPYI",
+   "paging_token": "GBPJ35BBTUOXNSGUTB6TQQZWUA7EFZS55KY7Y5Z75TVTN7SPNJKXMPYI",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "5001.6882620",
+   "status": "ok"
+  },
+  {
+   "address": "GBPMYFVA335LD6B6HSV4BXQLIL65B5W37V2T2XEXTQ2FLJYPSCOWA5GZ",
+   "paging_token": "GBPMYFVA335LD6B6HSV4BXQLIL65B5W37V2T2XEXTQ2FLJYPSCOWA5GZ",
+   "domain": "binance.com",
+   "name": "Binance ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "53400002.0234620",
+   "status": "ok"
+  },
+  {
+   "address": "GBQQE6EYNAD6ZXSXKDOABWG3GNCKLNY7DBREHGM3TLVBGSGUBF475M4Y",
+   "paging_token": "GBQQE6EYNAD6ZXSXKDOABWG3GNCKLNY7DBREHGM3TLVBGSGUBF475M4Y",
+   "domain": "liquid.com",
+   "name": "Liquid Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "31.0019010",
+   "status": "ok"
+  },
+  {
+   "address": "GBQYTZQHIHEP4GAACBCDM4X7OGMHULRUMX5B7L5WANGVXISDWJTUPM25",
+   "paging_token": "GBQYTZQHIHEP4GAACBCDM4X7OGMHULRUMX5B7L5WANGVXISDWJTUPM25",
+   "domain": "changelly.com",
+   "name": "Changelly",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "552710.6356974",
+   "status": "ok"
+  },
+  {
+   "address": "GBRDZWUG7JCBMVX3ZT7MOJVDGLCYKP7W264AZ3KLLCXICM4QHT6ZFNI4",
+   "paging_token": "GBRDZWUG7JCBMVX3ZT7MOJVDGLCYKP7W264AZ3KLLCXICM4QHT6ZFNI4",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GBRSO2HPPEHCZASU3W3ZDMS7ISWPWJZB7IJ4JPFLZMKN7VOTWUCT3SL6",
+   "paging_token": "GBRSO2HPPEHCZASU3W3ZDMS7ISWPWJZB7IJ4JPFLZMKN7VOTWUCT3SL6",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "22542.1023145",
+   "status": "ok"
+  },
+  {
+   "address": "GBRVBC5CGDXKPUHZUPC2YGURR4BJ5XM4PLG5Y2BIQ77W7EDQMZZV63RD",
+   "paging_token": "GBRVBC5CGDXKPUHZUPC2YGURR4BJ5XM4PLG5Y2BIQ77W7EDQMZZV63RD",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "134488.3062228",
+   "status": "ok"
+  },
+  {
+   "address": "GBS2RTBGEWBT7DJOH7CTA4PDVLIPONCPCIILJPPESWSHDIV4NFZJHRP3",
+   "paging_token": "GBS2RTBGEWBT7DJOH7CTA4PDVLIPONCPCIILJPPESWSHDIV4NFZJHRP3",
+   "domain": "bitkub.com",
+   "name": "Bitkub",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "269.2326817",
+   "status": "ok"
+  },
+  {
+   "address": "GBSTRH4QOTWNSVA6E4HFERETX4ZLSR3CIUBLK7AXYII277PFJC4BBYOG",
+   "paging_token": "GBSTRH4QOTWNSVA6E4HFERETX4ZLSR3CIUBLK7AXYII277PFJC4BBYOG",
+   "domain": "stronghold.co",
+   "name": "Stronghold",
+   "tags": [
+    "anchor",
+    "issuer",
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "750.0791140",
+   "status": "ok"
+  },
+  {
+   "address": "GBSTRUSD7IRX73RQZBL3RQUH6KS3O4NYFY3QCALDLZD77XMZOPWAVTUK",
+   "paging_token": "GBSTRUSD7IRX73RQZBL3RQUH6KS3O4NYFY3QCALDLZD77XMZOPWAVTUK",
+   "domain": "stronghold.co",
+   "name": "Stronghold",
+   "tags": [
+    "anchor",
+    "issuer",
+    "exchange"
+   ],
+   "xlm": "26.1118869",
+   "status": "ok"
+  },
+  {
+   "address": "GBTBVILDGCOIK26EPEHYCMKM7J5MTQ4FD5DO37GVTTBP45TVGRAROQHP",
+   "paging_token": "GBTBVILDGCOIK26EPEHYCMKM7J5MTQ4FD5DO37GVTTBP45TVGRAROQHP",
+   "domain": "koinex.in",
+   "name": "KOINEX",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "1.0000001",
+   "status": "ok"
+  },
+  {
+   "address": "GBUQWP3BOUZX34TOND2QV7QQ7K7VJTG6VSE7WMLBTMDJLLAW7YKGU6EP",
+   "paging_token": "GBUQWP3BOUZX34TOND2QV7QQ7K7VJTG6VSE7WMLBTMDJLLAW7YKGU6EP",
+   "domain": "coins.asia",
+   "name": "CoinsPro",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "303.9996356",
+   "status": "ok"
+  },
+  {
+   "address": "GBUTD5DNV43JBJP7AA657H2CYPUCAAFBXCKX7QE4XXGYIYFZZX2EKKVF",
+   "paging_token": "GBUTD5DNV43JBJP7AA657H2CYPUCAAFBXCKX7QE4XXGYIYFZZX2EKKVF",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "9.9999928",
+   "status": "ok"
+  },
+  {
+   "address": "GBV4ZDEPNQ2FKSPKGJP2YKDAIZWQ2XKRQD4V4ACH3TCTFY6KPY3OAVS7",
+   "paging_token": "GBV4ZDEPNQ2FKSPKGJP2YKDAIZWQ2XKRQD4V4ACH3TCTFY6KPY3OAVS7",
+   "domain": "changelly.com",
+   "name": "Changelly",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "429.2988810",
+   "status": "ok"
+  },
+  {
+   "address": "GBVOL67TMUQBGL4TZYNMY3ZQ5WGQYFPFD5VJRWXR72VA33VFNL225PL5",
+   "paging_token": "GBVOL67TMUQBGL4TZYNMY3ZQ5WGQYFPFD5VJRWXR72VA33VFNL225PL5",
+   "domain": "stellarport.io",
+   "name": "Stellarport",
+   "tags": [
+    "anchor",
+    "issuer",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "3520.0483915",
+   "status": "ok"
+  },
+  {
+   "address": "GBW5AENWI5PFJRYEIAIRYDB62MVEHDYHEBXKFN3TI64RSL2L6GYOYFG4",
+   "paging_token": "GBW5AENWI5PFJRYEIAIRYDB62MVEHDYHEBXKFN3TI64RSL2L6GYOYFG4",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "21351.3583362",
+   "status": "ok"
+  },
+  {
+   "address": "GBW64JT24G4M2FTXVDKJOEQDSBLULXALEYY6VPEJIEN4NTFGMW35BPP5",
+   "paging_token": "GBW64JT24G4M2FTXVDKJOEQDSBLULXALEYY6VPEJIEN4NTFGMW35BPP5",
+   "domain": "bitvavo.com",
+   "name": "Bitvavo",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "3727.5276816",
+   "status": "ok"
+  },
+  {
+   "address": "GBXCM6MHKWZR7DYIBHZZAXXV6CYTGAROIXISAW3PQM7L3J7LTY5ORHHO",
+   "paging_token": "GBXCM6MHKWZR7DYIBHZZAXXV6CYTGAROIXISAW3PQM7L3J7LTY5ORHHO",
+   "domain": "kraken.com",
+   "name": "Kraken ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "2.0010029",
+   "status": "ok"
+  },
+  {
+   "address": "GBZLHGDYMSVF4X6DYAGKLIQX3F64W3MXNDVGHKQPR226TCJ5QJ2ZQKVA",
+   "paging_token": "GBZLHGDYMSVF4X6DYAGKLIQX3F64W3MXNDVGHKQPR226TCJ5QJ2ZQKVA",
+   "domain": "paribu.com",
+   "name": "Paribu",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "12.8329659",
+   "status": "ok"
+  },
+  {
+   "address": "GC23BCI644P66PPNRGRMKFFVQZZXE3CSCGMFIYFV5OW4WCPM2XICKWQZ",
+   "paging_token": "GC23BCI644P66PPNRGRMKFFVQZZXE3CSCGMFIYFV5OW4WCPM2XICKWQZ",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999800",
+   "status": "ok"
+  },
+  {
+   "address": "GC2IIDXF2DSZCF4A5Y2QIMK6P3S5QOMLHBIKDPY3WQCP25P7QI7ATIC5",
+   "paging_token": "GC2IIDXF2DSZCF4A5Y2QIMK6P3S5QOMLHBIKDPY3WQCP25P7QI7ATIC5",
+   "domain": "bkex.com",
+   "name": "BKEX",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "150.9569257",
+   "status": "ok"
+  },
+  {
+   "address": "GC2MRMMX6JPYSMTPGDAUPXPFPLJJMEDHETPP6SNCWCGR6MRSSHJMF7O4",
+   "paging_token": "GC2MRMMX6JPYSMTPGDAUPXPFPLJJMEDHETPP6SNCWCGR6MRSSHJMF7O4",
+   "domain": "upbit.com",
+   "name": "Upbit Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0109918",
+   "status": "ok"
+  },
+  {
+   "address": "GC4KAS6W2YCGJGLP633A6F6AKTCV4WSLMTMIQRSEQE5QRRVKSX7THV6S",
+   "paging_token": "GC4KAS6W2YCGJGLP633A6F6AKTCV4WSLMTMIQRSEQE5QRRVKSX7THV6S",
+   "domain": "indodax.com",
+   "name": "IndoDax",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "488553.5393261",
+   "status": "ok"
+  },
+  {
+   "address": "GC4XXGFHK4U56VJLF2TSLGUEER2BKH6PWE5BURYMAFYULVJB3WKOXFFM",
+   "paging_token": "GC4XXGFHK4U56VJLF2TSLGUEER2BKH6PWE5BURYMAFYULVJB3WKOXFFM",
+   "domain": "exmo.com",
+   "name": "EXMO Cold Storage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.5000110",
+   "status": "ok"
+  },
+  {
+   "address": "GC5AD5DUPU5HOHLVARBR7S7JE6EOXZQF5Z4OP3IZA4KMIIDULOEB6GRY",
+   "paging_token": "GC5AD5DUPU5HOHLVARBR7S7JE6EOXZQF5Z4OP3IZA4KMIIDULOEB6GRY",
+   "domain": "simpleswap.io",
+   "name": "SimpleSwap",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0000001",
+   "status": "ok"
+  },
+  {
+   "address": "GC5ISVO2RW6WOOVCBXDJRTFHI464VM3OAODA2EQIZDL7L2ZETXLRJHCI",
+   "paging_token": "GC5ISVO2RW6WOOVCBXDJRTFHI464VM3OAODA2EQIZDL7L2ZETXLRJHCI",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GC5LF63GRVIT5ZXXCXLPI3RX2YXKJQFZVBSAO6AUELN3YIMSWPD6Z6FH",
+   "paging_token": "GC5LF63GRVIT5ZXXCXLPI3RX2YXKJQFZVBSAO6AUELN3YIMSWPD6Z6FH",
+   "domain": "binance.com",
+   "name": "Binance Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "3805.4041591",
+   "status": "ok"
+  },
+  {
+   "address": "GC5PFAXPL3BYIRHLMUFD3E353DINA6A52DXJIXLKQEVO2GA7WFWGWCFS",
+   "paging_token": "GC5PFAXPL3BYIRHLMUFD3E353DINA6A52DXJIXLKQEVO2GA7WFWGWCFS",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999800",
+   "status": "ok"
+  },
+  {
+   "address": "GC7YNBWTTLCMAODL2KRBGVN6PIHH25GVUYTSIOSC744TZOG53VFNQ247",
+   "paging_token": "GC7YNBWTTLCMAODL2KRBGVN6PIHH25GVUYTSIOSC744TZOG53VFNQ247",
+   "domain": "bithumb.pro",
+   "name": "Bithumb Global",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "637.7037183",
+   "status": "ok"
+  },
+  {
+   "address": "GCAL3TRGIGZNBLQ7SZPLFJX7SAW3HGVAMGNT2UOIAYOVGY4RAPEZLSKV",
+   "paging_token": "GCAL3TRGIGZNBLQ7SZPLFJX7SAW3HGVAMGNT2UOIAYOVGY4RAPEZLSKV",
+   "domain": "kucoin.com",
+   "name": "Kucoin Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "15.6470578",
+   "status": "ok"
+  },
+  {
+   "address": "GCB5WCEQ2S4VFEWYTIAY5P2EXKTQJZEBBA7L7EYFSZ27PTLLIFB47WSM",
+   "paging_token": "GCB5WCEQ2S4VFEWYTIAY5P2EXKTQJZEBBA7L7EYFSZ27PTLLIFB47WSM",
+   "domain": "upbit.com",
+   "name": "Upbit Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0099918",
+   "status": "ok"
+  },
+  {
+   "address": "GCCMMUJ4DNVPDJ7ABDD7JA3KXDN2ISCFPSEXIXXGLXKT3HGXV6PPIQUG",
+   "paging_token": "GCCMMUJ4DNVPDJ7ABDD7JA3KXDN2ISCFPSEXIXXGLXKT3HGXV6PPIQUG",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GCDBX7GTQWJFTAJCJUGV4KXJZE6Q527YRLW75GYDJ2ODSVBOXCS4W7VS",
+   "paging_token": "GCDBX7GTQWJFTAJCJUGV4KXJZE6Q527YRLW75GYDJ2ODSVBOXCS4W7VS",
+   "domain": "mexc.com",
+   "name": "MEXC",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "22727050.7447241",
+   "status": "ok"
+  },
+  {
+   "address": "GCENZAHLGHSMJTUAHBBHQ3G6K73DURLCEUZYIF45JGGB6W63B6HCHWBU",
+   "paging_token": "GCENZAHLGHSMJTUAHBBHQ3G6K73DURLCEUZYIF45JGGB6W63B6HCHWBU",
+   "domain": "upbit.com",
+   "name": "Upbit Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0099918",
+   "status": "ok"
+  },
+  {
+   "address": "GCETHWILKC242GHWHCYAI4VAU4D4JZ637XHCAEABW6EVWWDILXNRMPJF",
+   "paging_token": "GCETHWILKC242GHWHCYAI4VAU4D4JZ637XHCAEABW6EVWWDILXNRMPJF",
+   "domain": "binance.com",
+   "name": "Binance Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "16476.4815873",
+   "status": "ok"
+  },
+  {
+   "address": "GCF7F72LNF3ODSJIIWPJWEVWX33VT2SVZSUQ5NMDKDLK3N2NFCUAUHPT",
+   "paging_token": "GCF7F72LNF3ODSJIIWPJWEVWX33VT2SVZSUQ5NMDKDLK3N2NFCUAUHPT",
+   "domain": "poloniex.com",
+   "name": "Poloniex",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "11.1619636",
+   "status": "ok"
+  },
+  {
+   "address": "GCFFCV3WBRVRFJM7EEIZRK2IQHLIMBIAADYUZ62J264FGETCUJKCL3RK",
+   "paging_token": "GCFFCV3WBRVRFJM7EEIZRK2IQHLIMBIAADYUZ62J264FGETCUJKCL3RK",
+   "domain": "mercadobitcoin.com.br",
+   "name": "Mercado Bitcoin",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "10.8128967",
+   "status": "ok"
+  },
+  {
+   "address": "GCFN6RGQLZXK4XTIL524EXXAFHTAQMNEEI5P5VBWDME5JEXPNSVTIH3V",
+   "paging_token": "GCFN6RGQLZXK4XTIL524EXXAFHTAQMNEEI5P5VBWDME5JEXPNSVTIH3V",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCGMJ63NTBSQKW7OEQ3J2RZH6PYXSTEUK4TVE35IPXLB7XWNI2PUDCY6",
+   "paging_token": "GCGMJ63NTBSQKW7OEQ3J2RZH6PYXSTEUK4TVE35IPXLB7XWNI2PUDCY6",
+   "domain": "uphold.com",
+   "name": "Uphold",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "4.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCGNWKCJ3KHRLPM3TM6N7D3W5YKDJFL6A2YCXFXNMRTZ4Q66MEMZ6FI2",
+   "paging_token": "GCGNWKCJ3KHRLPM3TM6N7D3W5YKDJFL6A2YCXFXNMRTZ4Q66MEMZ6FI2",
+   "domain": "poloniex.com",
+   "name": "Poloniex",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.5000001",
+   "status": "ok"
+  },
+  {
+   "address": "GCHN2EA7WXDEPYZ6KFRO3OUZ6S7MX24IMHW4665MXPVNZVWDNCFIFEXP",
+   "paging_token": "GCHN2EA7WXDEPYZ6KFRO3OUZ6S7MX24IMHW4665MXPVNZVWDNCFIFEXP",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GCI3IB57NAUYPU5SWEMDHT2PGTYOIY4RFLRR7HZNOVMUFOUZXZGJK5JV",
+   "paging_token": "GCI3IB57NAUYPU5SWEMDHT2PGTYOIY4RFLRR7HZNOVMUFOUZXZGJK5JV",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GCIL6JNOVODHIZGZBYKWSRDRYUVXWF5ZEVMISJQQJBQRMF5FAH6YOD7U",
+   "paging_token": "GCIL6JNOVODHIZGZBYKWSRDRYUVXWF5ZEVMISJQQJBQRMF5FAH6YOD7U",
+   "domain": "coinbase.com",
+   "name": "Coinbase Desposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCIWLLSJ77KV7CWWZVXL3LW5YRTQJIWSWXCFQ6AKH72A5MLWE733WMDJ",
+   "paging_token": "GCIWLLSJ77KV7CWWZVXL3LW5YRTQJIWSWXCFQ6AKH72A5MLWE733WMDJ",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GCLDH6L6FBLTD3H3B23D6TIFVVTFBLZMNBC3ZOI6FGI5GPQROL4FOXIN",
+   "paging_token": "GCLDH6L6FBLTD3H3B23D6TIFVVTFBLZMNBC3ZOI6FGI5GPQROL4FOXIN",
+   "domain": "ripplefox.com",
+   "name": "RippleFox",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "3129805.0482761",
+   "status": "ok"
+  },
+  {
+   "address": "GCMUIH5THNEHBN6D26HVBCDWGYSX3D42D2CCTERNJLMRFFR2YI7H3IXJ",
+   "paging_token": "GCMUIH5THNEHBN6D26HVBCDWGYSX3D42D2CCTERNJLMRFFR2YI7H3IXJ",
+   "domain": "changehero.io",
+   "name": "ChangeHero",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "21032.0609955",
+   "status": "ok"
+  },
+  {
+   "address": "GCNSCEJ6OCO4A7CX5ZC7K3NYBLEQGPJ7RW4URIW5H7CPBQYS7RRWEDIF",
+   "paging_token": "GCNSCEJ6OCO4A7CX5ZC7K3NYBLEQGPJ7RW4URIW5H7CPBQYS7RRWEDIF",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GCNTEQIUTCVJ2F5H4UNUIXVLH2ERVNFZVDXENCSTMXSZLC3JX6LBE2Z7",
+   "paging_token": "GCNTEQIUTCVJ2F5H4UNUIXVLH2ERVNFZVDXENCSTMXSZLC3JX6LBE2Z7",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.1009901",
+   "status": "ok"
+  },
+  {
+   "address": "GCO2IP3MJNUOKS4PUDI4C7LGGMQDJGXG3COYX3WSB4HHNAHKYV5YL3VC",
+   "paging_token": "GCO2IP3MJNUOKS4PUDI4C7LGGMQDJGXG3COYX3WSB4HHNAHKYV5YL3VC",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "8.5699970",
+   "status": "ok"
+  },
+  {
+   "address": "GCOSPF7NIQKRBE775J6JH7A4O5X7JWK3HPUEF2OBEKKTWI6OZ3OLG3HU",
+   "paging_token": "GCOSPF7NIQKRBE775J6JH7A4O5X7JWK3HPUEF2OBEKKTWI6OZ3OLG3HU",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "1702785.5428567",
+   "status": "ok"
+  },
+  {
+   "address": "GCPBVJ66Y3TVCXSV6QVUUFX2MUYVJQ4O7AD3XKN3ZMLFZEJ6PRT2PFWC",
+   "paging_token": "GCPBVJ66Y3TVCXSV6QVUUFX2MUYVJQ4O7AD3XKN3ZMLFZEJ6PRT2PFWC",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GCPVAKXS3VTLE3HPF7B2Y54J3NOVUGTJYGENP3ZNM2MIVKHLZGK22IVQ",
+   "paging_token": "GCPVAKXS3VTLE3HPF7B2Y54J3NOVUGTJYGENP3ZNM2MIVKHLZGK22IVQ",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099601",
+   "status": "ok"
+  },
+  {
+   "address": "GCQ7MZF5J34XWIH763CF5L52U5BN65ZTN66RFQ3UB5PW6UCQAQNB3LIV",
+   "paging_token": "GCQ7MZF5J34XWIH763CF5L52U5BN65ZTN66RFQ3UB5PW6UCQAQNB3LIV",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GCR5X5Z7ETS4DLGPMBD6BGCBO5QZIL2O3CLKLGE6NEH5L55FDZFFLXFD",
+   "paging_token": "GCR5X5Z7ETS4DLGPMBD6BGCBO5QZIL2O3CLKLGE6NEH5L55FDZFFLXFD",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCRJROYL4MFGCGFC3VB7NNQ7QQMOAXUWHCV7IJYTDZHQWII5GN7D4J6F",
+   "paging_token": "GCRJROYL4MFGCGFC3VB7NNQ7QQMOAXUWHCV7IJYTDZHQWII5GN7D4J6F",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GCSGZSC64UVUILNEB52AVU6AOBJ5YPMH74YMJM7HWVG55BCTEJOPRUBO",
+   "paging_token": "GCSGZSC64UVUILNEB52AVU6AOBJ5YPMH74YMJM7HWVG55BCTEJOPRUBO",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GCSNY4VMRQY7ZLOJZYS7RDNKBZSSSDANNCWKOOB2AW4NAVXLFW66I2HQ",
+   "paging_token": "GCSNY4VMRQY7ZLOJZYS7RDNKBZSSSDANNCWKOOB2AW4NAVXLFW66I2HQ",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999151",
+   "status": "ok"
+  },
+  {
+   "address": "GCTLB7LW7B5ON4QIBIDEWA7MC2KJL2NZEXK24RU32QNOB5IMMCGNLMBD",
+   "paging_token": "GCTLB7LW7B5ON4QIBIDEWA7MC2KJL2NZEXK24RU32QNOB5IMMCGNLMBD",
+   "domain": "www.kucoin.com",
+   "name": "KuCoin ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "15.2046349",
+   "status": "ok"
+  },
+  {
+   "address": "GCTQR4WHN4VDLBZIN7NWAOEGLQZVU4EASCXZLKN7VKBYDXQY4IAP3XW5",
+   "paging_token": "GCTQR4WHN4VDLBZIN7NWAOEGLQZVU4EASCXZLKN7VKBYDXQY4IAP3XW5",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GCVEON7LARMBNCCJCYLXO4FNFENL6R74NWCC2V6YZN5Z6L5W4GUZDMWC",
+   "paging_token": "GCVEON7LARMBNCCJCYLXO4FNFENL6R74NWCC2V6YZN5Z6L5W4GUZDMWC",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCVLELPP5ZIDS6B4VFVZDNUEIGAYSRH3QHFJUO75XSCK3RSBY5FEXJ5N",
+   "paging_token": "GCVLELPP5ZIDS6B4VFVZDNUEIGAYSRH3QHFJUO75XSCK3RSBY5FEXJ5N",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GCVNHGRBEHF2RXZWTXVL4EQSJN6GYWIGODVCQXYKORBGFKI3JJMQ6IUM",
+   "paging_token": "GCVNHGRBEHF2RXZWTXVL4EQSJN6GYWIGODVCQXYKORBGFKI3JJMQ6IUM",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GCVYSILA2SAIXHKO5L4UH742PUZGRHC2QU6NCLHNHCFRXIFEO24LWUZK",
+   "paging_token": "GCVYSILA2SAIXHKO5L4UH742PUZGRHC2QU6NCLHNHCFRXIFEO24LWUZK",
+   "domain": null,
+   "name": "Binance",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "4.9998904",
+   "status": "ok"
+  },
+  {
+   "address": "GCWEER57MBVRXA4I426VL3PSWWM72SSZ3AZ5TGBDSWJMTDFVCABWNZIF",
+   "paging_token": "GCWEER57MBVRXA4I426VL3PSWWM72SSZ3AZ5TGBDSWJMTDFVCABWNZIF",
+   "domain": "upbit.com",
+   "name": "Upbit ColdWallet",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "2.0220010",
+   "status": "ok"
+  },
+  {
+   "address": "GCXDR4QZ4OTVX6433DPTXELCSEWQ4E5BIPVRRJMUR6M3NT4JCVIDALZO",
+   "paging_token": "GCXDR4QZ4OTVX6433DPTXELCSEWQ4E5BIPVRRJMUR6M3NT4JCVIDALZO",
+   "domain": "gopax.com",
+   "name": "GOPAX",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "29702.6086395",
+   "status": "ok"
+  },
+  {
+   "address": "GCY2JTEDDLLJF5XMTZURXILXTLR275RZBWUZ3RCMV6ZRBPIPXJE4D4HZ",
+   "paging_token": "GCY2JTEDDLLJF5XMTZURXILXTLR275RZBWUZ3RCMV6ZRBPIPXJE4D4HZ",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999752",
+   "status": "ok"
+  },
+  {
+   "address": "GCZFPS3WA6CPBM6EWCYSFZK7T22AE2VB2LZC7J4JTMF6E6MKCGM6JSJM",
+   "paging_token": "GCZFPS3WA6CPBM6EWCYSFZK7T22AE2VB2LZC7J4JTMF6E6MKCGM6JSJM",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "98944.3354184",
+   "status": "ok"
+  },
+  {
+   "address": "GCZLCMUM4Q4H324CTT3753P6656CYR4KPLHYFPGYPGE6JVHONGLNRDI5",
+   "paging_token": "GCZLCMUM4Q4H324CTT3753P6656CYR4KPLHYFPGYPGE6JVHONGLNRDI5",
+   "domain": "upbit.com",
+   "name": "Upbit Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "136208.9307049",
+   "status": "ok"
+  },
+  {
+   "address": "GCZTW7ZWTX7EHRS23NF2IWZOUTJXLXC3Z3TEXV2BV4JWORXYSTZ6JVIT",
+   "paging_token": "GCZTW7ZWTX7EHRS23NF2IWZOUTJXLXC3Z3TEXV2BV4JWORXYSTZ6JVIT",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GD5NP74FP22VVRVPUFWONJVXTMK64R4Y6EEJZYW6JNKDTPK4TR6HR6OT",
+   "paging_token": "GD5NP74FP22VVRVPUFWONJVXTMK64R4Y6EEJZYW6JNKDTPK4TR6HR6OT",
+   "domain": "hitbtc.com",
+   "name": "HitBTC",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "78755.5764405",
+   "status": "ok"
+  },
+  {
+   "address": "GD6EEM6XL24SEIEP7ZNSTY6JS3NWHLTLK7VYF74OBTUUYGS3BV3YYG2S",
+   "paging_token": "GD6EEM6XL24SEIEP7ZNSTY6JS3NWHLTLK7VYF74OBTUUYGS3BV3YYG2S",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GDAZHX3DBBF25VUJ77FKK3ULKJXEUGRVQPCAKSNFOUMFDMVD4JYDIFBB",
+   "paging_token": "GDAZHX3DBBF25VUJ77FKK3ULKJXEUGRVQPCAKSNFOUMFDMVD4JYDIFBB",
+   "domain": "upbit.com",
+   "name": "Upbit Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "2.1099700",
+   "status": "ok"
+  },
+  {
+   "address": "GDBIXGZ3EKI3M4DBM65ADLHVNYIOG7JXGOHW5DHUZQAXPORY3QNO2PNY",
+   "paging_token": "GDBIXGZ3EKI3M4DBM65ADLHVNYIOG7JXGOHW5DHUZQAXPORY3QNO2PNY",
+   "domain": "changenow.io",
+   "name": "ChangeNow",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "12519.9755480",
+   "status": "ok"
+  },
+  {
+   "address": "GDBK3AHPQ7AO2U7JYEBFGJ2PBDVVFANHH4NQANDX6Q4GZ266WZ3IOIXN",
+   "paging_token": "GDBK3AHPQ7AO2U7JYEBFGJ2PBDVVFANHH4NQANDX6Q4GZ266WZ3IOIXN",
+   "domain": "bitstamp.net",
+   "name": "Bitstamp",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "7107476.7500251",
+   "status": "ok"
+  },
+  {
+   "address": "GDC7UWGW676LQFJLEVWVOYOKFGVTPDQ4LVP27QS3W45XDDT4UQHWHHO4",
+   "paging_token": "GDC7UWGW676LQFJLEVWVOYOKFGVTPDQ4LVP27QS3W45XDDT4UQHWHHO4",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GDCDYZ42EOC4UBLKLOA6ZR5OSXL5WHLWAJLXJ7O646FQ5EMUG6IIAECE",
+   "paging_token": "GDCDYZ42EOC4UBLKLOA6ZR5OSXL5WHLWAJLXJ7O646FQ5EMUG6IIAECE",
+   "domain": "okcoin.com",
+   "name": "Okcoin",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "264829.5690503",
+   "status": "ok"
+  },
+  {
+   "address": "GDCFG6RLFDYP2GGJ3DYWIFYC4I4ODX4LDW3VMAI3BOEDL5AV2KFZHFZK",
+   "paging_token": "GDCFG6RLFDYP2GGJ3DYWIFYC4I4ODX4LDW3VMAI3BOEDL5AV2KFZHFZK",
+   "domain": "finexbox.com",
+   "name": "FinexBox",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1024.8227276",
+   "status": "ok"
+  },
+  {
+   "address": "GDDLBDK6MPELQT5O6QC7BT56SM3WQKY7PEJ7FI4LQECDEZFTUB2JSKVC",
+   "paging_token": "GDDLBDK6MPELQT5O6QC7BT56SM3WQKY7PEJ7FI4LQECDEZFTUB2JSKVC",
+   "domain": "zebpay.com",
+   "name": "Zebpay",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "107911.6389906",
+   "status": "ok"
+  },
+  {
+   "address": "GDESC7QUBSZURZYW3URLNRCRSTUMZNAMAJ35BH4VTVPD46FQ63BURPO5",
+   "paging_token": "GDESC7QUBSZURZYW3URLNRCRSTUMZNAMAJ35BH4VTVPD46FQ63BURPO5",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GDF4UGQSY6VHWN7T4XJEZ6WYJEREMZYLNYZ5CCKYVS3V3MNYIBMTB354",
+   "paging_token": "GDF4UGQSY6VHWN7T4XJEZ6WYJEREMZYLNYZ5CCKYVS3V3MNYIBMTB354",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "11043.5615851",
+   "status": "ok"
+  },
+  {
+   "address": "GDFI6NFZR6QXPEX7RRVSIWBQHROGR4JYFT4ZJISKAFUPQQF33DRDR7C5",
+   "paging_token": "GDFI6NFZR6QXPEX7RRVSIWBQHROGR4JYFT4ZJISKAFUPQQF33DRDR7C5",
+   "domain": "simpleswap.io",
+   "name": "SimpleSwap",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "202.0513576",
+   "status": "ok"
+  },
+  {
+   "address": "GDFZRPLTLY4HZXHRMN3J2LSSBNE3SRTLFWC6AKV3TS5TXBGYPJVZY44P",
+   "paging_token": "GDFZRPLTLY4HZXHRMN3J2LSSBNE3SRTLFWC6AKV3TS5TXBGYPJVZY44P",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GDGCDU5OLMJ3PT2HSDACJRHMLUWPTLUERWHX7TOR7DTO3IMI5GBZSMYL",
+   "paging_token": "GDGCDU5OLMJ3PT2HSDACJRHMLUWPTLUERWHX7TOR7DTO3IMI5GBZSMYL",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.1009902",
+   "status": "ok"
+  },
+  {
+   "address": "GDHF3HIKWM5KJAVLZBSZWUFDOEOT7IBMY22UXG4QBE326O354INLPAND",
+   "paging_token": "GDHF3HIKWM5KJAVLZBSZWUFDOEOT7IBMY22UXG4QBE326O354INLPAND",
+   "domain": "binance.com",
+   "name": "Binance Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1273.8071730",
+   "status": "ok"
+  },
+  {
+   "address": "GDITHXDSD5XKIUBR4T3BHHZ43PEUDYGMKHJY7O4Y7T3Q3QSATZ7O2HMH",
+   "paging_token": "GDITHXDSD5XKIUBR4T3BHHZ43PEUDYGMKHJY7O4Y7T3Q3QSATZ7O2HMH",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4998951",
+   "status": "ok"
+  },
+  {
+   "address": "GDJ4JZXZELZD737NVFORH4PSSQDWFDZTKW3AIDKHYQG23ZXBPDGGQBJK",
+   "paging_token": "GDJ4JZXZELZD737NVFORH4PSSQDWFDZTKW3AIDKHYQG23ZXBPDGGQBJK",
+   "domain": "near.com",
+   "name": "NearIntents",
+   "tags": [
+    "exchange",
+    "defi"
+   ],
+   "xlm": "342790.5823587",
+   "status": "ok"
+  },
+  {
+   "address": "GDJF3HLA53SLZ47BV6M2RHO5EBWT44RAYDPAOI6ENIDI4F44LODJSGX5",
+   "paging_token": "GDJF3HLA53SLZ47BV6M2RHO5EBWT44RAYDPAOI6ENIDI4F44LODJSGX5",
+   "domain": "stormgain.com",
+   "name": "StormGain",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2.5866796",
+   "status": "ok"
+  },
+  {
+   "address": "GDKY2CIGJMAGA2ZDTGSMF6LROXLRWP4E5BQU7ECEVAWGGRGIBQ7HKNWZ",
+   "paging_token": "GDKY2CIGJMAGA2ZDTGSMF6LROXLRWP4E5BQU7ECEVAWGGRGIBQ7HKNWZ",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.7933319",
+   "status": "ok"
+  },
+  {
+   "address": "GDLDGDZXFCXPXIEGFSNZZ52TLNKGCUM3TUHPPMYKVD6DASRH2JD3KNE3",
+   "paging_token": "GDLDGDZXFCXPXIEGFSNZZ52TLNKGCUM3TUHPPMYKVD6DASRH2JD3KNE3",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0299901",
+   "status": "ok"
+  },
+  {
+   "address": "GDLE7PMXCPKNALUQP6VLZTDUD2O5SJJ4GKKYXUME6KWHCPEAVGIWY6G6",
+   "paging_token": "GDLE7PMXCPKNALUQP6VLZTDUD2O5SJJ4GKKYXUME6KWHCPEAVGIWY6G6",
+   "domain": "bitmart.com",
+   "name": "Bitmart",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "10948.7484295",
+   "status": "ok"
+  },
+  {
+   "address": "GDLJS5SWQQOCB2B2HFCZIMRSAHLPJS427AG2UBOSUMG6TOCBOE5ZTMA5",
+   "paging_token": "GDLJS5SWQQOCB2B2HFCZIMRSAHLPJS427AG2UBOSUMG6TOCBOE5ZTMA5",
+   "domain": "exmo.com",
+   "name": "EXMO Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "6498.9912518",
+   "status": "ok"
+  },
+  {
+   "address": "GDLNUWHCGELKW6OA7KBLNRBHUR7QN76X3W3LNQ3QCTZ7PBGQCB34EYGD",
+   "paging_token": "GDLNUWHCGELKW6OA7KBLNRBHUR7QN76X3W3LNQ3QCTZ7PBGQCB34EYGD",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999906",
+   "status": "ok"
+  },
+  {
+   "address": "GDMEBQP7NSJBDFGRC4I6HRJODHLLJ6AWZ34YAMY5VIP2BM2QV6OIQZG3",
+   "paging_token": "GDMEBQP7NSJBDFGRC4I6HRJODHLLJ6AWZ34YAMY5VIP2BM2QV6OIQZG3",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.5099801",
+   "status": "ok"
+  },
+  {
+   "address": "GDMSXC2ERUAKCPSYUZSMAPXDV44MZR3JVUBJZW63I6RKE6OX4OOONWBN",
+   "paging_token": "GDMSXC2ERUAKCPSYUZSMAPXDV44MZR3JVUBJZW63I6RKE6OX4OOONWBN",
+   "domain": "wirexapp.com",
+   "name": "Wirex Withdrawal",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange"
+   ],
+   "xlm": "12.4999951",
+   "status": "ok"
+  },
+  {
+   "address": "GDMXNQBJMS3FYI4PFSYCCB4XODQMNMTKPQ5HIKOUWBOWJ2P3CF6WASBE",
+   "paging_token": "GDMXNQBJMS3FYI4PFSYCCB4XODQMNMTKPQ5HIKOUWBOWJ2P3CF6WASBE",
+   "domain": "www.cryptomkt.com",
+   "name": "Cryptomkt",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.0099885",
+   "status": "ok"
+  },
+  {
+   "address": "GDN5DCZZIUHMYM5EJTIQMYKRKVNT6Z2JOTCRW2FHWZQESRIOWP2QKBQ3",
+   "paging_token": "GDN5DCZZIUHMYM5EJTIQMYKRKVNT6Z2JOTCRW2FHWZQESRIOWP2QKBQ3",
+   "domain": "binance.com",
+   "name": "Binance",
+   "tags": [
+    "exchange",
+    "memo-required",
+    "unsafe"
+   ],
+   "xlm": "4.9999915",
+   "status": "ok"
+  },
+  {
+   "address": "GDNWRVMSCMHAHE7FPQTESDDBUMQY3TMACGS24BTVCM5ZKXU3KJR3NMDB",
+   "paging_token": "GDNWRVMSCMHAHE7FPQTESDDBUMQY3TMACGS24BTVCM5ZKXU3KJR3NMDB",
+   "domain": "blockchain.com",
+   "name": "Blockchain.com",
+   "tags": [
+    "wallet",
+    "exchange"
+   ],
+   "xlm": "70.0009997",
+   "status": "ok"
+  },
+  {
+   "address": "GDOXP56C4SBKZM7NIURUANA63NXTRMJUEOWVR6Q5KJSBGIO7UAWEBSEP",
+   "paging_token": "GDOXP56C4SBKZM7NIURUANA63NXTRMJUEOWVR6Q5KJSBGIO7UAWEBSEP",
+   "domain": "wirexapp.com",
+   "name": "WireX Deposit",
+   "tags": [
+    "wallet",
+    "anchor",
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "3.5099038",
+   "status": "ok"
+  },
+  {
+   "address": "GDP34WXZRCSHVUDQLGKJKOBMS5LOQPHCIADZU5POEF3IICZ7XNQJ65Y6",
+   "paging_token": "GDP34WXZRCSHVUDQLGKJKOBMS5LOQPHCIADZU5POEF3IICZ7XNQJ65Y6",
+   "domain": "huobi.com",
+   "name": "Huobi",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "23859.8877606",
+   "status": "ok"
+  },
+  {
+   "address": "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37",
+   "paging_token": "GDQP2KPQGKIHYJGXNUIYOMHARUARCA7DJT5FO2FFOOKY3B2WSQHG4W37",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  },
+  {
+   "address": "GDQQ56KG2RSSL6H4CNSZM4BCUDOWS2PM5DWROR6K7RGPHVUQDILUXD6T",
+   "paging_token": "GDQQ56KG2RSSL6H4CNSZM4BCUDOWS2PM5DWROR6K7RGPHVUQDILUXD6T",
+   "domain": "simpleswap.io",
+   "name": "SimpleSwap",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "2.5062646",
+   "status": "ok"
+  },
+  {
+   "address": "GDRRTV6AQF7IFWTN3NBBAR2MTF52Y7V7REC4FYHLGBW6EXNH4LTHU5AT",
+   "paging_token": "GDRRTV6AQF7IFWTN3NBBAR2MTF52Y7V7REC4FYHLGBW6EXNH4LTHU5AT",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999902",
+   "status": "ok"
+  },
+  {
+   "address": "GDRSWSKJCIB6Z65UA7W5RG62A7M5K3A5IHMED6DYHLPLWLVQCOOGDQ7S",
+   "paging_token": "GDRSWSKJCIB6Z65UA7W5RG62A7M5K3A5IHMED6DYHLPLWLVQCOOGDQ7S",
+   "domain": "gate.io",
+   "name": "Gate.io",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "36501.8777954",
+   "status": "ok"
+  },
+  {
+   "address": "GDS2WFLIJID6BDM64FGUD7MNOVZUEWHJ5VJPO2GQ32KOZCYIYIRIQTG6",
+   "paging_token": "GDS2WFLIJID6BDM64FGUD7MNOVZUEWHJ5VJPO2GQ32KOZCYIYIRIQTG6",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999901",
+   "status": "ok"
+  },
+  {
+   "address": "GDSKFYNMZWTB3V5AN26CEAQ27643Q3KB4X6MY4UTO2LIIDFND4SPQZYU",
+   "paging_token": "GDSKFYNMZWTB3V5AN26CEAQ27643Q3KB4X6MY4UTO2LIIDFND4SPQZYU",
+   "domain": "liquid.com",
+   "name": "Liquid",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "20.0024229",
+   "status": "ok"
+  },
+  {
+   "address": "GDT7ARDYZRBXXYOCSQ3MUMISTITSSRWZI6KR2A5L5Q3KB4QIZHGYMTIH",
+   "paging_token": "GDT7ARDYZRBXXYOCSQ3MUMISTITSSRWZI6KR2A5L5Q3KB4QIZHGYMTIH",
+   "domain": "bybit.com",
+   "name": "Bybit",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "169.6340636",
+   "status": "ok"
+  },
+  {
+   "address": "GDTKY3UEUV57FCC56MUOWRVR2MUMVFX2Y2RBVTB7Y7CQMC4NREZDDOMZ",
+   "paging_token": "GDTKY3UEUV57FCC56MUOWRVR2MUMVFX2Y2RBVTB7Y7CQMC4NREZDDOMZ",
+   "domain": "coinbase.com",
+   "name": "Coinbase Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0030001",
+   "status": "ok"
+  },
+  {
+   "address": "GDTSOI56XNVAKJNJBLJGRNZIVOCIZJRBIDKTWSCYEYNFAZEMBLN75RMN",
+   "paging_token": "GDTSOI56XNVAKJNJBLJGRNZIVOCIZJRBIDKTWSCYEYNFAZEMBLN75RMN",
+   "domain": "whitebit.com",
+   "name": "WhiteBIT",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "653152.0536330",
+   "status": "ok"
+  },
+  {
+   "address": "GDTYD6BWWZIOHD2PPLTFQYW3KVTT5YEF2EVWMTUJTVGQ4U2UBKFHHVYN",
+   "paging_token": "GDTYD6BWWZIOHD2PPLTFQYW3KVTT5YEF2EVWMTUJTVGQ4U2UBKFHHVYN",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "150680.3701114",
+   "status": "ok"
+  },
+  {
+   "address": "GDUQXQAR4ECNAYCTGZAS4TH4KJJIZDLXPR5V2YYRFRGGQ3LTXBFTBVW6",
+   "paging_token": "GDUQXQAR4ECNAYCTGZAS4TH4KJJIZDLXPR5V2YYRFRGGQ3LTXBFTBVW6",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "9365.0664697",
+   "status": "ok"
+  },
+  {
+   "address": "GDUST544JNATIO2VI3L7LXHVJFZXNYRWIKNMGRV2RZFZOOBE635SEI4C",
+   "paging_token": "GDUST544JNATIO2VI3L7LXHVJFZXNYRWIKNMGRV2RZFZOOBE635SEI4C",
+   "domain": "bitrue.com",
+   "name": "Bitrue",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "209310.6074367",
+   "status": "ok"
+  },
+  {
+   "address": "GDWKMHRC5ZIGMBJAULUFDK66YMC756LDM7UZSDNREIZKLJ4KIEEM5CK3",
+   "paging_token": "GDWKMHRC5ZIGMBJAULUFDK66YMC756LDM7UZSDNREIZKLJ4KIEEM5CK3",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0014901",
+   "status": "ok"
+  },
+  {
+   "address": "GDWYCXDRHIKEGYMR45SAC5O2YXCPWUBZZEDFZPZQ3OS7XZJBDCMBON6Y",
+   "paging_token": "GDWYCXDRHIKEGYMR45SAC5O2YXCPWUBZZEDFZPZQ3OS7XZJBDCMBON6Y",
+   "domain": "",
+   "name": "ChangeNow",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "1.0000023",
+   "status": "ok"
+  },
+  {
+   "address": "GDX6FFZUVSYTOV23NP2PUUGQIORTWQHUXXPXYOUIOY6CDQXG4NP6OEQ7",
+   "paging_token": "GDX6FFZUVSYTOV23NP2PUUGQIORTWQHUXXPXYOUIOY6CDQXG4NP6OEQ7",
+   "domain": "hitbtc.com",
+   "name": "HitBTC",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "1.0000097",
+   "status": "ok"
+  },
+  {
+   "address": "GDXK7IBK4S63WLVVCW66GFJSWS7YXIJTFTN4ZI2WQ4DLKSKB55GSCYKJ",
+   "paging_token": "GDXK7IBK4S63WLVVCW66GFJSWS7YXIJTFTN4ZI2WQ4DLKSKB55GSCYKJ",
+   "domain": "coinhako.com",
+   "name": "Coinhako",
+   "tags": [
+    "exchange",
+    "wallet",
+    "memo-required"
+   ],
+   "xlm": "126.7781534",
+   "status": "ok"
+  },
+  {
+   "address": "GDYAIQEA6VFM6LCCLJBGKIMVXL2YNLGGJJD4DN5DZ3VV6UOVX4X5LK4V",
+   "paging_token": "GDYAIQEA6VFM6LCCLJBGKIMVXL2YNLGGJJD4DN5DZ3VV6UOVX4X5LK4V",
+   "domain": "coinbase.com",
+   "name": "Coinbase",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.0999906",
+   "status": "ok"
+  },
+  {
+   "address": "GDYZCNPVAPCUFJPUCDLPK4TSOLCATLJ44XGYDXQYIORVSD2GEWMHMCHU",
+   "paging_token": "GDYZCNPVAPCUFJPUCDLPK4TSOLCATLJ44XGYDXQYIORVSD2GEWMHMCHU",
+   "domain": "exmo.com",
+   "name": "EXMO Withdrawals",
+   "tags": [
+    "exchange"
+   ],
+   "xlm": "4.7261161",
+   "status": "ok"
+  },
+  {
+   "address": "GDZCEWJ5TVXUTFH6V5CVDQDE43KRXYUFRHKI7X64EWMVOVYYZJFWIFQ2",
+   "paging_token": "GDZCEWJ5TVXUTFH6V5CVDQDE43KRXYUFRHKI7X64EWMVOVYYZJFWIFQ2",
+   "domain": "aex.com",
+   "name": "AEX Exchange",
+   "tags": [
+    "exchange",
+    "unsafe"
+   ],
+   "xlm": "1.0000101",
+   "status": "ok"
+  },
+  {
+   "address": "GDZHCJ73D23MJ76OAR2NQQICB3D3ENUPFT6KVYON3KXY73U6SWN25SU5",
+   "paging_token": "GDZHCJ73D23MJ76OAR2NQQICB3D3ENUPFT6KVYON3KXY73U6SWN25SU5",
+   "domain": "bittrex.com",
+   "name": "Bittrex ColdStorage",
+   "tags": [
+    "exchange",
+    "custodian"
+   ],
+   "xlm": "1.6179364",
+   "status": "ok"
+  },
+  {
+   "address": "GDZHDOITT5W2S35LVJZRLUAUXLU7UEDEAN4R7O4VA5FFGKG7RHC4NPSC",
+   "paging_token": "GDZHDOITT5W2S35LVJZRLUAUXLU7UEDEAN4R7O4VA5FFGKG7RHC4NPSC",
+   "domain": "coinbase.com",
+   "name": "Coinbase Deposits",
+   "tags": [
+    "exchange",
+    "memo-required"
+   ],
+   "xlm": "39.9999900",
+   "status": "ok"
+  }
+ ],
+ "contracts": [
+  {
+   "address": "CASIVPOHIUDNW2Q6H4EFJXUB6FCB3CYNFIQCISRCS6DTQY3RENHJEILH",
+   "paging_token": "CASIVPOHIUDNW2Q6H4EFJXUB6FCB3CYNFIQCISRCS6DTQY3RENHJEILH",
+   "domain": "normalfinance.io",
+   "name": "Normal",
+   "tags": [
+    "defi",
+    "exchange"
+   ]
+  },
+  {
+   "address": "CAWGFKEL4XSE7JHVZLFIXSDVK7HNI57VFU4OPVRV7NHECRXCZ3ZNDNTR",
+   "paging_token": "CAWGFKEL4XSE7JHVZLFIXSDVK7HNI57VFU4OPVRV7NHECRXCZ3ZNDNTR",
+   "domain": "allbridge.io",
+   "name": "AllBridge",
+   "tags": [
+    "defi",
+    "exchange"
+   ]
+  },
+  {
+   "address": "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS",
+   "paging_token": "CDEXKHTLZ24O7OIKNCUMA6I4KFINHOQQAHZ3RNYUH3THVKAFDLOGAXIS",
+   "domain": "axis.markets",
+   "name": "AXIS DEX",
+   "tags": [
+    "exchange",
+    "defi"
+   ]
+  }
+ ]
+}
