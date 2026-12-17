@@ -1,0 +1,41 @@
+# AGENTS.md: working on Ombrelle with an AI coding agent
+
+Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and handoff). Decisions taken without the human are in `docs/DECISIONS.md`. Add to it whenever you choose between real alternatives.
+
+## Ground rules
+- **Testnet only.** There is no mock or simulation mode in the product: if something can't be real, remove it.
+- **Secrets** stay in `.env` (git-ignored) or the `stellar keys` store. Never print, log or commit them. `.env.example` lists the variable names.
+- Verify tool and SDK versions against the official docs before using them. Stellar docs pages are available as markdown by appending `.md` to the URL.
+- Make small, meaningful commits. Push once the tests pass. After each piece of work, update `docs/STATUS.md` (done / IDs / tx hashes / next).
+- `docs/api.md` is a contract with the front-end: change the code and the doc together.
+
+## Layout and toolchains
+| Path | What | Toolchain | Test |
+|---|---|---|---|
+| `contracts/{common,market,oracle_guard}` | Soroban contracts | Rust, soroban-sdk 30 | `cargo test` |
+| `contracts/ombrelle_policy` | OZ smart-account policies (own workspace) | soroban-sdk 28 + stellar-accounts 0.8.0 | `cd contracts/ombrelle_policy && cargo test` |
+| `shared/` | TS chain helpers: quotes, smart-account auth, RFQ client, grid, Pyth | Node ≥ 24 (native `.ts`), @stellar/stellar-sdk 17 | used by the others |
+| `keeper/`, `indexer/`, `agent/` | services | TypeScript, erasable syntax only | `npm test -w <pkg>` |
+| `quoter/` | reference market maker | Python 3.12 via uv (`PYTHONPATH=src`) | `cd quoter && PYTHONPATH=src uv run pytest -q` |
+| `scripts/` | deploy, e2e flows, date tests | bash / TS | `scripts/date-test.sh` |
+
+- Typecheck TS with `npx tsc -p tsconfig.json`.
+- `@stellar/stellar-sdk` 17 uses a property-based XDR model: `entry.credentials`, not `entry.credentials()`.
+- Contract enums with integer values are `u32` ScVals.
+
+## Invariants not to break
+- Full collateralisation: a writer's collateral ≥ the max payoff at any settlement price. Spreads lock exactly their max loss.
+- Settlement and claims are permissionless and must work while the market is paused.
+- The quote digest is domain-separated (`ombrelle.quote.v1` ‖ network id ‖ market ‖ quote). Python (`quoter/src/ombrelle_quoter/quote.py`) and TS (`shared/src/quote.ts`) must produce the same bytes; `quoter/tests/test_quote.py` pins vectors.
+- TEST MODE series are excluded from user-facing stats and never quoted.
+- No hard-coded dates. Expiries come from the daily 08:00 UTC grid, and date tests run every day until 2027-01-29.
+- The protection agent acts only through smart-account rules A/B/C. The LLM output is always validated in code.
+
+## Services
+pm2, `ecosystem.config.cjs`:
+- keeper :8781
+- indexer :8782
+- quoter :8783
+- agent :8784
+
+Logs are in `<pkg>/logs/`. The commands to check and operate them are in `docs/STATUS.md`.

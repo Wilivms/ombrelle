@@ -1,6 +1,35 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fills). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-17 (overnight session 3). Deadline: 2026-12-29 20:00 UTC._
+
+## Morning report (2026-12-17)
+**All five phases are done, tested, committed and pushed.** Four services run under pm2 (`pm2 ls`), and `caffeinate -s` keeps the Mac awake.
+
+| Phase | Result |
+|---|---|
+| 1 Keeper | Lists the 08:00 UTC grid 5 days ahead (hourly), records fixings every 5 min in each window, submits the BTC Pyth update at T, settles, claims, extends TTLs daily, and detects a testnet reset. 8 tests + date tests. |
+| 2 Indexer | Cursor ingestion into SQLite, plus a JSON read API (`docs/api.md`): series, positions, settlements with sources and rule, stats (test mode excluded), quoter inventory. |
+| 3 Smart-account policy | MarketLimitsPolicy + TransferToPolicy on OZ stellar-accounts 0.8.0. On testnet: the demo smart account with rules A/B/C, a gasless agent fill through Channels, every limit breach rejected (in simulation, plus **one FAILED on-chain tx**). |
+| 4 Quoter | Pricing: GARCH + parametric SVI for XLM, Deribit SVI for BTC, Black-76 + Greeks. Signed 30 s RFQ quotes, inventory skew, caps, degraded mode. **Live Noether delta hedges.** 3 model-priced fills (XLM put, BTC put, covered-call sale). 35 tests (property tests incl.). |
+| 5 Agent | Claude Opus 5.5 turns a sentence into a policy, a clarification or a refusal. Code validates it and checks the on-chain limits. The executor runs RFQ → best quote → smart-account fill via Channels. Live: "protect half my XLM until March" bought a put; a covered-call policy sold a call. 10 tests on recorded fixtures. |
+
+- **Settlement of 2026-12-17 08:00 UTC** (positions 1 and 2): see "Settlement 2026-12-17" just below. The keeper handles it alone.
+- **Decisions taken alone:** `docs/DECISIONS.md`:
+  - A1–A13: keeper, indexer, smart account;
+  - B1–B7: quoter;
+  - C1–C5: agent.
+  - The most important are A9 (the account is deployed directly, because Smart Account Kit needs a browser for WebAuthn), A10 (the quote now carries underlying + expiry; the market was upgraded in place), B5 (Noether collateral comes from their public faucet) and C2 (the LLM proposes, code validates, the chain enforces).
+- **Docs:** README draft (pitch, mermaid diagram, How to run, trust assumptions, IDs, tx hashes), AGENTS.md, and "Trust assumptions" in `docs/architecture.md`.
+- **Housekeeping:**
+  - `uv init` had added the quoter to a workspace in `~/pyproject.toml`. That change was reverted, and `~/uv.lock` was re-locked to its empty dependency set.
+  - A stray `package-lock 2.json` (empty, a sync-conflict copy) had been committed in an earlier session. It was removed.
+
+**What I need from Wiliams:**
+1. Review `docs/DECISIONS.md` (especially A9, B2, B5, C1–C5) and the README draft.
+2. Aiven Runtime access, for 24/7 hosting through January (risk 15). Until then everything runs on this Mac, which must stay on and online.
+3. The front-end, from the shapes in `docs/api.md`. The passkey flow must install rules A/B/C (C5).
+4. Optional: a Channels fee-cap figure from OpenZeppelin (risk 13). The agent already falls back to paying its own fees.
+
 
 ## Overnight run 2026-12-16/17 — progress
 - **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
@@ -34,7 +63,7 @@ pgrep -fl caffeinate                    # the Mac must not sleep (caffeinate -s)
 - **Session 1**: repo, toolchain (stellar CLI 30.0.1, soroban-sdk 30.0.0, rustc 1.100.0, node 25.2.1, libfaketime), identities, recon (`docs/research.md`), architecture (`docs/architecture.md`), oracle poll logs (`docs/data/`).
 - **Decisions D1–D6** from Wiliams recorded in CLAUDE.md and architecture.md. `.env` holds ANTHROPIC_API_KEY, PYTH_API_KEY and CHANNELS_API_KEY (generated this session); `.env.example` lists the names.
 - **Contracts** (Cargo workspace, soroban-sdk 30.0.0): `contracts/common`, `contracts/oracle_guard`, `contracts/market`. See architecture.md "as built" and "Divergences".
-- **Tests**: 62 Rust tests (`cargo test`), all passing; `cargo clippy --all-targets -D warnings` and `cargo fmt` clean.
+- **Tests**: 63 Rust tests (`cargo test`, market 36 + oracle_guard 27), all passing; `cargo clippy --all-targets -D warnings` and `cargo fmt` clean.
   - oracle_guard (27): normalisation per source, median/outlier/deviation, stale source, Pyth preferred/uncorroborated/out-of-window, extended window, delayed, degraded after 24 h (Reflector CEX only), fallback order, record_fixing window + dedupe, auth, events, TTL, upgrade.
   - market (35): every RFQ failure path (bad signature, tampered quote, replayed nonce, expired quote, TTL too long, wrong taker, self trade, unknown/removed maker, size bounds, OI cap, insufficient maker/taker collateral, fill cutoff, paused, invalid spreads), digest bound to the contract, auth (taker only; maker vault; admin test mode), events, settle + claim for put / spreads / covered call / OTM, permissionless claim, TTL.
   - Property tests: payoff ≤ collateral, spreads lock exactly max loss, monotone payoff (proptest, 4096 cases), and conservation of funds over random multi-instrument fills + settlement.
@@ -131,7 +160,7 @@ These IDs are also in `deployments/testnet.json`. The maker is `ombrelle-mm` (GB
 | **settle_series**: 0.1129957 = median(Reflector TWAP 0.113033, Chainlink 0.112996, RedStone 0.112941), rule Median, nothing rejected | [01ffb57c…](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | **claim** position 3: holder 0.22044 USDC = (0.1152 − 0.1129957) × 100, writer (maker vault) 11.29956 USDC | [622d8b51…](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 
-Positions 1 and 2 expire 2026-12-17 08:00 UTC, and the keeper is not running yet. To settle them by hand after 08:02 UTC: `record_fixing` from 07:30, then `settle_expiry` + `claim`.
+Positions 1 and 2 expire 2026-12-17 08:00 UTC. The keeper settles and claims them (see the morning report).
 
 ## External IDs we depend on (testnet)
 - USDC (Circle) SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`)
@@ -147,12 +176,11 @@ Positions 1 and 2 expire 2026-12-17 08:00 UTC, and the keeper is not running yet
 See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
-- Pyth Pro entitlement for XLM (feed 23), if we want Pyth as the preferred XLM source. BTC already works.
-- Aiven Runtime access confirmation (limited availability) before deploying services.
+- Aiven Runtime access confirmation (limited availability) before deploying services. Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
-## Next (session 3)
-1. Keeper: daily grid listing, `record_fixing` every 5 min in the window, `submit_pyth` for BTC at T, settle + claim, `extend_ttl`, alerts. This settles positions 1–2.
-2. Quoter (Python 3.12/uv): GARCH + smile for XLM, SVI for BTC, Greeks, caps, RFQ server signing with `ombrelle-mm-signer`, Noether hedge adapter.
-3. `ombrelle_policy` (sdk 28, OZ stellar-accounts 0.8.0) + agent.
-4. Indexer (Postgres) + dashboard + app (passkeys, Channels relayer).
-5. BTC TEST MODE run with Pyth `submit_pyth` on testnet.
+## Next
+1. Front-end (designed separately) on `docs/api.md`: trade (RFQ via the quoter), protect (agent `/intent` → passkey installs rules → activate), dashboard (indexer `/stats`, `/settlements`, quoter `/book`).
+2. Hosting on Aiven: Runtime for keeper / indexer / quoter / agent, PostgreSQL for the indexer (`INDEXER_STORE=postgres` is not implemented yet).
+3. A BTC TEST MODE run end to end with `submit_pyth` (the keeper does it for any BTC expiry with positions; one BTC position now expires 2026-12-17 08:00).
+4. Watch the first days of automatic settlement: `curl -s localhost:8782/settlements`.
+5. Optional: a passkey (WebAuthn verifier) owner for the demo account, created from the front with Smart Account Kit.

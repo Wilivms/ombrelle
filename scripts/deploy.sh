@@ -9,7 +9,7 @@
 #   scripts/deploy.sh            # testnet
 #
 # Needs: stellar CLI >= 30, jq, funded identities ombrelle-admin and
-# ombrelle-mm (scripts/fund.sh recreates them with friendbot after a reset).
+# ombrelle-mm (after a reset: `stellar keys fund <identity> --network testnet`).
 set -euo pipefail
 
 NETWORK="${STELLAR_NETWORK:-testnet}"

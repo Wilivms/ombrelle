@@ -92,6 +92,13 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 5. The keeper records fixings in the window, calls `settle_series` after T, then `claim`s every position of that series.
 
 ### Quoter
+> **As built (2026-12-17):** see `docs/DECISIONS.md` B1–B7. In short:
+> - XLM: GARCH(1,1) on daily CEX closes, floored by Reflector's 24 h realised vol, with a parametric SVI smile (fixed shape, not borrowed from BTC).
+> - BTC: SVI per Deribit expiry.
+> - Hedging: Noether perps through the market contract (live).
+>
+> The design notes below are kept for history.
+
 - **XLM**: GARCH(1,1) on 5-min/hourly XLM returns (Reflector history + public CEX candles), giving the ATM vol term structure. The smile is a parametric skew/curvature calibrated to BTC's SVI shape scaled by the vol ratio. This is documented as a model, since there is nothing to calibrate on (no XLM options).
 - **BTC**: SVI per expiry calibrated on Deribit `get_book_summary_by_currency` (`mark_iv`, forward = `underlying_price`). Capped IVs (168.52) and null quotes are filtered out.
 - Black-76 prices and Greeks. Quotes are bid/ask around mid with a spread floor.
@@ -100,6 +107,8 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 - Property tests: put–call parity, monotonicity / convexity in strike, bounds `max(F−K,0)·DF ≤ C ≤ F·DF`, Greeks sign checks.
 
 ### Agent
+> **As built (2026-12-17):** see `docs/DECISIONS.md` C1–C5. Claude Opus 5.5 returns `decision` (policy / clarify / refuse) plus a draft; code validates it; activation checks the on-chain rule A; the executor runs every 5 min.
+
 Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, max_notional, max_premium_per_period, period, side, strategy: protective_put | covered_call_weekly | collar, duration}`. Then:
 1. The app shows the policy.
 2. The user signs with a passkey once, which installs rules A and B.
@@ -143,3 +152,55 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
 - **Maker vault** instead of pulling from the maker's wallet on each fill.
 - **Covered-call payout in XLM** (not USDC), and **no early close** in v1.
 - `FixingData` stores optional values as 0/1-element vectors (a soroban testutils limitation with nested `Option<struct>`).
+
+## Trust assumptions
+What users must trust today, and why. Each item says how it is removed or bounded for mainnet.
+
+### Admin powers on `market`
+The admin is `ombrelle-admin`, a single testnet key. It can:
+- **Upgrade the WASM** (`upgrade`).
+  - *Why:* fix bugs during the hackathon without losing open positions. This was used once, to add `underlying`/`expiry` to the quote (DECISIONS A10).
+  - *Risk:* an upgrade could change the settlement or claim logic for open positions.
+  - *Mainnet:* the admin becomes a multisig behind a timelock (e.g. 72 h, longer than the longest listed expiry, so holders can see the new code before it applies). Later, the upgrade entry point is removed and new versions become new contracts.
+- **Pause** (`set_paused`).
+  - Stops new fills only.
+  - Settlement and claims stay permissionless and keep working while paused (tested), so a pause cannot trap collateral.
+  - *Mainnet:* a guardian multisig can pause; unpausing needs the timelocked admin.
+- **List TEST MODE series** (`list_test_series`).
+  - Short expiries outside the daily grid, used to demo a full settle/claim cycle in minutes.
+  - They are flagged `test: true` on-chain.
+  - They are excluded from every user-facing statistic (indexer `/stats`, and every list unless `include_test=1`), and the reference quoter never quotes them.
+  - *Mainnet:* the entry point is removed.
+- **Register / remove / rotate market-maker keys** (`register_maker`, `remove_maker`).
+  - *Why:* RFQ quotes are verified against the maker's registered ed25519 key, so a leaked key must be revocable.
+  - *Risk:* the admin decides who may make markets (permissioned RFQ). It **cannot** move a maker's vault funds; only the maker can withdraw.
+  - *Mainnet:* registration goes through the timelock; removal (a safety action) stays immediate.
+- **Change config / per-asset params** (`set_config`, `set_params`).
+  - Covers quote TTL, fill cutoff, listing horizon, size limits and OI caps.
+  - These affect future fills only; collateral of open positions is fixed at fill time.
+  - *Mainnet:* timelocked.
+- **Transfer admin** (`set_admin`): both the old and the new admin must sign.
+
+### Admin powers on `oracle_guard`
+- **`set_config`, `set_asset`:** the sources, feed ids, window, max age and max deviation.
+  - *Risk:* a malicious source swap before an expiry could move a settlement price.
+  - *Mainnet:* timelocked, longer than the listing horizon. Every settlement already records each source value, the rule used and what was rejected (indexer `/settlements`), so a bad change is publicly visible.
+- **`upgrade`, `set_admin`:** same as `market`.
+- **No price override.** Settlement is permissionless (`record_fixing`, `finalize`, `settle_series`) and uses only the configured sources plus the documented fallback chain (median → drop outlier → extend window → delayed → degraded after 24 h on the Reflector CEX feed).
+
+### Smart-account policies (`ombrelle_policy`)
+- `MarketLimitsPolicy` and `TransferToPolicy` have **no admin and no upgrade**: they are immutable contracts. Limits are installed per account by the account's owner (passkey) and can only be changed or removed by that owner.
+- The agent's key can only act inside rules A/B/C. Phase 3 proves the alternatives fail on-chain: over size, over premium, a disallowed side, USDC to anyone but the market, and use of the owner's rule.
+
+### Off-chain components
+These cannot move user funds.
+- **Reference quoter:** it signs quotes, but a quote only executes if the taker signs the fill. Its maker vault is its own money.
+- **Keeper:** it holds no special role. Every call it makes (`record_fixing`, `submit_pyth`, `finalize`, `settle_series`, `claim`, `extend_ttl`) is permissionless, so anyone can run one.
+- **Agent:** it holds a key, but acts only through the owner-installed rules. The LLM output is validated in code and bounded on-chain (DECISIONS C2).
+- **Indexer:** read-only. Everything it serves can be re-derived from chain events.
+- **Channels relayer (OpenZeppelin):** pays fees. It can refuse to relay (the agent then pays fees itself), but it cannot alter a signed authorisation.
+
+### External dependencies
+- Oracle providers: Reflector, Chainlink, RedStone, and Pyth for BTC.
+- Deribit public data (BTC smile) and CEX candles (XLM vol). These only affect quote prices, which takers accept or not.
+- Noether for hedging: unaudited testnet, and quotes degrade if it is down.
