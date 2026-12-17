@@ -1,9 +1,10 @@
-// RFQ client for the reference quoter (quoter/, FastAPI): request a signed
-// quote, check it locally (digest + maker signature + the request it answers),
-// and build the fill_rfq invocation.
+// RFQ client: request a signed quote from one maker, check it locally (digest +
+// maker signature + the request it answers), aggregate several makers, and
+// build the fill_rfq invocation. The HTTP contract is in docs/MAKERS.md.
 import { Address, Keypair, StrKey } from "@stellar/stellar-sdk";
 import { fillArgs, quoteDigest, quoteFromJson, type InstrumentType, type Quote } from "./quote.ts";
 import type { Invocation } from "./smartaccount.ts";
+import type { Maker } from "./makers.ts";
 
 export const QUOTER_URL = process.env.QUOTER_URL ?? "http://localhost:8783";
 
@@ -34,8 +35,8 @@ export class RfqRejected extends Error {
   }
 }
 
-export async function requestQuote(req: RfqRequest, url = QUOTER_URL): Promise<RfqResponse> {
-  const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req) });
+export async function requestQuote(req: RfqRequest, url = QUOTER_URL, signal?: AbortSignal): Promise<RfqResponse> {
+  const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal });
   const j: any = await r.json();
   if (r.status === 422 && j.detail?.error) throw new RfqRejected(j.detail.error, j.detail.detail);
   if (!r.ok) throw new Error(`quoter ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
@@ -50,10 +51,19 @@ export async function requestQuote(req: RfqRequest, url = QUOTER_URL): Promise<R
   };
 }
 
-/** Throws unless the quote answers `req`, targets `market`, and is signed by `makerKey` (32-byte ed25519). */
-export function verifyQuote(res: RfqResponse, req: RfqRequest, market: string, makerKey: Buffer, nowSecs = Date.now() / 1000) {
+export class QuoteInvalid extends Error {
+  readonly problems: string[];
+  constructor(problems: string[]) {
+    super(`quote check failed: ${problems.join(", ")}`);
+    this.problems = problems;
+  }
+}
+
+/** Throws QuoteInvalid unless the quote answers `req`, targets `market`, is signed by `makerKey` (32-byte ed25519) and, if given, names `maker`. */
+export function verifyQuote(res: RfqResponse, req: RfqRequest, market: string, makerKey: Buffer, nowSecs = Date.now() / 1000, maker?: string) {
   const q = res.quote;
   const problems: string[] = [];
+  if (maker && q.maker !== maker) problems.push("maker");
   if (res.market !== market) problems.push("market");
   if (q.instrument.type !== req.instrument.type || q.instrument.legs.join() !== req.instrument.legs.join()) problems.push("instrument");
   if (q.side !== (req.side === "buy" ? 0 : 1)) problems.push("side");
@@ -61,8 +71,160 @@ export function verifyQuote(res: RfqResponse, req: RfqRequest, market: string, m
   if ((q.taker ?? null) !== (req.taker ?? null)) problems.push("taker");
   if (q.validUntil <= nowSecs) problems.push("expired");
   const pk = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(makerKey));
-  if (!pk.verify(quoteDigest(market, q), res.signature)) problems.push("signature");
-  if (problems.length) throw new Error(`quote check failed: ${problems.join(", ")}`);
+  let sigOk = false;
+  try {
+    sigOk = pk.verify(quoteDigest(market, q), res.signature);
+  } catch {
+    sigOk = false;
+  }
+  if (!sigOk) problems.push("signature");
+  if (problems.length) throw new QuoteInvalid(problems);
+}
+
+// --- multi-maker aggregation ----------------------------------------------
+
+export interface MakerQuote extends RfqResponse {
+  makerId: string;
+  makerName: string;
+  latencyMs: number;
+}
+
+export interface Dropped {
+  makerId: string;
+  makerName: string;
+  /** timeout | unavailable | cooling_down | rejected | invalid */
+  kind: "timeout" | "unavailable" | "cooling_down" | "rejected" | "invalid";
+  reason: string;
+}
+
+export interface Aggregate {
+  /** valid quotes, best first for the taker */
+  quotes: MakerQuote[];
+  winner: MakerQuote | null;
+  dropped: Dropped[];
+  /** one line: who won and why, against whom */
+  why: string;
+}
+
+export type FetchQuote = (req: RfqRequest, url: string, signal: AbortSignal) => Promise<RfqResponse>;
+
+export interface AggregatorOptions {
+  market: string;
+  makers: () => Maker[] | Promise<Maker[]>;
+  timeoutMs?: number; // per maker, default 1500
+  cooldownMs?: number; // a maker that timed out / failed / sent an invalid quote is skipped this long, default 30 s
+  fetchQuote?: FetchQuote;
+  now?: () => number; // ms
+}
+
+const fmt = (x: bigint) => (Number(x) / 1e7).toFixed(4);
+
+/**
+ * Best first for the taker: a buyer wants the lowest premium, a seller the
+ * highest. Ties go to the quote valid longer (more time to fill), then to the
+ * maker id in alphabetical order, so the order never depends on arrival time.
+ */
+export function rankQuotes<T extends { quote: { premium: bigint; validUntil: number }; makerId: string }>(quotes: T[], side: "buy" | "sell"): T[] {
+  return [...quotes].sort((a, b) => {
+    const d = side === "buy" ? a.quote.premium - b.quote.premium : b.quote.premium - a.quote.premium;
+    if (d !== 0n) return d < 0n ? -1 : 1;
+    if (a.quote.validUntil !== b.quote.validUntil) return b.quote.validUntil - a.quote.validUntil;
+    return a.makerId < b.makerId ? -1 : a.makerId > b.makerId ? 1 : 0;
+  });
+}
+
+export class RfqAggregator {
+  readonly opts: Required<Omit<AggregatorOptions, "makers" | "market">> & Pick<AggregatorOptions, "makers" | "market">;
+  /** makerId -> health */
+  readonly health = new Map<string, { downUntil: number; failures: number; lastError: string | null; lastOkAt: number | null }>();
+
+  constructor(opts: AggregatorOptions) {
+    this.opts = {
+      timeoutMs: 1500,
+      cooldownMs: 30_000,
+      fetchQuote: (req, url, signal) => requestQuote(req, url, signal),
+      now: () => Date.now(),
+      ...opts,
+    };
+  }
+
+  private mark(id: string, ok: boolean, err?: string) {
+    const now = this.opts.now();
+    const h = this.health.get(id) ?? { downUntil: 0, failures: 0, lastError: null, lastOkAt: null };
+    if (ok) Object.assign(h, { downUntil: 0, failures: 0, lastOkAt: now });
+    else Object.assign(h, { failures: h.failures + 1, lastError: err ?? null, downUntil: now + this.opts.cooldownMs });
+    this.health.set(id, h);
+  }
+
+  /** Fan the request out to every healthy maker in parallel; return the valid quotes ranked, and why the rest were dropped. */
+  async request(req: RfqRequest): Promise<Aggregate> {
+    const makers = (await this.opts.makers()).filter((m) => m.enabled !== false);
+    const dropped: Dropped[] = [];
+    const quotes: MakerQuote[] = [];
+    const t0 = this.opts.now();
+    await Promise.all(
+      makers.map(async (m) => {
+        const h = this.health.get(m.id);
+        if (h && h.downUntil > t0) {
+          dropped.push({ makerId: m.id, makerName: m.name, kind: "cooling_down", reason: `skipped until ${new Date(h.downUntil).toISOString()} after: ${h.lastError}` });
+          return;
+        }
+        const ac = new AbortController();
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        const timeout = new Promise<never>((_, rej) => {
+          timer = setTimeout(() => {
+            rej(new TimeoutError()); // settle first, then cancel the request
+            ac.abort();
+          }, this.opts.timeoutMs);
+        });
+        const start = this.opts.now();
+        try {
+          const res = await Promise.race([this.opts.fetchQuote(req, m.rfq_url, ac.signal), timeout]);
+          const nowS = this.opts.now() / 1000;
+          verifyQuote(res, req, this.opts.market, m.pubkey, nowS, m.address);
+          quotes.push({ ...res, makerId: m.id, makerName: m.name, latencyMs: Math.round(this.opts.now() - start) });
+          this.mark(m.id, true);
+        } catch (e) {
+          if (e instanceof RfqRejected) {
+            // a priced "no" is a healthy answer
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "rejected", reason: `${e.reason}: ${e.detail}` });
+            this.mark(m.id, true);
+          } else if (e instanceof QuoteInvalid) {
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "invalid", reason: e.problems.join(", ") });
+            this.mark(m.id, !e.problems.some((p) => p === "signature" || p === "maker" || p === "market"), `invalid quote: ${e.problems.join(", ")}`);
+          } else if (e instanceof TimeoutError) {
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "timeout", reason: `no answer within ${this.opts.timeoutMs} ms` });
+            this.mark(m.id, false, "timeout");
+          } else {
+            const msg = String((e as Error)?.message ?? e).slice(0, 160);
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: msg });
+            this.mark(m.id, false, msg);
+          }
+        } finally {
+          clearTimeout(timer);
+        }
+      }),
+    );
+    const ranked = rankQuotes(quotes, req.side);
+    dropped.sort((a, b) => (a.makerId < b.makerId ? -1 : 1));
+    return { quotes: ranked, winner: ranked[0] ?? null, dropped, why: explain(req.side, ranked, dropped) };
+  }
+}
+
+class TimeoutError extends Error {
+  constructor() {
+    super("timeout");
+  }
+}
+
+export function explain(side: "buy" | "sell", ranked: MakerQuote[], dropped: Dropped[]): string {
+  const drops = dropped.length ? `; dropped: ${dropped.map((d) => `${d.makerName} (${d.kind}${d.kind === "rejected" ? ` ${d.reason.split(":")[0]}` : ""})`).join(", ")}` : "";
+  if (!ranked.length) return `no valid quote${drops}`;
+  const [w, ...rest] = ranked;
+  const what = side === "buy" ? "lowest premium" : "highest premium";
+  const tie = rest.length && rest[0].quote.premium === w.quote.premium ? " (tie broken by longer validity, then maker id)" : "";
+  const vs = rest.length ? ` vs ${rest.map((r) => `${r.makerName} ${fmt(r.quote.premium)}`).join(", ")}` : " (only valid quote)";
+  return `${w.makerName} won: ${what} ${fmt(w.quote.premium)} USDC of ${ranked.length} valid quote(s)${vs}${tie}${drops}`;
 }
 
 export const fillInvocation = (market: string, taker: string, res: RfqResponse): Invocation => ({

@@ -1,0 +1,65 @@
+{
+  "network": "testnet",
+  "note": "Off-chain maker registry. Each entry is verified against the market's on-chain maker_key before use; an entry whose key does not match is ignored. All makers listed here are operated by the Ombrelle team on testnet.",
+  "makers": [
+    {
+      "id": "reference",
+      "name": "Ombrelle Reference",
+      "operator": "Ombrelle team (reference maker)",
+      "address": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+      "identity": "ombrelle-mm",
+      "signer_identity": "ombrelle-mm-signer",
+      "rfq_url": "http://localhost:8783",
+      "strategy": {
+        "summary": "GARCH+SVI smile (XLM), Deribit SVI (BTC), Black-76; delta hedged on Noether",
+        "spread_mult": { "XLM": 1.0, "BTC": 1.0 },
+        "cap_mult": { "XLM": 1.0, "BTC": 1.0 },
+        "hedge": true
+      }
+    },
+    {
+      "id": "mistral",
+      "name": "Mistral",
+      "operator": "Ombrelle team (demo maker)",
+      "address": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+      "identity": "ombrelle-mistral",
+      "signer_identity": "ombrelle-mistral-signer",
+      "rfq_url": "http://localhost:8785",
+      "strategy": {
+        "summary": "Same model as the reference maker, 0.6x spread, 0.25x inventory caps, unhedged",
+        "spread_mult": { "XLM": 0.6, "BTC": 0.6 },
+        "cap_mult": { "XLM": 0.25, "BTC": 0.25 },
+        "hedge": false
+      }
+    },
+    {
+      "id": "sirocco",
+      "name": "Sirocco",
+      "operator": "Ombrelle team (demo maker)",
+      "address": "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226",
+      "identity": "ombrelle-sirocco",
+      "signer_identity": "ombrelle-sirocco-signer",
+      "rfq_url": "http://localhost:8786",
+      "strategy": {
+        "summary": "BTC-focused: 0.5x spread on BTC, 2x spread on XLM, 0.5x caps, unhedged",
+        "spread_mult": { "XLM": 2.0, "BTC": 0.5 },
+        "cap_mult": { "XLM": 0.25, "BTC": 0.5 },
+        "hedge": false
+      }
+    },
+    {
+      "id": "maker-min",
+      "name": "maker-min (example)",
+      "operator": "Ombrelle team (examples/maker-min)",
+      "address": "GBPKSCWDA7PAXA65ISTAU34QBB2MT7YT7P3ZOQVBIPROXZMNJAWYDKOF",
+      "identity": "ombrelle-mmin",
+      "signer_identity": "ombrelle-mmin",
+      "rfq_url": "http://localhost:8787",
+      "enabled": false,
+      "strategy": {
+        "summary": "Fixed spread around the oracle mid (intrinsic + time value floor); the ~50-line example in examples/maker-min",
+        "hedge": false
+      }
+    }
+  ]
+}

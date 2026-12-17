@@ -6,5 +6,8 @@
   "dependencies": {
     "@openzeppelin/relayer-plugin-channels": "^0.21.1",
     "@stellar/stellar-sdk": "17.5.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\""
   }
 }

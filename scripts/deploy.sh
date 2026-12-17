@@ -42,7 +42,7 @@ save() {
 alive() { [ -n "$1" ] && inv "$ADMIN" "$1" admin >/dev/null 2>&1; }
 
 for id in "$ADMIN" "$MM"; do
-  stellar keys address "$id" >/dev/null || { echo "missing identity $id (run scripts/fund.sh)"; exit 1; }
+  stellar keys address "$id" >/dev/null || { echo "missing identity $id (stellar keys generate <id> --network testnet --fund)"; exit 1; }
 done
 stellar keys address "$SIGNER" >/dev/null 2>&1 || { log "creating quote-signing key $SIGNER"; stellar keys generate "$SIGNER" --network "$NETWORK" >/dev/null; }
 ADMIN_ADDR=$(stellar keys address "$ADMIN")
@@ -122,8 +122,21 @@ for p in market_limits transfer_to; do
   save "policy_${p}_wasm" "$hash"
 done
 
-log "market: register maker $MM_ADDR"
+log "market: register maker $MM_ADDR (reference)"
 inv "$ADMIN" "$MARKET" register_maker --maker "$MM_ADDR" --pubkey "$SIGNER_HEX" >/dev/null
+# every other maker in deployments/makers.json whose keys are on this machine;
+# the on-chain key is the maker's signer_identity (vault funding: docs/MAKERS.md)
+jq -r '.makers[] | select(.id != "reference") | "\(.id) \(.identity) \(.signer_identity)"' "$ROOT/deployments/makers.json" |
+  while read -r id ident sid; do
+    if ! stellar keys address "$ident" >/dev/null 2>&1 || ! stellar keys address "$sid" >/dev/null 2>&1; then
+      log "maker $id: identities $ident/$sid not on this machine, skipped"; continue
+    fi
+    addr=$(stellar keys address "$ident")
+    [ "$addr" = "$(jq -r --arg id "$id" '.makers[] | select(.id == $id) | .address' "$ROOT/deployments/makers.json")" ] ||
+      { log "maker $id: $ident is not the address in makers.json, skipped"; continue; }
+    log "market: register maker $id $addr"
+    inv "$ADMIN" "$MARKET" register_maker --maker "$addr" --pubkey "$(node "$ROOT/scripts/lib/pubkey-hex.mjs" "$(stellar keys address "$sid")")" >/dev/null
+  done
 
 save network "$NETWORK"
 save admin "$ADMIN_ADDR"

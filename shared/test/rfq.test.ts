@@ -1,0 +1,186 @@
+// RFQ aggregator: fan-out, timeouts, invalid quotes, ranking and ties.
+// Makers are in-process fakes with real ed25519 keys; no network.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { Keypair } from "@stellar/stellar-sdk";
+import { signQuote, type Quote } from "../src/quote.ts";
+import { RfqAggregator, RfqRejected, rankQuotes, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
+import { loadRegistry, type Maker } from "../src/makers.ts";
+
+const MARKET = "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P";
+const NOW = Date.now();
+const req: RfqRequest = { instrument: { type: "Put", legs: [25] }, side: "buy", size: "100", taker: null };
+
+interface Fake {
+  kp: Keypair;
+  maker: Maker;
+}
+function fake(id: string): Fake {
+  const kp = Keypair.random();
+  const acct = Keypair.random().publicKey();
+  return { kp, maker: { id, name: id.toUpperCase(), operator: "test", address: acct, rfq_url: `http://${id}`, strategy: { summary: "" }, pubkey: kp.rawPublicKey() } };
+}
+
+function quoteFor(f: Fake, premium: number, over: Partial<Quote> = {}, r = req): RfqResponse {
+  const q: Quote = {
+    maker: f.maker.address,
+    instrument: r.instrument,
+    side: r.side === "buy" ? 0 : 1,
+    size: BigInt(Math.round(Number(r.size) * 1e7)),
+    premium: BigInt(Math.round(premium * 1e7)),
+    validUntil: Math.floor(NOW / 1000) + 30,
+    nonce: 1n,
+    taker: r.taker ?? null,
+    underlying: 0,
+    expiry: Math.floor(NOW / 1000) + 86400,
+    ...over,
+  };
+  return { quote: q, signature: signQuote(MARKET, q, f.kp), market: MARKET, premium: String(premium), unitPrice: "0", pricing: {}, degraded: false };
+}
+
+type Behaviour = (r: RfqRequest, signal: AbortSignal) => Promise<RfqResponse>;
+function agg(entries: [Fake, Behaviour][], opts: { timeoutMs?: number; now?: () => number } = {}) {
+  const byUrl = new Map(entries.map(([f, b]) => [f.maker.rfq_url, b]));
+  const fetchQuote: FetchQuote = (r, url, signal) => byUrl.get(url)!(r, signal);
+  return new RfqAggregator({ market: MARKET, makers: () => entries.map(([f]) => f.maker), fetchQuote, timeoutMs: opts.timeoutMs ?? 200, now: opts.now ?? (() => NOW) });
+}
+const never: Behaviour = (_r, signal) => new Promise((_, rej) => signal.addEventListener("abort", () => rej(new Error("aborted"))));
+
+test("best price wins for a buyer (lowest premium), all valid quotes ranked", async () => {
+  const [a, b, c] = ["alpha", "bravo", "charlie"].map(fake);
+  const g = agg([[a, async () => quoteFor(a, 1.3)], [b, async () => quoteFor(b, 1.1)], [c, async () => quoteFor(c, 1.2)]]);
+  const r = await g.request(req);
+  assert.deepEqual(r.quotes.map((q) => q.makerId), ["bravo", "charlie", "alpha"]);
+  assert.equal(r.winner!.makerId, "bravo");
+  assert.match(r.why, /^BRAVO won: lowest premium 1\.1000 USDC of 3 valid quote\(s\) vs CHARLIE 1\.2000, ALPHA 1\.3000$/);
+});
+
+test("best price wins for a seller (highest premium)", async () => {
+  const sell = { ...req, side: "sell" as const };
+  const [a, b] = ["alpha", "bravo"].map(fake);
+  const g = agg([[a, async () => quoteFor(a, 0.9, {}, sell)], [b, async () => quoteFor(b, 0.7, {}, sell)]]);
+  const r = await g.request(sell);
+  assert.equal(r.winner!.makerId, "alpha");
+  assert.match(r.why, /highest premium 0\.9000/);
+});
+
+test("a maker that does not answer in time is dropped, and skipped while cooling down", async () => {
+  const [a, slow] = ["alpha", "slow"].map(fake);
+  let t = NOW;
+  let calls = 0;
+  const g = agg(
+    [
+      [a, async () => quoteFor(a, 1.0)],
+      [slow, (r, s) => (calls++, never(r, s))],
+    ],
+    { timeoutMs: 50, now: () => t },
+  );
+  const started = Date.now();
+  const r = await g.request(req);
+  assert.ok(Date.now() - started < 1000, "the timeout bounds the whole fan-out");
+  assert.equal(r.winner!.makerId, "alpha");
+  assert.deepEqual(r.dropped.map((d) => [d.makerId, d.kind]), [["slow", "timeout"]]);
+  const r2 = await g.request(req);
+  assert.equal(calls, 1, "not called again while cooling down");
+  assert.equal(r2.dropped[0].kind, "cooling_down");
+  t += 31_000;
+  await g.request(req);
+  assert.equal(calls, 2, "retried after the cooldown");
+});
+
+test("a bad signature is dropped and the maker is put on cooldown", async () => {
+  const [a, liar] = ["alpha", "liar"].map(fake);
+  const other = Keypair.random();
+  const g = agg([
+    [a, async () => quoteFor(a, 1.5)],
+    [liar, async () => ({ ...quoteFor(liar, 0.5), signature: Buffer.from(other.sign(Buffer.alloc(32))) })],
+  ]);
+  const r = await g.request(req);
+  assert.equal(r.winner!.makerId, "alpha", "the cheaper but forged quote never wins");
+  assert.deepEqual(r.dropped.map((d) => [d.makerId, d.kind, d.reason]), [["liar", "invalid", "signature"]]);
+  assert.ok(g.health.get("liar")!.downUntil > NOW);
+});
+
+test("a quote signed by another registered maker's key does not pass as this maker", async () => {
+  const [a, b] = ["alpha", "bravo"].map(fake);
+  // bravo relays a quote alpha signed (maker field = alpha)
+  const g = agg([[a, async () => quoteFor(a, 1.0)], [b, async () => quoteFor(a, 0.8)]]);
+  const r = await g.request(req);
+  assert.deepEqual(r.quotes.map((q) => q.makerId), ["alpha"]);
+  assert.match(r.dropped[0].reason, /maker/);
+});
+
+test("expired quotes and quotes that answer another request are dropped", async () => {
+  const [a, old, wrong] = ["alpha", "old", "wrong"].map(fake);
+  const g = agg([
+    [a, async () => quoteFor(a, 2.0)],
+    [old, async () => quoteFor(old, 1.0, { validUntil: Math.floor(NOW / 1000) - 1 })],
+    [wrong, async () => quoteFor(wrong, 1.0, { size: 10n })],
+  ]);
+  const r = await g.request(req);
+  assert.equal(r.winner!.makerId, "alpha");
+  assert.deepEqual(r.dropped.map((d) => [d.makerId, d.reason]), [["old", "expired"], ["wrong", "size"]]);
+  assert.equal(g.health.get("old")!.downUntil, 0, "an expired quote is not a reason to stop asking");
+});
+
+test("a priced rejection and a transport error are reported, not thrown", async () => {
+  const [a, full, down] = ["alpha", "full", "down"].map(fake);
+  const g = agg([
+    [a, async () => quoteFor(a, 1.0)],
+    [full, async () => { throw new RfqRejected("series_cap", "maker net would be -6000 (cap 5000)"); }],
+    [down, async () => { throw new TypeError("fetch failed"); }],
+  ]);
+  const r = await g.request(req);
+  assert.equal(r.winner!.makerId, "alpha");
+  assert.deepEqual(r.dropped.map((d) => [d.makerId, d.kind]), [["down", "unavailable"], ["full", "rejected"]]);
+  assert.match(r.why, /dropped: DOWN \(unavailable\), FULL \(rejected series_cap\)/);
+  assert.equal(g.health.get("full")!.downUntil, 0);
+  assert.ok(g.health.get("down")!.downUntil > NOW);
+});
+
+test("no valid quote: winner is null and the reason lists every maker", async () => {
+  const [a] = ["alpha"].map(fake);
+  const g = agg([[a, async () => { throw new RfqRejected("too_close_to_expiry", ""); }]]);
+  const r = await g.request(req);
+  assert.equal(r.winner, null);
+  assert.equal(r.quotes.length, 0);
+  assert.match(r.why, /^no valid quote; dropped: ALPHA/);
+});
+
+test("ties: longer validity first, then maker id; arrival order never matters", async () => {
+  const [z, y, x] = ["zulu", "yankee", "xray"].map(fake);
+  const v = Math.floor(NOW / 1000);
+  const delays = [30, 0, 10];
+  const g = agg([
+    [z, async () => (await sleep(delays[0]), quoteFor(z, 1.0, { validUntil: v + 30 }))],
+    [y, async () => (await sleep(delays[1]), quoteFor(y, 1.0, { validUntil: v + 20 }))],
+    [x, async () => (await sleep(delays[2]), quoteFor(x, 1.0, { validUntil: v + 30 }))],
+  ]);
+  const r = await g.request(req);
+  assert.deepEqual(r.quotes.map((q) => q.makerId), ["xray", "zulu", "yankee"]);
+  assert.match(r.why, /tie broken/);
+  const rows = [{ makerId: "b", quote: { premium: 5n, validUntil: 1 } }, { makerId: "a", quote: { premium: 5n, validUntil: 1 } }];
+  assert.deepEqual(rankQuotes(rows, "buy").map((q) => q.makerId), ["a", "b"]);
+  assert.deepEqual(rankQuotes(rows.reverse(), "sell").map((q) => q.makerId), ["a", "b"]);
+});
+
+test("disabled makers are not polled", async () => {
+  const [a, b] = ["alpha", "bravo"].map(fake);
+  b.maker.enabled = false;
+  let called = false;
+  const g = agg([[a, async () => quoteFor(a, 1.0)], [b, async () => ((called = true), quoteFor(b, 0.1))]]);
+  const r = await g.request(req);
+  assert.equal(called, false);
+  assert.equal(r.winner!.makerId, "alpha");
+});
+
+test("registry: makers whose on-chain key is missing are unverified, the key comes from chain", async () => {
+  const [a, b] = ["alpha", "bravo"].map(fake);
+  const configs = [a, b].map(({ maker: { pubkey, ...c } }) => c);
+  const reg = await loadRegistry(async (addr) => (addr === a.maker.address ? a.kp.rawPublicKey() : null), configs);
+  assert.deepEqual(reg.makers.map((m) => m.id), ["alpha"]);
+  assert.ok(reg.makers[0].pubkey.equals(a.kp.rawPublicKey()));
+  assert.deepEqual(reg.unverified.map((u) => u.id), ["bravo"]);
+});
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
