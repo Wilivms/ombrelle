@@ -1,0 +1,305 @@
+"""RFQ HTTP server (FastAPI). Returns maker-signed quotes valid 30 s, priced by
+the model, with the maker's inventory read from the indexer and its hedge read
+from the hedge venue. Shapes are documented in docs/api.md."""
+
+from __future__ import annotations
+
+import os
+import threading
+import time
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+from typing import Literal
+
+import httpx
+import uvicorn
+from fastapi import FastAPI, HTTPException
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+from stellar_sdk import Address
+
+from . import chain, marketdata
+from .black76 import YEAR_SECS
+from .engine import Book, Engine, QuoteRejected, Series, to_stroops, validate
+from .hedge import Hedger, NoetherVenue
+from .quote import Quote, digest, sign
+from .vol import BtcSurface, XlmSurface
+
+QUOTE_TTL = int(os.environ.get("QUOTE_TTL_SECS", "30"))
+INDEXER = os.environ.get("INDEXER_URL", "http://localhost:8782")
+PORT = int(os.environ.get("QUOTER_PORT", "8783"))
+HEDGE_ENABLED = os.environ.get("HEDGE_ENABLED", "1") == "1"
+HEDGE_EVERY = int(os.environ.get("HEDGE_INTERVAL_SECS", "300"))
+XLM_EVERY, BTC_EVERY, BOOK_EVERY = 3600, 600, 15
+DATA = Path(__file__).resolve().parents[2] / "data"
+UNDERLYING = {"XLM": 0, "BTC": 1}
+
+
+class State:
+    def __init__(self) -> None:
+        self.dep = chain.load_deployment()
+        self.market = self.dep["market"]
+        self.maker = self.dep["maker"]
+        self.src = self.dep["admin"]  # any funded account works as simulation source
+        self.signer = chain.secret_keypair("MM_SIGNER_SECRET", "ombrelle-mm-signer")
+        self.http = httpx.Client(timeout=10.0)
+        self.xlm: XlmSurface | None = None
+        self.btc: BtcSurface | None = None
+        self.spot: dict[str, tuple[float, float]] = {}
+        self.book = Book()
+        self.book_at = 0.0
+        self.params: dict[str, dict] = {}
+        self.errors: dict[str, str] = {}
+        self.lock = threading.Lock()
+        self._nonce = 0
+        self.engine = Engine(self.vol)
+        venues = []
+        if HEDGE_ENABLED:
+            venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json"))
+        self.hedger = Hedger(venues)
+        self.hedge_at = 0.0
+
+    # --- model inputs -------------------------------------------------------
+    def vol(self, asset: str, K: float, F: float, expiry: int, now: float) -> float:
+        if asset == "XLM":
+            if self.xlm is None:
+                raise QuoteRejected("model_unavailable", "XLM vol model not loaded")
+            return self.xlm.vol(K, F, max((expiry - now) / YEAR_SECS, 1e-6))
+        if self.btc is None:
+            raise QuoteRejected("model_unavailable", "BTC vol model not loaded")
+        return self.btc.vol_at(K, F, expiry, now)
+
+    def spot_of(self, asset: str) -> float:
+        v = self.spot.get(asset)
+        if v is None or chain.now() - v[1] > 20:
+            px = marketdata.oracle_spot(asset, self.dep["oracle_guard"], self.src)
+            self.spot[asset] = (px, chain.now())
+            return px
+        return v[0]
+
+    def next_nonce(self) -> int:
+        with self.lock:
+            self._nonce = max(self._nonce + 1, int(chain.now() * 1_000_000))
+            return self._nonce
+
+    def series(self, sid: int) -> Series:
+        s = self.book.series.get(sid)
+        if s:
+            return s
+        r = self.http.get(f"{INDEXER}/series/{sid}", params={"include_test": 1})
+        if r.status_code == 404:
+            raise QuoteRejected("unknown_series", f"series {sid}")
+        r.raise_for_status()
+        s = Series.from_api(r.json())
+        self.book.series[sid] = s
+        return s
+
+    def refresh_book(self, force: bool = False) -> None:
+        if not force and chain.now() - self.book_at < BOOK_EVERY:
+            return
+        inv = self.http.get(f"{INDEXER}/quoter/inventory", params={"maker": self.maker}).json()
+        net, series = {}, dict(self.book.series)
+        for row in inv.get("net", []):
+            s = Series.from_api(row["series"])
+            series[s.id] = s
+            net[s.id] = float(row["net_size"])
+        vault = {v["token"]: float(v["balance"]) for v in inv.get("vault", [])}
+        hedge = {a: rec["current"] for a, rec in self.hedger.last.items()}
+        degraded = [a for a, rec in self.hedger.last.items() if rec.get("degraded")]
+        self.book = Book(net=net, series=series, hedge_delta=hedge, vault=vault,
+                         degraded=(not self.hedger.venues) or bool(degraded),
+                         degraded_reason="hedging disabled" if not self.hedger.venues else ("no hedge venue for " + ",".join(degraded) if degraded else ""))
+        self.book_at = chain.now()
+
+    def market_params(self, asset: str) -> dict:
+        if asset not in self.params:
+            self.params[asset] = chain.read(self.market, "params", [chain.u32(UNDERLYING[asset])], self.src)
+        return self.params[asset]
+
+    # --- background ---------------------------------------------------------
+    def tick(self) -> None:
+        now = chain.now()
+        for name, every, fn in (("xlm", XLM_EVERY, self._load_xlm), ("btc", BTC_EVERY, self._load_btc)):
+            surf = getattr(self, name)
+            if surf is None or now - surf.asof > every:
+                try:
+                    fn()
+                    self.errors.pop(name, None)
+                except Exception as e:  # noqa: BLE001
+                    self.errors[name] = str(e)[:300]
+                    chain.log("model_refresh_failed", model=name, error=str(e)[:300])
+        try:
+            self.refresh_book()
+            self.errors.pop("book", None)
+        except Exception as e:  # noqa: BLE001
+            self.errors["book"] = str(e)[:300]
+        if self.hedger.venues and now - self.hedge_at > HEDGE_EVERY:
+            self.hedge_at = now
+            for asset in ("XLM", "BTC"):
+                try:
+                    spot = self.spot_of(asset)
+                    bd = self.engine.book_delta(self.book, asset, spot, now)
+                    rec = self.hedger.rebalance(asset, bd)
+                    chain.log("hedge", **{k: v for k, v in rec.items() if k != "venues"},
+                              venue_status={k: v["reason"] or "ok" for k, v in rec["venues"].items()})
+                except Exception as e:  # noqa: BLE001
+                    prev = self.hedger.last.get(asset, {})
+                    self.hedger.last[asset] = {"asset": asset, "degraded": True, "reason": f"hedge error: {str(e)[:200]}", "current": prev.get("current", 0.0)}
+                    chain.log("hedge_failed", asset=asset, error=str(e)[:300])
+                    self.hedge_at = now - HEDGE_EVERY + 30  # retry soon
+            self.refresh_book(force=True)
+
+    def _load_xlm(self) -> None:
+        self.xlm = marketdata.build_xlm_surface(self.src)
+        chain.log("model_loaded", model="xlm", **{k: v for k, v in self.xlm.describe().items() if k != "model"})
+
+    def _load_btc(self) -> None:
+        self.btc = marketdata.build_btc_surface()
+        chain.log("model_loaded", model="btc", source=self.btc.source, atm=[round(s.vol(0.0), 4) for _, s in self.btc.slices])
+
+    def loop(self) -> None:
+        while True:
+            try:
+                self.tick()
+            except Exception as e:  # noqa: BLE001
+                chain.log("tick_failed", error=str(e)[:300])
+            time.sleep(5)
+
+
+class InstrumentIn(BaseModel):
+    type: Literal["Put", "CoveredCall", "CallSpread", "PutSpread"]
+    legs: list[int] = Field(min_length=1, max_length=2)
+
+
+class RfqIn(BaseModel):
+    instrument: InstrumentIn
+    side: Literal["buy", "sell"]  # taker's side
+    size: str  # decimal, underlying units
+    taker: str | None = None
+
+
+def create_app(state: State | None = None, background: bool = True) -> FastAPI:
+    st = state or State()
+    app = FastAPI(title="Ombrelle reference quoter")
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
+    if background:
+        threading.Thread(target=st.loop, daemon=True).start()
+
+    def priced_view(p) -> dict:
+        g = p.greeks
+        return {"mid": f"{p.mid:.7f}", "bid": None if p.bid is None else f"{p.bid:.7f}", "ask": f"{p.ask:.7f}",
+                "half_spread": f"{p.half_spread:.7f}", "skew": f"{p.skew:.7f}", "spot": f"{p.spot:.7f}",
+                "vols": [round(v, 4) for v in p.vols], "t_years": round(p.T, 6),
+                "greeks": {"delta": round(g.delta, 6), "gamma": g.gamma, "vega": round(g.vega, 7), "theta": round(g.theta, 7)}}
+
+    @app.get("/health")
+    def health() -> dict:
+        now = chain.now()
+        ok = st.xlm is not None and st.btc is not None and now - st.book_at < 120
+        return {"ok": ok, "maker": st.maker, "market": st.market, "signer": st.signer.public_key,
+                "models": {"xlm_asof": st.xlm.asof if st.xlm else None, "btc_asof": st.btc.asof if st.btc else None},
+                "book_age_s": round(now - st.book_at, 1) if st.book_at else None,
+                "degraded": st.book.degraded, "degraded_reason": st.book.degraded_reason, "errors": st.errors}
+
+    @app.get("/model")
+    def model() -> dict:
+        return {"xlm": st.xlm.describe() if st.xlm else None, "btc": st.btc.describe() if st.btc else None}
+
+    @app.get("/book")
+    def book() -> dict:
+        now = chain.now()
+        out = {}
+        for asset in ("XLM", "BTC"):
+            try:
+                spot = st.spot_of(asset)
+                bd = st.engine.book_delta(st.book, asset, spot, now)
+            except Exception as e:  # noqa: BLE001
+                out[asset] = {"error": str(e)[:200]}
+                continue
+            h = st.hedger.last.get(asset, {})
+            out[asset] = {"spot": f"{spot:.7f}", "option_delta": round(bd, 7), "hedge_delta": round(h.get("current", 0.0), 7),
+                          "net_delta": round(bd + h.get("current", 0.0), 7), "hedge": {k: v for k, v in h.items() if k != "asset"}}
+        return {"maker": st.maker, "degraded": st.book.degraded, "degraded_reason": st.book.degraded_reason,
+                "vault": {k: f"{v:.7f}" for k, v in st.book.vault.items()},
+                "positions": [{"series": sid, "net_size": f"{n:.7f}"} for sid, n in sorted(st.book.net.items())],
+                "assets": out}
+
+    @app.get("/surface")
+    def surface(asset: Literal["XLM", "BTC"], expiry: int | None = None) -> dict:
+        now = chain.now()
+        params = {"asset": asset, "status": "live", "limit": 1000}
+        if expiry:
+            params["expiry"] = expiry
+        rows = st.http.get(f"{INDEXER}/series", params=params).json()["series"]
+        spot = st.spot_of(asset)
+        st.refresh_book()
+        out = []
+        for j in rows:
+            s = Series.from_api(j)
+            if s.expiry - now < 600:
+                continue
+            try:
+                inst = validate("Put" if s.kind == "put" else "CoveredCall", [s]) if (s.kind == "put" or asset == "XLM") else None
+                if inst is None:
+                    continue
+                p = st.engine.price(inst, spot, now, st.book)
+            except QuoteRejected:
+                continue
+            out.append({"series": s.id, "kind": s.kind, "strike": f"{s.strike:.7f}", "expiry": s.expiry,
+                        "vol": round(p.vols[0], 4), "delta": round(p.greeks.delta, 4),
+                        "bid": None if p.bid is None else f"{p.bid:.7f}", "mid": f"{p.mid:.7f}", "ask": f"{p.ask:.7f}"})
+        return {"asset": asset, "spot": f"{spot:.7f}", "asof": int(now), "indicative": True, "series": out}
+
+    @app.post("/rfq")
+    def rfq(req: RfqIn) -> dict:
+        now = chain.now()
+        try:
+            try:
+                size = float(Decimal(req.size))
+            except InvalidOperation:
+                raise QuoteRejected("bad_request", "size must be a decimal string")
+            if size <= 0:
+                raise QuoteRejected("bad_request", "size must be positive")
+            if req.taker:
+                try:
+                    Address(req.taker)
+                except Exception:  # noqa: BLE001
+                    raise QuoteRejected("bad_request", "taker is not a valid address")
+            st.refresh_book()
+            inst = validate(req.instrument.type, [st.series(i) for i in req.instrument.legs])
+            mp = st.market_params(inst.asset)
+            size7 = to_stroops(size, up=False)
+            if size7 < int(mp["min_size"]) or size7 > int(mp["max_size_per_fill"]):
+                raise QuoteRejected("size_out_of_range", f"size must be in [{int(mp['min_size']) / 1e7}, {int(mp['max_size_per_fill']) / 1e7}]")
+            spot = st.spot_of(inst.asset)
+            p = st.engine.price(inst, spot, now, st.book)
+            taker_buys = req.side == "buy"
+            st.engine.check(inst, taker_buys, size, p, st.book, now)
+            unit = p.ask if taker_buys else p.bid
+            premium = to_stroops(unit * size, up=taker_buys)
+            if premium <= 0:
+                raise QuoteRejected("premium_too_small", "premium rounds to zero; increase size")
+        except QuoteRejected as e:
+            chain.log("quote_rejected", reason=e.reason, detail=e.detail, req=req.model_dump())
+            raise HTTPException(status_code=422, detail={"error": e.reason, "detail": e.detail})
+        q = Quote(maker=st.maker, instrument_type=inst.type, legs=tuple(s.id for s in inst.legs), side=0 if taker_buys else 1,
+                  size=size7, premium=premium, valid_until=int(now) + QUOTE_TTL, nonce=st.next_nonce(), taker=req.taker,
+                  underlying=UNDERLYING[inst.asset], expiry=inst.expiry)
+        sig = sign(st.market, q, chain.PASSPHRASE, st.signer)
+        view = priced_view(p)
+        chain.log("quote_issued", nonce=q.nonce, instrument=inst.type, legs=list(q.legs), side=req.side, size=req.size,
+                  premium=premium / 1e7, unit=unit, mid=p.mid, vols=p.vols, skew=p.skew, degraded=st.book.degraded, taker=req.taker)
+        return {"quote": q.to_json(), "signature": sig.hex(), "digest": digest(st.market, q, chain.PASSPHRASE).hex(),
+                "market": st.market, "valid_for_s": QUOTE_TTL, "premium": f"{premium / 1e7:.7f}", "unit_price": f"{unit:.7f}",
+                "pricing": view, "degraded": st.book.degraded}
+
+    app.state.quoter = st
+    return app
+
+
+def run() -> None:
+    uvicorn.run(create_app(), host="127.0.0.1", port=PORT, log_level="warning")
+
+
+if __name__ == "__main__":
+    run()

@@ -64,3 +64,55 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
 ### A13. How the failed on-chain tx was produced
 - **Choice:** to get a *submitted* failed tx (and not just a simulation error), the e2e reuses the soroban footprint/resources of a valid fill, swaps in an over-cap quote, and submits without preflight. The network then runs `__check_auth` and the policy panics on-chain (tx `ccde8c27…`, FAILED).
 - **Why:** RPC preflight refuses to build a tx that fails, so no other method produces this kind of proof.
+
+## Phase 4: reference quoter (2026-12-17, overnight)
+
+### B1. The Python project is standalone, and `PYTHONPATH=src` is set
+- **Choice:** `quoter/pyproject.toml` declares its own (empty) `[tool.uv.workspace]` and pins `==3.12.*` (D4). pm2 and the tests set `PYTHONPATH=src`.
+- **Why:** `uv init` attached the quoter to an unrelated `pyproject.toml` in the home folder. That change was reverted. Separately, macOS marks the editable-install `.pth` file *hidden*, and Python 3.12 then skips it.
+
+### B2. XLM vol: GARCH(1,1) + a parametric SVI smile
+- **ATM vol** is the GARCH forecast of average variance over the option's life:
+  - fitted on about 720 Kraken daily closes (fallback Coinbase, then Binance) by Gaussian MLE with variance targeting;
+  - times 1.10 (vol risk premium);
+  - floored at 35 %;
+  - for expiries ≤ 3 days, floored at 0.9 × the last-24 h realised vol from **Reflector** on-chain prices (hourly `price(asset, t)` reads, since `prices` returns at most 20 records).
+- **Smile:** raw SVI with m = 0, s = σ_atm√T, b = 0.25·σ_atm√T and ρ = −0.25 (a mild put skew whose width scales with the ATM standard deviation). By construction w(0) = σ_atm²T. Property tests check Durrleman's g(k) ≥ 0 and price convexity over the ladder.
+- **Why:** there is no XLM option market to calibrate on (CLAUDE.md). The shape parameters are a documented choice, not a fit.
+- **Alternatives:** borrow BTC's Deribit skew, or use a flat smile (underprices wings).
+
+### B3. BTC vol: SVI per Deribit expiry
+- **Choice:** fit raw SVI to the Deribit mark IVs of OTM options with |ln K/F| ≤ 0.5, using Deribit's per-expiry forward. Between expiries, interpolate total variance linearly in time at fixed log-moneyness; before the first or after the last expiry, use that slice's vol (floor 20 %).
+- **Pricing:** at our own oracle spot (the settlement reference), with r = 0 so F = S (USDC, horizons of days).
+- **Refresh:** BTC every 10 min, XLM hourly.
+
+### B4. Spread, skew, caps
+- **Half-spread** = max(vega × 3 vol points (XLM) / 2 vol points (BTC), 5 % of mid, 5 bp of spot). The ask is capped at the max payoff, and the bid is dropped if ≤ 0.
+- **Skew** shifts the reservation price by −λ · clip(residual delta / delta cap, ±1) · holder delta · half-spread. The residual delta is the option book plus the hedge. When the maker is long delta, puts get dearer and calls cheaper.
+- **Caps** (maker net, underlying units):
+
+  | | XLM | BTC |
+  |---|---|---|
+  | per series | 20,000 | 0.10 |
+  | per expiry | 60,000 | 0.25 |
+- The quoter also checks the maker vault can fund the collateral or premium. It never quotes TEST MODE series, or anything less than 10 min from expiry.
+- **Degraded mode:** when no hedge venue answers, spreads are ×2 and caps ×0.5.
+
+### B5. Hedging: Noether perps via the market contract, collateral from Noether's faucet
+- **Choice:**
+  - Positions are isolated, at 2× leverage, opened with `open_position` / `close_position` directly on Noether's market contract from a dedicated `ombrelle-hedge` account.
+  - Collateral is 1,000 Noether test USDC claimed from Noether's public faucet endpoint (`POST https://testnet.noether.exchange/api/faucet/claim`, the same one their faucet page uses), tx `f8395df1…`.
+  - Rebalance every 5 min toward −(option delta), within a ±25 % band, for a minimum 20 USD trade. Hedges are capped at 20,000 XLM / 0.05 BTC.
+- **Why:**
+  - The REST gateway needs a closed-beta API key and geo-checks trading, while the contract is permissionless.
+  - Noether's USDC is its own token, not Circle's test USDC, so hedge PnL stays in that account and is not bridged.
+- **Interface:** `HedgeVenue` (status / price / positions / open / close). `Hedger` picks the cheapest available venue. D3 applies: no dead adapters.
+
+### B6. Nonces and quote lifetime
+- **Choice:** the nonce is a monotonic microsecond timestamp (unique per maker, u64). Quotes are valid for 30 s, below the market's 600 s cap.
+
+### B7. Fixed-price script removed
+- **Choice:**
+  - `scripts/quote.mjs` (fixed premium) is removed.
+  - `scripts/rfq-fill.ts` asks the quoter, verifies the quote (digest + the maker key read from the market), and fills it.
+  - `scripts/lib/quote.mjs` stays only for the TEST MODE script, because the quoter refuses test series.

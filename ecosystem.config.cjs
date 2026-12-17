@@ -21,5 +21,10 @@ module.exports = {
   apps: [
     app("keeper", "keeper", "src/main.ts"),
     app("indexer", "indexer", "src/main.ts"),
+    // reference quoter (Python 3.12 venv managed by uv: `cd quoter && uv sync`)
+    app("quoter", "quoter", "-m ombrelle_quoter.server", {
+      script: path.join(__dirname, "quoter", ".venv", "bin", "python"),
+      env: { PYTHONPATH: "src", PYTHONUNBUFFERED: "1" },
+    }),
   ],
 };

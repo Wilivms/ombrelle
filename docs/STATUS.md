@@ -6,7 +6,11 @@ _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fill
 - **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
 - **Phase 2 Indexer**: DONE, running under pm2. API on :8782, shapes in `docs/api.md`, SQLite file `indexer/data/indexer-<market>.sqlite` (one DB per deployment).
 - **Phase 3 Policy spike**: DONE. The agent bought a put gaslessly through Channels from a smart account, under on-chain limits, and every limit breach is rejected (see "Smart-account policy (Phase 3)" below). Run `node scripts/policy-e2e.ts` (idempotent; state in `deployments/testnet-agent.json`).
-- Phase 4 Quoter: pending. Phase 5 Agent: pending.
+- **Phase 4 Quoter**: DONE, running under pm2 (`quoter`, :8783).
+  - Models: GARCH + parametric SVI for XLM, SVI per Deribit expiry for BTC, Black-76 + Greeks.
+  - Quotes: signed, valid 30 s. Inventory skew, caps and a degraded mode.
+  - Hedging is **live on Noether** (real positions). See "Reference quoter (Phase 4)" below.
+- Phase 5 Agent: pending.
 - Decisions taken alone: `docs/DECISIONS.md`.
 
 ## Operating the services (pm2, this Mac)
@@ -15,6 +19,7 @@ pm2 ls                                  # status of keeper / indexer / quoter / 
 pm2 logs keeper --lines 50              # live logs (JSON lines); files in keeper/logs/
 curl -s localhost:8781/health           # keeper health (503 if stale or contracts missing)
 curl -s localhost:8782/health           # indexer health;  curl -s localhost:8782/stats
+curl -s localhost:8783/health           # quoter health;   curl -s localhost:8783/book (inventory + hedge)
 pm2 restart keeper                      # restart (state in keeper/data/state.json)
 pm2 stop keeper                         # stop;  pm2 start ecosystem.config.cjs --only keeper  to start
 node keeper/src/main.ts --once          # one manual tick
@@ -32,7 +37,7 @@ pgrep -fl caffeinate                    # the Mac must not sleep (caffeinate -s)
   - Time travel: a test runs every day from 2026-12-16 to 2027-01-29 (45 days). Each day it lists the next 08:00 UTC series, fills, records fixings, settles and claims, with ledger sequence advancing so TTLs are exercised.
   - Script date tests: `scripts/date-test.sh` runs the expiry-grid tests under faketime for every day to 2027-01-29 at 4 times of day (180 runs).
   - Line coverage (cargo llvm-cov): market lib 92 %, payoff 100 %, oracle_guard lib 90 %, aggregate 97 %, pyth parser 78 %; 95 % overall.
-- **Scripts** (`scripts/`): `deploy.sh` (idempotent deploy / upgrade / redeploy after reset), `get-usdc.sh` (trustline + DEX path payment), `quote.mjs` (fixed-price signed quote + fill), `test-series.mjs` (TEST MODE end-to-end), `date-test.sh`.
+- **Scripts** (`scripts/`): `deploy.sh` (idempotent deploy / upgrade / redeploy after reset), `get-usdc.sh` (trustline + DEX path payment), `rfq-fill.ts` (model-priced quote from the quoter + fill; replaced the fixed-price `quote.mjs`), `test-series.mjs` (TEST MODE end-to-end), `date-test.sh`.
 
 ## Smart-account policy (Phase 3)
 Policies live in their own workspace, `contracts/ombrelle_policy` (soroban-sdk 28 + OZ stellar-accounts 0.8.0, 13 tests).
@@ -61,6 +66,31 @@ Rejections, all decoded from simulation diagnostics:
 - sell put (side not allowed) → `TradeNotAllowed`
 - USDC transfer to another address → `TransferToPolicy.RecipientNotAllowed`
 - agent tries the owner's rule 0 → `SmartAccount#3002 UnvalidatedContext`
+
+## Reference quoter (Phase 4)
+`quoter/` is Python 3.12 (uv). To run it: `cd quoter && uv sync && PYTHONPATH=src uv run python -m ombrelle_quoter.server`, or `pm2 start ecosystem.config.cjs --only quoter`.
+
+**Tests:** 35 pytest/hypothesis tests:
+- put-call parity, bounds, strike monotonicity and convexity, Greeks signs + finite differences, implied-vol round trip;
+- SVI no-butterfly (Durrleman g ≥ 0), SVI fit recovery, GARCH parameter recovery and term structure;
+- engine spreads, skew, caps and degraded mode; hedger; the cross-language digest vs TypeScript; the HTTP API.
+
+The date tests (`scripts/date-test.sh`) also run the quoter suites under faketime for every day to 2027-01-29.
+
+**Model-priced fills on testnet** (`node scripts/rfq-fill.ts …`, taker user1):
+| What | Premium | Tx |
+|---|---|---|
+| buy 500 XLM put 0.11 (2026-12-18), GARCH vol 81 % | 0.5025 USDC | `5918f88ce4bd4a4343acc4c21691205c5bd3ab605d24a724a2c96fafb7991587` |
+| buy 0.002 BTC put 44,000 (2026-12-17), SVI vol 72.6 % | 0.5162 USDC | `c881dccda07cde3c27002d7ac7afa23c2efd0a634cc5a9cd64a1d4635604d5dd` |
+| **sell** 1000 XLM covered call 0.12 (2026-12-18): the quoter's bid | 0.2567 USDC | `39bbc6a358f7d16b534793b1f071e2d1b5a84d36d3907b6194837a6c18401a66` |
+
+**Delta hedge on Noether** (account `ombrelle-hedge` GBG7WREX…FYV7B, collateral from the Noether faucet, tx `f8395df1b248dbfe03b5ef0baf54c17744f4480e7de2187a76721e0b0cd86779`):
+| What | Tx |
+|---|---|
+| BTC short 0.00073 BTC (offsets the short BTC put) | `18f56204120c93103eadd801323749d08cb20ac5a2309b95e4c9bc8b158c691e` |
+| XLM short 269 XLM (offsets the short XLM puts) | `b13349b572015dac6ff1b492845147983af972ddb1502ba1c4cdfc6513c78f20` |
+
+Check it with `curl -s localhost:8783/book` and `curl -s localhost:8783/health`. Every quote and hedge decision is a JSON line in `quoter/logs/quoter.out.log`.
 
 ## Contract IDs (testnet)
 | Contract | ID | WASM hash |

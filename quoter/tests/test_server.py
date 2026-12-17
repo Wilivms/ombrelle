@@ -1,0 +1,73 @@
+"""HTTP API with an offline State (no network): shapes, signing, rejections."""
+import threading
+
+from fastapi.testclient import TestClient
+from stellar_sdk import Keypair
+
+from ombrelle_quoter import chain, server
+from ombrelle_quoter.engine import Book, Engine
+from ombrelle_quoter.hedge import Hedger
+from ombrelle_quoter.quote import Quote, digest
+from helpers import grid, vol_fn
+
+M = "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P"
+MAKER = "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA"
+
+
+class OfflineState(server.State):
+    def __init__(self, now):
+        self.market, self.maker, self.src = M, MAKER, MAKER
+        self.signer = Keypair.random()
+        self.xlm = self.btc = None
+        self.series_list = grid(now)
+        self.book = Book(series={s.id: s for s in self.series_list}, vault={"USDC": 10_000.0, "XLM": 1_000.0})
+        self.book_at = now
+        self.params = {"XLM": {"min_size": 100_000_000, "max_size_per_fill": 1_000_000_000_000}}
+        self.errors, self.lock, self._nonce = {}, threading.Lock(), 0
+        self.engine = Engine(vol_fn)
+        self.hedger = Hedger([])
+        self.spot = {"XLM": (0.113, 1e18)}
+
+    def refresh_book(self, force=False):
+        pass
+
+
+def client():
+    st = OfflineState(chain.now())
+    return TestClient(server.create_app(st, background=False)), st
+
+
+def test_rfq_returns_a_signed_quote():
+    c, st = client()
+    put = next(s for s in st.series_list if s.kind == "put" and abs(s.strike - 0.11) < 1e-9)
+    r = c.post("/rfq", json={"instrument": {"type": "Put", "legs": [put.id]}, "side": "buy", "size": "500"})
+    assert r.status_code == 200, r.text
+    j = r.json()
+    q = j["quote"]
+    assert q["size"] == "5000000000" and q["side"] == 0 and q["expiry"] == put.expiry and q["underlying"] == 0
+    assert 0 < q["validUntil"] - chain.now() <= 31
+    quote = Quote(maker=q["maker"], instrument_type="Put", legs=tuple(q["instrument"]["legs"]), side=0, size=int(q["size"]),
+                  premium=int(q["premium"]), valid_until=q["validUntil"], nonce=int(q["nonce"]), taker=None, underlying=0, expiry=q["expiry"])
+    assert digest(M, quote, chain.PASSPHRASE).hex() == j["digest"]
+    st.signer.verify(bytes.fromhex(j["digest"]), bytes.fromhex(j["signature"]))
+    assert float(j["pricing"]["bid"]) < float(j["pricing"]["mid"]) < float(j["pricing"]["ask"])
+
+
+def test_nonces_are_unique():
+    c, st = client()
+    put = next(s for s in st.series_list if s.kind == "put")
+    body = {"instrument": {"type": "Put", "legs": [put.id]}, "side": "buy", "size": "100"}
+    nonces = {c.post("/rfq", json=body).json()["quote"]["nonce"] for _ in range(20)}
+    assert len(nonces) == 20
+
+
+def test_rejections_are_422_with_a_reason():
+    c, st = client()
+    call = next(s for s in st.series_list if s.kind == "call")
+    r = c.post("/rfq", json={"instrument": {"type": "Put", "legs": [call.id]}, "side": "buy", "size": "100"})
+    assert r.status_code == 422 and r.json()["detail"]["error"] == "invalid_instrument"
+    put = next(s for s in st.series_list if s.kind == "put")
+    r = c.post("/rfq", json={"instrument": {"type": "Put", "legs": [put.id]}, "side": "buy", "size": "1"})
+    assert r.json()["detail"]["error"] == "size_out_of_range"
+    r = c.post("/rfq", json={"instrument": {"type": "Put", "legs": [put.id]}, "side": "buy", "size": "100", "taker": "nope"})
+    assert r.json()["detail"]["error"] == "bad_request"

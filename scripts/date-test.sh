@@ -5,11 +5,14 @@
 #
 #   scripts/date-test.sh                 # all suites
 #   SUITES="keeper/test/*.test.ts" scripts/date-test.sh
+#   PY_SUITES="" scripts/date-test.sh     # skip the quoter (Python) date tests
 set -euo pipefail
 cd "$(dirname "$0")/.."
 END=${END:-2027-01-29}
 NODE=$(command -v node)
 SUITES=${SUITES:-"scripts/test/*.test.mjs keeper/test/*.test.ts indexer/test/*.test.ts agent/test/*.test.ts"}
+PY=quoter/.venv/bin/python
+PY_SUITES=${PY_SUITES-"quoter/tests/test_dates.py quoter/tests/test_server.py quoter/tests/test_engine.py"}
 globs=()
 for g in $SUITES; do compgen -G "$g" >/dev/null && globs+=("$g"); done
 day=$(date -u +%F)
@@ -21,8 +24,13 @@ while [[ "$day" < "$END" || "$day" == "$END" ]]; do
       TZ=UTC FAKE_DAY=$day faketime -f "@$day $hour" "$NODE" --test "${globs[@]}" 2>&1 | grep -E "✖|Error|expected|actual" | head -30
       exit 1
     fi
+    if [[ -n "$PY_SUITES" ]] && ! TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES >/dev/null 2>&1; then
+      echo "FAIL (quoter) at $day $hour"
+      TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES 2>&1 | tail -30
+      exit 1
+    fi
   done
   n=$((n + 1))
   day=$(python3 -c "import datetime as d;print(d.date.fromisoformat('$day')+d.timedelta(days=1))")
 done
-echo "date tests passed for $n days x 4 times of day through $END: ${globs[*]}"
+echo "date tests passed for $n days x 4 times of day through $END: ${globs[*]} $PY_SUITES"

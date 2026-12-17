@@ -136,3 +136,78 @@ Query parameters: `maker=G...` (default: the deployment's maker) and `include_te
   "net": [ { "series": { "id": 1, "asset": "XLM", "kind": "put", "strike": "0.1100000", "...": "series object" }, "net_size": "-1000.0000000" } ] }
 ```
 `net_size` is the maker's net option exposure per series: positive means long, negative means short. Each spread is split into its two legs.
+
+## Quoter: `http://localhost:8783` (env `QUOTER_PORT`)
+This is the reference market maker (`quoter/`, Python 3.12, FastAPI). Quotes are signed by the maker's quote key and are valid for **30 s**. CORS is `*`.
+
+Unlike the indexer, prices from the quoter are **USD per 1 unit of underlying**, as decimal strings. `premium` is the total, in USDC. The quote object inside a response uses the on-chain shape: 7-dp integer strings, the same as `quoteToJson` in `shared/src/quote.ts`.
+
+### `POST /rfq`
+Request:
+```json
+{ "instrument": { "type": "Put", "legs": [25] }, "side": "buy", "size": "500", "taker": "G... | C... | null" }
+```
+- `type` is one of `Put`, `CoveredCall`, `CallSpread` or `PutSpread`.
+- `legs` are series ids. Spreads take `[K1, K2]` with K1 < K2.
+- `side` is the **taker's** side: `buy` or `sell`.
+- `size` is in underlying units, within the market's `[min_size, max_size_per_fill]`.
+- `taker` is optional. When set, only that address can fill the quote.
+
+200:
+```json
+{ "quote": { "maker": "G...", "instrument": { "type": "Put", "legs": [25] }, "side": 0, "size": "5000000000",
+             "premium": "5245525", "validUntil": 1797467714, "nonce": "1797467684633901", "taker": null,
+             "underlying": 0, "expiry": 1797580800 },
+  "signature": "<64-byte ed25519 hex>", "digest": "<32-byte hex>", "market": "C...", "valid_for_s": 30,
+  "premium": "0.5245525", "unit_price": "0.0010491",
+  "pricing": { "mid": "0.0009806", "bid": "0.0009122", "ask": "0.0010491", "half_spread": "0.0000685", "skew": "0.0000000",
+               "spot": "0.1130108", "vols": [0.8111], "t_years": 0.003587,
+               "greeks": { "delta": -0.280891, "gamma": 61.4, "vega": 0.0022819, "theta": -0.2579897 } },
+  "degraded": false }
+```
+- To fill, pass `quote` + `signature` to `fill_rfq(taker, quote, signature)`. `shared/src/rfq.ts` has `requestQuote`, `verifyQuote` and `fillInvocation`.
+- `greeks` are the holder's, per unit. `vols` has one value per vanilla leg.
+- `degraded: true` means no hedge venue answered. Spreads are then ×2 and caps ×0.5.
+
+422 (rejected, no quote):
+```json
+{ "detail": { "error": "series_cap", "detail": "series 19: maker net would be 100000 (cap 20000)" } }
+```
+`error` is one of:
+- `bad_request`, `invalid_instrument`, `unknown_series`, `size_out_of_range`
+- `test_series`: TEST MODE series are never quoted.
+- `too_close_to_expiry`: less than 10 min left.
+- `series_cap`, `expiry_cap`
+- `maker_collateral`, `maker_premium`: the maker's vault can't fund the trade.
+- `no_bid`, `premium_too_small`, `model_unavailable`
+
+### `GET /surface?asset=XLM|BTC[&expiry=<unix>]`
+Indicative (unsigned) prices for every live listed series: puts, and calls as covered calls (XLM only).
+```json
+{ "asset": "XLM", "spot": "0.1130108", "asof": 1797467700, "indicative": true,
+  "series": [ { "series": 25, "kind": "put", "strike": "0.1100000", "expiry": 1797580800,
+                "vol": 0.8111, "delta": -0.2809, "bid": "0.0009122", "mid": "0.0009807", "ask": "0.0010492" } ] }
+```
+`bid` is `null` when the model's bid is not positive.
+
+### `GET /book`
+The maker's inventory and risk: vault, net size per series, option delta, hedge delta and the last hedge decision per asset.
+```json
+{ "maker": "G...", "degraded": false, "degraded_reason": "",
+  "vault": { "USDC": "9832.2795600", "XLM": "1000.0000000" },
+  "positions": [ { "series": 25, "net_size": "-1000.0000000" } ],
+  "assets": { "XLM": { "spot": "0.1130108", "option_delta": 269.08, "hedge_delta": -269.08, "net_delta": 0.0,
+                       "hedge": { "book_delta": 269.08, "target": -269.08, "current": -269.08, "actions": [], "degraded": false,
+                                  "reason": "within band", "venues": { "noether": { "available": true, "reason": "", "free_collateral": 845.2, "fee_bps": 10.0 } } } } } }
+```
+
+### `GET /model`
+Current model parameters:
+- XLM: GARCH ω/α/β, long-run vol, next-day vol, Reflector 24 h realised vol, vol risk premium, floor, smile η/ρ, data source.
+- BTC: one SVI slice per Deribit expiry (a, b, ρ, m, s, ATM vol).
+
+### `GET /health`
+```json
+{ "ok": true, "maker": "G...", "market": "C...", "signer": "G...", "models": { "xlm_asof": 1797467880.3, "btc_asof": 1797467880.3 },
+  "book_age_s": 7.2, "degraded": false, "degraded_reason": "", "errors": {} }
+```
