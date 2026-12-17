@@ -1,0 +1,49 @@
+{
+  "smart_account": "CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD",
+  "market": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+  "owner_signer": "GD4QLUEN4EOLNI2IGMA4V57JEEZDDXYKCW7FFFDOOWDFBPM7XZAJOV7E",
+  "agent_signer": "GAAKY6ESRGUGNPTICEXP36JZVSAZ5KBAAZIXAEFE5GXXHXVQ4Q625I46",
+  "txs": {
+    "deploy_account": "40398a3b6d6eba05345bf3e2cb8cf2ab5dfef25238cc43a4774ab520f8b7bfa5",
+    "add_rule_A_market": "cb260709f219e64c0650b9625e5f839d2fa7eb89241138b42cd1e527fd2ff555",
+    "add_rule_B_usdc": "bde860b83f52cfa9c0b660fcfe9a5c3c1ff6e5c380fb4a963039b76199b6166f",
+    "add_rule_C_xlm": "49bd89a01e03b75b19f9c5cf3c13dceec94f3c139b0c7d4d6869a5a58b721d1d",
+    "fund_usdc": "96026b89f3dfd86c235538f5d4d8fd1822bcb66a439461847bda4768aee024fb",
+    "fund_xlm": "80e815bfc4c9cc6935f875afb7e8af2ff0371f7ef2a166cf9eabaf38e4a8def7",
+    "agent_fill_channels": "2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436",
+    "failed_over_cap_onchain": "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff"
+  },
+  "rules": {
+    "A_market": 1,
+    "B_usdc": 2,
+    "C_xlm": 3
+  },
+  "limits": {
+    "allowed": [
+      "buy_put",
+      "sell_covered_call"
+    ],
+    "xlm_per_fill": 2000,
+    "xlm_per_week": 5000,
+    "btc_per_fill": 0.01,
+    "premium_per_fill": 20,
+    "premium_per_week": 50,
+    "max_expiry": 1800058762,
+    "valid_until_ledger": 6807021
+  },
+  "agent_fill": {
+    "series": 25,
+    "strike": "0.1100000",
+    "expiry": "2026-12-18T08:00:00.000Z",
+    "size": "500",
+    "premium_usdc": "2",
+    "relayer_status": "confirmed"
+  },
+  "proofs": {
+    "over_cap_size": "rejected: MarketLimitsPolicy.SizePerFillExceeded -> SmartAccount#11",
+    "over_cap_premium": "rejected: MarketLimitsPolicy.PremiumPerFillExceeded -> SmartAccount#13",
+    "disallowed_side_sell_put": "rejected: MarketLimitsPolicy.TradeNotAllowed -> SmartAccount#9",
+    "usdc_transfer_elsewhere": "rejected: TransferToPolicy.RecipientNotAllowed -> SmartAccount#9",
+    "agent_on_owner_rule": "rejected: SmartAccount#3002.UnvalidatedContext"
+  }
+}

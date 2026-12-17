@@ -1,0 +1,78 @@
+// Ombrelle RFQ quotes: ScVal encoding (mirrors contracts/market `Quote`) and
+// the domain-separated digest the maker signs:
+//   sha256("ombrelle.quote.v1" ‖ network_id ‖ XDR(market address) ‖ XDR(quote))
+import { Address, hash, Keypair, nativeToScVal, rpc, TransactionBuilder, Operation, xdr, Account } from "@stellar/stellar-sdk";
+import { PASSPHRASE, rpcServer } from "./chain.ts";
+
+export const QUOTE_DOMAIN = "ombrelle.quote.v1";
+export const SIDE = { buy: 0, sell: 1 } as const; // taker's side
+export type InstrumentType = "Put" | "CoveredCall" | "CallSpread" | "PutSpread";
+
+export interface Quote {
+  maker: string;
+  instrument: { type: InstrumentType; legs: number[] };
+  side: 0 | 1;
+  size: bigint; // 7 dp underlying
+  premium: bigint; // 7 dp USDC, total
+  validUntil: number;
+  nonce: bigint;
+  taker: string | null;
+  underlying: 0 | 1;
+  expiry: number;
+}
+
+const sym = (s: string) => xdr.ScVal.scvSymbol(s);
+const struct = (fields: Record<string, xdr.ScVal>) =>
+  xdr.ScVal.scvMap(
+    Object.keys(fields)
+      .sort()
+      .map((k) => new xdr.ScMapEntry({ key: sym(k), val: fields[k] })),
+  );
+
+export function quoteToScVal(q: Quote): xdr.ScVal {
+  return struct({
+    maker: new Address(q.maker).toScVal(),
+    instrument: xdr.ScVal.scvVec([sym(q.instrument.type), ...q.instrument.legs.map((l) => xdr.ScVal.scvU32(l))]),
+    side: xdr.ScVal.scvU32(q.side),
+    size: nativeToScVal(q.size, { type: "i128" }),
+    premium: nativeToScVal(q.premium, { type: "i128" }),
+    valid_until: nativeToScVal(BigInt(q.validUntil), { type: "u64" }),
+    nonce: nativeToScVal(q.nonce, { type: "u64" }),
+    taker: q.taker ? new Address(q.taker).toScVal() : xdr.ScVal.scvVoid(),
+    underlying: xdr.ScVal.scvU32(q.underlying),
+    expiry: nativeToScVal(BigInt(q.expiry), { type: "u64" }),
+  });
+}
+
+export function quoteDigest(market: string, q: Quote, passphrase = PASSPHRASE): Buffer {
+  return Buffer.from(hash(
+    Buffer.concat([
+      Buffer.from(QUOTE_DOMAIN),
+      hash(Buffer.from(passphrase)),
+      Buffer.from(new Address(market).toScVal().toXDR()),
+      Buffer.from(quoteToScVal(q).toXDR()),
+    ]),
+  ));
+}
+
+export const signQuote = (market: string, q: Quote, signer: Keypair) => Buffer.from(signer.sign(quoteDigest(market, q)));
+
+/** JSON form used by the quoter/agent HTTP APIs (amounts as 7-dp integer strings). */
+export const quoteToJson = (q: Quote) => ({ ...q, size: q.size.toString(), premium: q.premium.toString(), nonce: q.nonce.toString() });
+export const quoteFromJson = (j: any): Quote => ({ ...j, size: BigInt(j.size), premium: BigInt(j.premium), nonce: BigInt(j.nonce) });
+
+/** fill_rfq(taker, quote, signature) arguments. */
+export const fillArgs = (taker: string, q: Quote, signature: Buffer) => [new Address(taker).toScVal(), quoteToScVal(q), xdr.ScVal.scvBytes(signature)];
+
+/** Read-only simulation with raw ScVal args; returns the return value. */
+export async function simulateRaw(contract: string, fn: string, args: xdr.ScVal[], source: string): Promise<xdr.ScVal> {
+  const server = rpcServer();
+  const acct = await server.getAccount(source);
+  const tx = new TransactionBuilder(new Account(acct.accountId(), acct.sequenceNumber()), { fee: "100", networkPassphrase: PASSPHRASE })
+    .addOperation(Operation.invokeContractFunction({ contract, function: fn, args }))
+    .setTimeout(60)
+    .build();
+  const sim = await server.simulateTransaction(tx);
+  if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn} simulation failed: ${sim.error.slice(0, 300)}`);
+  return sim.result!.retval;
+}

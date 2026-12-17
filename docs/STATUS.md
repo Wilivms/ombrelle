@@ -5,7 +5,8 @@ _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fill
 ## Overnight run 2026-12-16/17 — progress
 - **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
 - **Phase 2 Indexer**: DONE, running under pm2. API on :8782, shapes in `docs/api.md`, SQLite file `indexer/data/indexer-<market>.sqlite` (one DB per deployment).
-- Phase 3 Policy spike: pending. Phase 4 Quoter: pending. Phase 5 Agent: pending.
+- **Phase 3 Policy spike**: DONE. The agent bought a put gaslessly through Channels from a smart account, under on-chain limits, and every limit breach is rejected (see "Smart-account policy (Phase 3)" below). Run `node scripts/policy-e2e.ts` (idempotent; state in `deployments/testnet-agent.json`).
+- Phase 4 Quoter: pending. Phase 5 Agent: pending.
 - Decisions taken alone: `docs/DECISIONS.md`.
 
 ## Operating the services (pm2, this Mac)
@@ -32,6 +33,34 @@ pgrep -fl caffeinate                    # the Mac must not sleep (caffeinate -s)
   - Script date tests: `scripts/date-test.sh` runs the expiry-grid tests under faketime for every day to 2027-01-29 at 4 times of day (180 runs).
   - Line coverage (cargo llvm-cov): market lib 92 %, payoff 100 %, oracle_guard lib 90 %, aggregate 97 %, pyth parser 78 %; 95 % overall.
 - **Scripts** (`scripts/`): `deploy.sh` (idempotent deploy / upgrade / redeploy after reset), `get-usdc.sh` (trustline + DEX path payment), `quote.mjs` (fixed-price signed quote + fill), `test-series.mjs` (TEST MODE end-to-end), `date-test.sh`.
+
+## Smart-account policy (Phase 3)
+Policies live in their own workspace, `contracts/ombrelle_policy` (soroban-sdk 28 + OZ stellar-accounts 0.8.0, 13 tests).
+| Contract | ID |
+|---|---|
+| MarketLimitsPolicy (rule A) | `CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY` |
+| TransferToPolicy (rules B, C) | `CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK` |
+| user1 smart account (OZ v0.8.0 WASM, ed25519 owner as the passkey stand-in) | `CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD` |
+
+The agent signer (`ombrelle-agent`) holds three rules:
+- **rule 1 (A)**: `market.fill_rfq`. Buy put + sell covered call only. XLM 2000 per fill / 5000 per week; BTC 0.01 per fill. Premium 20 USDC per fill / 50 per week. Expiry ≤ 2027-01-15.
+- **rule 2 (B)**: USDC `transfer` to the market only, 25 per transfer / 60 per week.
+- **rule 3 (C)**: XLM `transfer` to the market only, 2000 / 5000.
+
+| What | Tx |
+|---|---|
+| deploy smart account | `40398a3b6d6eba05345bf3e2cb8cf2ab5dfef25238cc43a4774ab520f8b7bfa5` |
+| add rule A / B / C (owner-signed) | `cb260709…ff555` / `bde860b8…b6166f` / `49bd89a0…21d1d` |
+| fund the account with USDC / XLM | `96026b89…e024fb` / `80e815bf…a8def7` |
+| **agent fill via Channels (gasless)**: 500 XLM put 0.11, 2026-12-18, premium 2 USDC → position 4 | `2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436` |
+| **over-cap fill submitted on-chain → FAILED** (policy panics in `__check_auth`) | `ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff` |
+
+Rejections, all decoded from simulation diagnostics:
+- size over cap → `MarketLimitsPolicy.SizePerFillExceeded`
+- premium over cap → `PremiumPerFillExceeded`
+- sell put (side not allowed) → `TradeNotAllowed`
+- USDC transfer to another address → `TransferToPolicy.RecipientNotAllowed`
+- agent tries the owner's rule 0 → `SmartAccount#3002 UnvalidatedContext`
 
 ## Contract IDs (testnet)
 | Contract | ID | WASM hash |

@@ -3,5 +3,8 @@
   "private": true,
   "type": "module",
   "description": "Chain access shared by keeper, indexer and agent",
-  "dependencies": { "@stellar/stellar-sdk": "17.5.0" }
+  "dependencies": {
+    "@openzeppelin/relayer-plugin-channels": "^0.21.1",
+    "@stellar/stellar-sdk": "17.5.0"
+  }
 }

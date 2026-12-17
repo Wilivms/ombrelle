@@ -103,6 +103,25 @@ inv "$ADMIN" "$MARKET" set_params --underlying 0 --params \
 inv "$ADMIN" "$MARKET" set_params --underlying 1 --params \
   '{"strike_tick":"5000000000","min_size":"1000","max_size_per_fill":"500000","max_oi_per_series":"2500000"}' >/dev/null
 
+# --- smart-account policies (own workspace, soroban-sdk 28 + OZ stellar-accounts 0.8.0)
+# Policies are immutable (no upgrade entry point): a changed WASM is a new
+# policy contract, and rules installed with the old one keep using it.
+log "policies: building"
+(cd "$ROOT/contracts/ombrelle_policy" && stellar contract build >/dev/null 2>&1)
+PWASM="$ROOT/contracts/ombrelle_policy/target/wasm32v1-none/release"
+for p in market_limits transfer_to; do
+  hash=$(stellar contract upload --network "$NETWORK" --source "$ADMIN" --wasm "$PWASM/${p}_policy.wasm" 2>/dev/null | tail -1)
+  id=$(state "policy_$p")
+  if [ -n "$id" ] && [ "$(state "policy_${p}_wasm")" = "$hash" ] && stellar contract info interface --network "$NETWORK" --id "$id" >/dev/null 2>&1; then
+    log "policy $p: up to date ($id)"
+  else
+    id=$(stellar contract deploy --network "$NETWORK" --source "$ADMIN" --wasm-hash "$hash" | tail -1)
+    log "policy $p: deployed $id"
+  fi
+  save "policy_$p" "$id"
+  save "policy_${p}_wasm" "$hash"
+done
+
 log "market: register maker $MM_ADDR"
 inv "$ADMIN" "$MARKET" register_maker --maker "$MM_ADDR" --pubkey "$SIGNER_HEX" >/dev/null
 
