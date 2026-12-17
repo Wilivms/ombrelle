@@ -46,6 +46,24 @@ DEFAULT_PARAMS = {
     "BTC": AssetParams(vol_half_spread=0.02, min_half_spread_frac=0.05, min_half_spread_spot=0.0005,
                        series_cap=0.10, expiry_cap=0.25, delta_cap=0.5),
 }
+
+
+def scaled_params(spread_mult: dict[str, float] | None = None, cap_mult: dict[str, float] | None = None,
+                  base: dict[str, AssetParams] | None = None) -> dict[str, AssetParams]:
+    """A maker strategy: the reference parameters with every half-spread term
+    (vol points and both floors) times spread_mult and every cap times cap_mult."""
+    out = {}
+    for asset, p in (base or DEFAULT_PARAMS).items():
+        sm = (spread_mult or {}).get(asset, 1.0)
+        cm = (cap_mult or {}).get(asset, 1.0)
+        if sm <= 0 or cm <= 0:
+            raise ValueError(f"{asset}: spread_mult and cap_mult must be positive")
+        out[asset] = AssetParams(vol_half_spread=p.vol_half_spread * sm, min_half_spread_frac=p.min_half_spread_frac * sm,
+                                 min_half_spread_spot=p.min_half_spread_spot * sm, series_cap=p.series_cap * cm,
+                                 expiry_cap=p.expiry_cap * cm, delta_cap=p.delta_cap * cm, skew_lambda=p.skew_lambda)
+    return out
+
+
 DEGRADED_SPREAD_MULT = 2.0
 DEGRADED_CAP_MULT = 0.5
 MIN_SECONDS_TO_EXPIRY = 600  # the market's cutoff is 60 s; we stop quoting 10 min before

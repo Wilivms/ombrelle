@@ -123,3 +123,28 @@ def test_rounding_favours_the_maker():
     assert to_stroops(0.00000001, up=True) == 1
     assert to_stroops(0.00000009, up=False) == 0
     assert to_stroops(1.5, up=True) == 15_000_000 == to_stroops(1.5, up=False)
+
+
+def test_scaled_params_tighten_spread_and_caps():
+    from ombrelle_quoter.engine import DEFAULT_PARAMS, scaled_params
+    p = scaled_params({"XLM": 0.6}, {"XLM": 0.25, "BTC": 0.5})
+    x, b = p["XLM"], p["BTC"]
+    assert x.vol_half_spread == DEFAULT_PARAMS["XLM"].vol_half_spread * 0.6
+    assert x.min_half_spread_frac == DEFAULT_PARAMS["XLM"].min_half_spread_frac * 0.6
+    assert x.series_cap == DEFAULT_PARAMS["XLM"].series_cap * 0.25
+    assert b.vol_half_spread == DEFAULT_PARAMS["BTC"].vol_half_spread
+    assert b.expiry_cap == DEFAULT_PARAMS["BTC"].expiry_cap * 0.5
+
+
+def test_tighter_strategy_quotes_inside_the_reference():
+    from helpers import grid, vol_fn
+    from ombrelle_quoter import chain
+    from ombrelle_quoter.engine import Book, Engine, scaled_params, validate
+    now = chain.now()
+    s = max((x for x in grid(now) if x.kind == "put" and abs(x.strike - 0.115) < 1e-9), key=lambda x: x.expiry)
+    inst = validate("Put", [s])
+    ref = Engine(vol_fn).price(inst, 0.113, now, Book())
+    tight = Engine(vol_fn, scaled_params({"XLM": 0.6})).price(inst, 0.113, now, Book())
+    wide = Engine(vol_fn, scaled_params({"XLM": 2.0})).price(inst, 0.113, now, Book())
+    assert abs(tight.mid - ref.mid) < 1e-12
+    assert ref.bid < tight.bid < tight.ask < ref.ask < wide.ask

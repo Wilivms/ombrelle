@@ -4,6 +4,7 @@ from the hedge venue. Shapes are documented in docs/api.md."""
 
 from __future__ import annotations
 
+import json
 import os
 import threading
 import time
@@ -20,28 +21,45 @@ from stellar_sdk import Address
 
 from . import chain, marketdata
 from .black76 import YEAR_SECS
-from .engine import Book, Engine, QuoteRejected, Series, to_stroops, validate
+from .engine import Book, Engine, QuoteRejected, Series, scaled_params, to_stroops, validate
 from .hedge import Hedger, NoetherVenue
 from .quote import Quote, digest, sign
 from .vol import BtcSurface, XlmSurface
 
 QUOTE_TTL = int(os.environ.get("QUOTE_TTL_SECS", "30"))
 INDEXER = os.environ.get("INDEXER_URL", "http://localhost:8782")
-PORT = int(os.environ.get("QUOTER_PORT", "8783"))
-HEDGE_ENABLED = os.environ.get("HEDGE_ENABLED", "1") == "1"
+MAKER_ID = os.environ.get("MAKER_ID", "reference")
 HEDGE_EVERY = int(os.environ.get("HEDGE_INTERVAL_SECS", "300"))
 XLM_EVERY, BTC_EVERY, BOOK_EVERY = 3600, 600, 15
 DATA = Path(__file__).resolve().parents[2] / "data"
 UNDERLYING = {"XLM": 0, "BTC": 1}
 
 
+def maker_profile(maker_id: str = MAKER_ID) -> dict:
+    """This process's entry in deployments/makers.json (address, signer, endpoint, strategy)."""
+    path = Path(os.environ.get("MAKERS_FILE", chain.ROOT / "deployments" / "makers.json"))
+    for m in json.loads(path.read_text())["makers"]:
+        if m["id"] == maker_id:
+            return m
+    raise SystemExit(f"maker {maker_id!r} is not in {path}")
+
+
+def port_of(profile: dict) -> int:
+    return int(os.environ.get("QUOTER_PORT") or profile["rfq_url"].rsplit(":", 1)[1].split("/")[0])
+
+
 class State:
-    def __init__(self) -> None:
+    def __init__(self, profile: dict | None = None) -> None:
+        self.profile = profile or maker_profile()
+        strat = self.profile.get("strategy", {})
         self.dep = chain.load_deployment()
         self.market = self.dep["market"]
-        self.maker = self.dep["maker"]
+        self.maker = self.profile["address"]
+        self.name = self.profile["name"]
         self.src = self.dep["admin"]  # any funded account works as simulation source
-        self.signer = chain.secret_keypair("MM_SIGNER_SECRET", "ombrelle-mm-signer")
+        # MM_SIGNER_SECRET is the reference maker's env name; others use MAKER_SIGNER_SECRET
+        env = "MM_SIGNER_SECRET" if self.profile["id"] == "reference" else "MAKER_SIGNER_SECRET"
+        self.signer = chain.secret_keypair(env, self.profile["signer_identity"])
         self.http = httpx.Client(timeout=10.0)
         self.xlm: XlmSurface | None = None
         self.btc: BtcSurface | None = None
@@ -52,9 +70,11 @@ class State:
         self.errors: dict[str, str] = {}
         self.lock = threading.Lock()
         self._nonce = 0
-        self.engine = Engine(self.vol)
+        self.engine = Engine(self.vol, scaled_params(strat.get("spread_mult"), strat.get("cap_mult")))
+        # hedging: the strategy says whether this maker hedges; HEDGE_ENABLED=0 turns it off
+        self.hedge_wanted = bool(strat.get("hedge", False)) and os.environ.get("HEDGE_ENABLED", "1") == "1"
         venues = []
-        if HEDGE_ENABLED:
+        if self.hedge_wanted:
             venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json"))
         self.hedger = Hedger(venues)
         self.hedge_at = 0.0
@@ -106,9 +126,11 @@ class State:
         vault = {v["token"]: float(v["balance"]) for v in inv.get("vault", [])}
         hedge = {a: rec["current"] for a, rec in self.hedger.last.items()}
         degraded = [a for a, rec in self.hedger.last.items() if rec.get("degraded")]
+        # degraded = a maker that is meant to hedge cannot; an unhedged strategy
+        # is priced for that already (smaller caps) and is not degraded
         self.book = Book(net=net, series=series, hedge_delta=hedge, vault=vault,
-                         degraded=(not self.hedger.venues) or bool(degraded),
-                         degraded_reason="hedging disabled" if not self.hedger.venues else ("no hedge venue for " + ",".join(degraded) if degraded else ""))
+                         degraded=self.hedge_wanted and bool(degraded),
+                         degraded_reason=("no hedge venue for " + ",".join(degraded)) if self.hedge_wanted and degraded else "")
         self.book_at = chain.now()
 
     def market_params(self, asset: str) -> dict:
@@ -180,7 +202,7 @@ class RfqIn(BaseModel):
 
 def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     st = state or State()
-    app = FastAPI(title="Ombrelle reference quoter")
+    app = FastAPI(title=f"Ombrelle maker: {getattr(st, 'name', 'reference')}")
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
     if background:
         threading.Thread(target=st.loop, daemon=True).start()
@@ -196,7 +218,8 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     def health() -> dict:
         now = chain.now()
         ok = st.xlm is not None and st.btc is not None and now - st.book_at < 120
-        return {"ok": ok, "maker": st.maker, "market": st.market, "signer": st.signer.public_key,
+        return {"ok": ok, "maker": st.maker, "name": getattr(st, "name", None), "market": st.market, "signer": st.signer.public_key,
+                "strategy": getattr(st, "profile", {}).get("strategy"),
                 "models": {"xlm_asof": st.xlm.asof if st.xlm else None, "btc_asof": st.btc.asof if st.btc else None},
                 "book_age_s": round(now - st.book_at, 1) if st.book_at else None,
                 "degraded": st.book.degraded, "degraded_reason": st.book.degraded_reason, "errors": st.errors}
@@ -298,7 +321,9 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
 
 
 def run() -> None:
-    uvicorn.run(create_app(), host="127.0.0.1", port=PORT, log_level="warning")
+    st = State()
+    chain.log("maker_start", maker=st.profile["id"], name=st.name, address=st.maker, port=port_of(st.profile), hedge=st.hedge_wanted)
+    uvicorn.run(create_app(st), host="127.0.0.1", port=port_of(st.profile), log_level="warning")
 
 
 if __name__ == "__main__":

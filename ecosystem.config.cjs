@@ -17,15 +17,20 @@ const app = (name, cwd, script, extra = {}) => ({
   env: { NODE_NO_WARNINGS: "1" },
   ...extra,
 });
+const maker = (name, id) =>
+  app(name, "quoter", "-m ombrelle_quoter.server", {
+    script: path.join(__dirname, "quoter", ".venv", "bin", "python"),
+    env: { PYTHONPATH: "src", PYTHONUNBUFFERED: "1", MAKER_ID: id },
+  });
 module.exports = {
   apps: [
     app("keeper", "keeper", "src/main.ts"),
     app("indexer", "indexer", "src/main.ts"),
     app("agent", "agent", "src/main.ts"),
-    // reference quoter (Python 3.12 venv managed by uv: `cd quoter && uv sync`)
-    app("quoter", "quoter", "-m ombrelle_quoter.server", {
-      script: path.join(__dirname, "quoter", ".venv", "bin", "python"),
-      env: { PYTHONPATH: "src", PYTHONUNBUFFERED: "1" },
-    }),
+    // makers (Python 3.12 venv managed by uv: `cd quoter && uv sync`), one
+    // process per entry of deployments/makers.json; all operated by us on testnet
+    maker("quoter", "reference"), // the reference maker, hedged on Noether
+    maker("quoter-mistral", "mistral"),
+    maker("quoter-sirocco", "sirocco"),
   ],
 };
