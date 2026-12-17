@@ -106,6 +106,15 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 - **Hedge**: `HedgeVenue` interface (`quote(size)`, `open`, `close`, `health`) with **Noether as the only adapter** (decision 2026-12-16: no dead adapters; Zenex goes in the README roadmap once it has a testnet). The quoter picks the cheapest healthy venue and caps hedge size. If no venue is healthy it widens spreads ×k and cuts caps.
 - Property tests: put–call parity, monotonicity / convexity in strike, bounds `max(F−K,0)·DF ≤ C ≤ F·DF`, Greeks sign checks.
 
+### Multi-maker RFQ (as built)
+- **Registry:** [`deployments/makers.json`](../deployments/makers.json) lists each maker's id, name, operator, address, RFQ URL and strategy. An entry is used only if `maker_key(address)` on the market returns a key. The indexer serves the join with vaults and fills at `GET /makers`.
+- **Aggregator** (`shared/src/rfq.ts`, used by the agent and `scripts/rfq-fill.ts`):
+  - parallel fan-out, 1.5 s timeout per maker;
+  - local check of every quote: request match, expiry, maker, market, and the signature against the on-chain key;
+  - ranked best first; ties go to the longer validity, then the maker id;
+  - 30 s cooldown for makers that time out, fail or forge.
+- **Makers we run:** one quoter process per maker (`MAKER_ID`). Each strategy is a spread and cap multiplier per asset over the same model. The Reference maker is hedged; Mistral (tight, small caps) and Sirocco (BTC-focused) are unhedged, with smaller caps. Third-party makers follow [MAKERS.md](MAKERS.md).
+
 ### Agent
 > **As built (2026-12-17):** see `docs/DECISIONS.md` C1–C5. Claude Opus 5.5 returns `decision` (policy / clarify / refuse) plus a draft; code validates it; activation checks the on-chain rule A; the executor runs every 5 min.
 
@@ -174,7 +183,9 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
 - **Register / remove / rotate market-maker keys** (`register_maker`, `remove_maker`).
   - *Why:* RFQ quotes are verified against the maker's registered ed25519 key, so a leaked key must be revocable.
   - *Risk:* the admin decides who may make markets (permissioned RFQ). It **cannot** move a maker's vault funds; only the maker can withdraw.
-  - *Mainnet:* registration goes through the timelock; removal (a safety action) stays immediate.
+  - *Today:* registration is **admin-gated**. All four registered makers (Reference, Mistral, Sirocco, maker-min) are operated by the Ombrelle team; they compete on price but are not independent parties.
+  - *Roadmap:* **permissionless registration with a bond**. A maker posts a USDC bond to self-register. The bond is slashable only for provable on-chain faults, never for losing trades, and an unused key can be withdrawn after a cool-down. The admin keeps only an emergency remove.
+  - *Mainnet (until then):* registration goes through the timelock; removal (a safety action) stays immediate.
 - **Change config / per-asset params** (`set_config`, `set_params`).
   - Covers quote TTL, fill cutoff, listing horizon, size limits and OI caps.
   - These affect future fills only; collateral of open positions is fixed at fill time.
@@ -194,7 +205,8 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
 
 ### Off-chain components
 These cannot move user funds.
-- **Reference quoter:** it signs quotes, but a quote only executes if the taker signs the fill. Its maker vault is its own money.
+- **Makers (reference, Mistral, Sirocco, any third party):** a maker signs quotes, but a quote only executes if the taker signs the fill. Its maker vault is its own money.
+- **Maker registry (`deployments/makers.json`) and RFQ aggregator:** the file only lists endpoints and display names. Every quote's signature is checked against the key the **contract** holds for that maker, both by the aggregator before choosing and by `fill_rfq` on-chain. A wrong or malicious entry can hide a maker from the aggregator, but it can't make a forged quote fill. Takers can always fill any validly signed quote directly.
 - **Keeper:** it holds no special role. Every call it makes (`record_fixing`, `submit_pyth`, `finalize`, `settle_series`, `claim`, `extend_ttl`) is permissionless, so anyone can run one.
 - **Agent:** it holds a key, but acts only through the owner-installed rules. The LLM output is validated in code and bounded on-chain (DECISIONS C2).
 - **Indexer:** read-only. Everything it serves can be re-derived from chain events.

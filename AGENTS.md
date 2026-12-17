@@ -14,10 +14,11 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 |---|---|---|---|
 | `contracts/{common,market,oracle_guard}` | Soroban contracts | Rust, soroban-sdk 30 | `cargo test` |
 | `contracts/ombrelle_policy` | OZ smart-account policies (own workspace) | soroban-sdk 28 + stellar-accounts 0.8.0 | `cd contracts/ombrelle_policy && cargo test` |
-| `shared/` | TS chain helpers: quotes, smart-account auth, RFQ client, grid, Pyth | Node ≥ 24 (native `.ts`), @stellar/stellar-sdk 17 | used by the others |
+| `shared/` | TS chain helpers: quotes, smart-account auth, RFQ client + multi-maker aggregator, maker registry, grid, Pyth | Node ≥ 24 (native `.ts`), @stellar/stellar-sdk 17 | used by the others |
 | `keeper/`, `indexer/`, `agent/` | services | TypeScript, erasable syntax only | `npm test -w <pkg>` |
-| `quoter/` | reference market maker | Python 3.12 via uv (`PYTHONPATH=src`) | `cd quoter && PYTHONPATH=src uv run pytest -q` |
+| `quoter/` | market maker, one process per entry of `deployments/makers.json` (`MAKER_ID`) | Python 3.12 via uv (`PYTHONPATH=src`) | `cd quoter && PYTHONPATH=src uv run pytest -q` |
 | `scripts/` | deploy, e2e flows, date tests | bash / TS | `scripts/date-test.sh` |
+| `examples/maker-min/` | ~50-line third-party maker example | TS | see `docs/MAKERS.md` |
 
 - Typecheck TS with `npx tsc -p tsconfig.json`.
 - `@stellar/stellar-sdk` 17 uses a property-based XDR model: `entry.credentials`, not `entry.credentials()`.
@@ -30,12 +31,13 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 - TEST MODE series are excluded from user-facing stats and never quoted.
 - No hard-coded dates. Expiries come from the daily 08:00 UTC grid, and date tests run every day until 2027-01-29.
 - The protection agent acts only through smart-account rules A/B/C. The LLM output is always validated in code.
+- Maker quote keys come only from the chain (`maker_key`). `deployments/makers.json` lists endpoints and names, never keys. Every quote is verified before it is ranked (`shared/src/rfq.ts`).
 
 ## Services
 pm2, `ecosystem.config.cjs`:
 - keeper :8781
 - indexer :8782
-- quoter :8783
+- makers: quoter (reference) :8783, quoter-mistral :8785, quoter-sirocco :8786
 - agent :8784
 
 Logs are in `<pkg>/logs/`. The commands to check and operate them are in `docs/STATUS.md`.

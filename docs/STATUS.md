@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-17 (overnight session 3). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-17 ~08:30 UTC (session 3, multi-maker RFQ). Deadline: 2026-12-29 20:00 UTC._
 
 ## Morning report (2026-12-17)
 **All five phases are done, tested, committed and pushed.** Four services run under pm2 (`pm2 ls`), and `caffeinate -s` keeps the Mac awake.
@@ -13,7 +13,7 @@ _Last update: 2026-12-17 (overnight session 3). Deadline: 2026-12-29 20:00 UTC._
 | 4 Quoter | Pricing: GARCH + parametric SVI for XLM, Deribit SVI for BTC, Black-76 + Greeks. Signed 30 s RFQ quotes, inventory skew, caps, degraded mode. **Live Noether delta hedges.** 3 model-priced fills (XLM put, BTC put, covered-call sale). 35 tests (property tests incl.). |
 | 5 Agent | Claude Opus 5.5 turns a sentence into a policy, a clarification or a refusal. Code validates it and checks the on-chain limits. The executor runs RFQ → best quote → smart-account fill via Channels. Live: "protect half my XLM until March" bought a put; a covered-call policy sold a call. 10 tests on recorded fixtures. |
 
-- **Settlement of 2026-12-17 08:00 UTC** (positions 1 and 2): see "Settlement 2026-12-17" just below. The keeper handles it alone.
+- **Settlement of 2026-12-17 08:00 UTC: done by the keeper, unattended.** XLM and BTC were settled and positions 1, 2 and 6 claimed. See "Settlement 2026-12-17" below.
 - **Decisions taken alone:** `docs/DECISIONS.md`:
   - A1–A13: keeper, indexer, smart account;
   - B1–B7: quoter;
@@ -31,6 +31,66 @@ _Last update: 2026-12-17 (overnight session 3). Deadline: 2026-12-29 20:00 UTC._
 4. Optional: a Channels fee-cap figure from OpenZeppelin (risk 13). The agent already falls back to paying its own fees.
 
 
+## Settlement 2026-12-17 08:00 UTC (first daily expiry, unattended)
+The keeper did everything on its own: fixings every 5 min in the window, the BTC Pyth signed update at T, settlement once the window closed, then claims.
+
+| What | Tx |
+|---|---|
+| record_fixing XLM / BTC at T−20 min | [5917b170…](https://stellar.expert/explorer/testnet/tx/5917b1704a1649153cc46a107d84538796f6dd938c75357470abda2d1723a0e3) / [23f8e88c…](https://stellar.expert/explorer/testnet/tx/23f8e88cce4a48537f18f75216e01e4d6fbcfb04e0f9ec906a5ddff4802bdc4e) |
+| submit_pyth BTC (signed update for T exactly) | [7ae870ce…](https://stellar.expert/explorer/testnet/tx/7ae870ce2db8e47f9bcf44852540df8f160ceecd58889f92c12d14d6fdfebf6c) |
+| record_fixing XLM after T (3 sources added) | [c3e8c4b1…](https://stellar.expert/explorer/testnet/tx/c3e8c4b19fa9b40288d77330a1a7497b7a43ecc8180bef3f2a874a69129f87a8) |
+| **settle XLM = 0.1180478**, rule `median` of Reflector CEX 0.118427 · Chainlink 0.118048 · RedStone 0.118009, nothing rejected | [139bf49a…](https://stellar.expert/explorer/testnet/tx/139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931) |
+| record_fixing BTC after T | [ef9632f2…](https://stellar.expert/explorer/testnet/tx/ef9632f2e7d8505594bb32be47dfc6409302ab3801b0ba4ea500c0b8bdec890c) |
+| **settle BTC = 45 169.97**, rule `pyth_preferred` (Pyth 45 169.97; Reflector 45 201.14, Chainlink 45 268.12 and RedStone 45 210.81 within 1.5 %) | [a9b64790…](https://stellar.expert/explorer/testnet/tx/a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60) |
+| claim position 1 (XLM put 0.110, OTM): holder 0, 110 USDC back to the maker vault | [bc0f4e64…](https://stellar.expert/explorer/testnet/tx/bc0f4e64b43a22193bb0fc1d0bad31f961f1eebe9ddde03f5841a292fb201424) |
+| claim position 2 (call spread 0.115/0.125): holder 3.0478 USDC = (0.1180478 − 0.115) × 1000, writer 6.9522 | [0a55a9d9…](https://stellar.expert/explorer/testnet/tx/0a55a9d9384c4b52aa5b6c84daab17656f98c6481c7d80f5f3fad41f72b8bc90) |
+| claim position 6 (BTC put, OTM): holder 0, 88 USDC back to the maker vault | [b9a0696d…](https://stellar.expert/explorer/testnet/tx/b9a0696d2c423f0424bd64fa146119ea5bce41eda2dbca88992a5130ea07af95) |
+
+## Multi-maker RFQ (2026-12-17)
+**Done end to end on testnet.**
+
+- **Registry.**
+  - `deployments/makers.json` lists each maker's id, name, operator, address, RFQ URL and strategy.
+  - It is verified against the on-chain `maker_key`: an entry the contract doesn't know is ignored.
+  - The indexer serves it at `GET /makers`, with each maker's on-chain key, vault balances, locked collateral, fills and premium volume (test mode excluded).
+- **Aggregator** (`shared/src/rfq.ts` `RfqAggregator`, `shared/src/makers.ts` `liveAggregator`):
+  - parallel fan-out with a 1.5 s timeout;
+  - local verification of each quote: request match, expiry, maker, market, and the ed25519 signature against the on-chain key;
+  - ranked best first, with a deterministic tie-break;
+  - a 30 s cooldown for makers that time out, fail or forge;
+  - a one-line `why`.
+  - It is used by the agent executor (which logs the winning maker, the losing quotes and the dropped makers) and by `scripts/rfq-fill.ts`.
+- **Makers** (all operated by us, each with its own pm2 process, keys and vault):
+
+| id | process / port | address | quote key identity | strategy |
+|---|---|---|---|---|
+| reference | `quoter` :8783 | GBXDBMMA…7XGA | ombrelle-mm-signer | model, hedged on Noether |
+| mistral | `quoter-mistral` :8785 | GCXNGYEW…AHPC | ombrelle-mistral-signer | 0.6× spread, 0.25× caps, unhedged |
+| sirocco | `quoter-sirocco` :8786 | GASWUNBC…H226 | ombrelle-sirocco-signer | BTC 0.5× / XLM 2× spread, smaller caps, unhedged |
+| maker-min | `node examples/maker-min/maker.ts` :8787 (not under pm2) | GBPKSCWD…DKOF | ombrelle-mmin (same key) | fixed 80 % vol, mid ± 15 %; `enabled: false` |
+
+| What | Tx |
+|---|---|
+| register_maker Mistral / Sirocco / maker-min (admin) | [25a69787…](https://stellar.expert/explorer/testnet/tx/25a6978725715b217fa464bb8953305b83d6bfa888e926fe41324818e97acd5a) / [35a11206…](https://stellar.expert/explorer/testnet/tx/35a1120645ff4a97448021f5c44b625ed512651a7bbaab4a089bf5a9a8d979e7) / [162d1ca3…](https://stellar.expert/explorer/testnet/tx/162d1ca34b47760c60d2ea91f9ebfcfd7deaa31a506159b929e408c4a4419467) |
+| Mistral vault: 15 000 USDC / 500 XLM | [7c75b1a4…](https://stellar.expert/explorer/testnet/tx/7c75b1a43f349accfbde3b5819f0648333508d2a0adce74e22063b496703dcc8) / [0175394b…](https://stellar.expert/explorer/testnet/tx/0175394bdcb615a48eaad7f14070a32c511ab4635230d2b547d973d8c5a65912) |
+| Sirocco vault: 15 000 USDC / 500 XLM | [1d2e1ac9…](https://stellar.expert/explorer/testnet/tx/1d2e1ac9d7e79aefffafe6dbb8977e8c3bae3b548262ec56f8182aeeadbab7a7) / [fce25eb3…](https://stellar.expert/explorer/testnet/tx/fce25eb36a0fea1330bb4efc339b6786bb1fe34afe435b5fe5eaa78d630edd1f) |
+| maker-min vault: 2 000 USDC / 500 XLM | [2a84f103…](https://stellar.expert/explorer/testnet/tx/2a84f10308e80bf956f2a306e5c7b0eb1691c0e973047b270bb0181ba1d5f10e) / [b190caba…](https://stellar.expert/explorer/testnet/tx/b190caba3836b96a8a9ac802b96c80bc5073a310d9077b1059b099e4078f482c) |
+| USDC for the vaults (8000 XLM → ~18 200 USDC each, DEX) | [9f3af91f…](https://stellar.expert/explorer/testnet/tx/9f3af91ff0add14ca455fe6f725383c5a35762cfba6d9ae684b61eac0e740134) · [08bb5a75…](https://stellar.expert/explorer/testnet/tx/08bb5a75b280c4489244707c64103b5a1a849fd328aca87f20b9bde002d5eab0) · [0a7b9be4…](https://stellar.expert/explorer/testnet/tx/0a7b9be4bdf7b4a998f9d8f379beee9b124f1ef7c55aca2d71fd8f8106127d28) |
+| **Direct fill won by Mistral**: 500 XLM put 0.110 (series 39), 0.2671 vs Reference 0.2790, Sirocco 0.3085 | [ceb13d7a…](https://stellar.expert/explorer/testnet/tx/ceb13d7aa4cb253aaa2aabb189c911aaa933229d0a71b92a00b0e9ac02e0b923) |
+| **Direct fill won by Sirocco**: 0.002 BTC put 44 000 (series 99), 0.8229 vs Mistral 0.8274, Reference 0.8456 | [a7078234…](https://stellar.expert/explorer/testnet/tx/a7078234e90ae26de986f74dfa343609153f37b7ae2ed3b98d500aed4f089b35) |
+| **Agent fill won by Mistral**: policy "protect 1500 of my XLM until January 15" bought 250 XLM put, 0.0154 vs Reference 0.0213, Sirocco 0.0361 (gasless, Channels) | [9e5bb65a…](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
+| **Agent fill won by Sirocco**: policy "I hold 0.002 BTC on an exchange… hedge it with BTC puts until January 10" bought 0.002 BTC put, 0.1857 vs Mistral 0.1902, Reference 0.2083 | [42f48a47…](https://stellar.expert/explorer/testnet/tx/42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4) |
+| examples/maker-min quote filled (`ONLY=maker-min node scripts/rfq-fill.ts Put 39 buy 100`) | [6d8203bb…](https://stellar.expert/explorer/testnet/tx/6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf) |
+
+- **Docs:**
+  - `docs/MAKERS.md` "Become a maker" covers the quote format, the domain-separated digest with a test vector, the RFQ HTTP contract, aggregator behaviour, vault deposit/withdraw, risks, and our makers.
+  - The README, `docs/api.md` (`GET /makers`, agent decision shape) and the trust assumptions are updated: registration is admin-gated, and the roadmap is permissionless registration with a bond.
+- **Tests:**
+  - `shared/test/rfq.test.ts` (11): timeouts, cooldown, bad signature, relayed quote from another maker, expired / mismatched quote, priced rejections, best price for buy and sell, ties, disabled makers, registry verification.
+  - Indexer `/makers` test, quoter strategy tests, and the agent test now asserts the winning maker.
+  - The full date test (44 days × 4) includes the new suite.
+- **Decisions:** M1–M5 in `docs/DECISIONS.md`.
+
 ## Overnight run 2026-12-16/17 — progress
 - **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
 - **Phase 2 Indexer**: DONE, running under pm2. API on :8782, shapes in `docs/api.md`, SQLite file `indexer/data/indexer-<market>.sqlite` (one DB per deployment).
@@ -47,11 +107,12 @@ _Last update: 2026-12-17 (overnight session 3). Deadline: 2026-12-29 20:00 UTC._
 
 ## Operating the services (pm2, this Mac)
 ```bash
-pm2 ls                                  # status of keeper / indexer / quoter / agent
+pm2 ls                                  # status of keeper / indexer / agent / quoter (reference) / quoter-mistral / quoter-sirocco
 pm2 logs keeper --lines 50              # live logs (JSON lines); files in keeper/logs/
 curl -s localhost:8781/health           # keeper health (503 if stale or contracts missing)
 curl -s localhost:8782/health           # indexer health;  curl -s localhost:8782/stats
-curl -s localhost:8783/health           # quoter health;   curl -s localhost:8783/book (inventory + hedge)
+curl -s localhost:8783/health           # reference maker; :8785 Mistral, :8786 Sirocco;  curl -s localhost:8783/book (inventory + hedge)
+curl -s localhost:8782/makers           # every maker: on-chain key, vault, fills
 curl -s localhost:8784/health           # agent health;    curl -s localhost:8784/policies
 pm2 restart keeper                      # restart (state in keeper/data/state.json)
 pm2 stop keeper                         # stop;  pm2 start ecosystem.config.cjs --only keeper  to start
@@ -160,7 +221,7 @@ These IDs are also in `deployments/testnet.json`. The maker is `ombrelle-mm` (GB
 | **settle_series**: 0.1129957 = median(Reflector TWAP 0.113033, Chainlink 0.112996, RedStone 0.112941), rule Median, nothing rejected | [01ffb57c…](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | **claim** position 3: holder 0.22044 USDC = (0.1152 − 0.1129957) × 100, writer (maker vault) 11.29956 USDC | [622d8b51…](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 
-Positions 1 and 2 expire 2026-12-17 08:00 UTC. The keeper settles and claims them (see the morning report).
+Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by the keeper (see "Settlement 2026-12-17").
 
 ## External IDs we depend on (testnet)
 - USDC (Circle) SAC `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA` (issuer `GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5`)
@@ -181,6 +242,7 @@ See `docs/architecture.md` → "Divergences from the design".
 ## Next
 1. Front-end (designed separately) on `docs/api.md`: trade (RFQ via the quoter), protect (agent `/intent` → passkey installs rules → activate), dashboard (indexer `/stats`, `/settlements`, quoter `/book`).
 2. Hosting on Aiven: Runtime for keeper / indexer / quoter / agent, PostgreSQL for the indexer (`INDEXER_STORE=postgres` is not implemented yet).
-3. A BTC TEST MODE run end to end with `submit_pyth` (the keeper does it for any BTC expiry with positions; one BTC position now expires 2026-12-17 08:00).
-4. Watch the first days of automatic settlement: `curl -s localhost:8782/settlements`.
-5. Optional: a passkey (WebAuthn verifier) owner for the demo account, created from the front with Smart Account Kit.
+3. ~~BTC settlement with `submit_pyth`~~: done live on 2026-12-17 (rule `pyth_preferred`).
+4. Third-party makers: share `docs/MAKERS.md`; registration stays admin-gated until the bond design (roadmap).
+5. Watch the first days of automatic settlement: `curl -s localhost:8782/settlements`.
+6. Optional: a passkey (WebAuthn verifier) owner for the demo account, created from the front with Smart Account Kit.

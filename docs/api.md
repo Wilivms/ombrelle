@@ -137,8 +137,24 @@ Query parameters: `maker=G...` (default: the deployment's maker) and `include_te
 ```
 `net_size` is the maker's net option exposure per series: positive means long, negative means short. Each spread is split into its two legs.
 
-## Quoter: `http://localhost:8783` (env `QUOTER_PORT`)
-This is the reference market maker (`quoter/`, Python 3.12, FastAPI). Quotes are signed by the maker's quote key and are valid for **30 s**. CORS is `*`.
+### `GET /makers` and `GET /makers/:id`
+Every maker, from the off-chain registry ([`deployments/makers.json`](../deployments/makers.json)) joined with the on-chain registry (`maker` events). `:id` is a maker id or address. Fills and volume exclude test mode.
+```json
+{ "makers": [ {
+  "id": "mistral", "name": "Mistral", "operator": "Ombrelle team (demo maker)", "address": "GCXNG...",
+  "rfq_url": "http://localhost:8785", "enabled": true,
+  "strategy": { "summary": "...", "spread_mult": { "XLM": 0.6, "BTC": 0.6 }, "cap_mult": { "XLM": 0.25, "BTC": 0.25 }, "hedge": false },
+  "on_chain": { "registered": true, "active": true, "pubkey": "34097d35...", "updated_at": "..." },
+  "verified": true,
+  "vault": [ { "token": "USDC", "balance": "14945.2670874", "updated_at": "..." }, { "token": "XLM", "balance": "500.0000000", "updated_at": "..." } ],
+  "locked_as_writer": [ { "token": "USDC", "amount": "55.0000000" } ],
+  "fills": 1, "open_positions": 1, "premium_volume_usdc": "0.2670874", "last_fill_at": "...", "test_fills_excluded": 0 } ],
+  "excludes_test_mode": true }
+```
+`verified` means the maker is in the config **and** the contract holds an active quote key for it. A maker registered on-chain but missing from the config is listed with `id: null`. The RFQ aggregator reads the key with a live `maker_key` call, not from this endpoint.
+
+## Makers (quoter): `http://localhost:8783`, `:8785`, `:8786`
+Each maker is one process of the same server (`quoter/`, Python 3.12, FastAPI), selected by `MAKER_ID` from `deployments/makers.json`. The port comes from the entry's `rfq_url` (or `QUOTER_PORT`). The HTTP contract every maker implements, ours or not, is in [MAKERS.md](MAKERS.md#3-rfq-http-contract). Below, `8783` is the reference maker. Quotes are signed by the maker's quote key and are valid for **30 s**. CORS is `*`.
 
 Unlike the indexer, prices from the quoter are **USD per 1 unit of underlying**, as decimal strings. `premium` is the total, in USDC. The quote object inside a response uses the on-chain shape: 7-dp integer strings, the same as `quoteToJson` in `shared/src/quote.ts`.
 
@@ -281,13 +297,18 @@ Returns the decision log, newest first. Every executor step is logged with its r
 ```json
 { "decisions": [ {
   "ts": 1797468416, "policy": "uuid", "kind": "fill",
-  "reason": "protect 750 of 750 unprotected XLM (target 1250) below 90 % of spot 0.1134; best of 4 quote(s): lowest premium per day (0.0557 USDC/day, 0.0725023 USDC to 2026-12-18T08:00:00.000Z)",
-  "leg": { "side": "buy", "type": "Put", "size": 750 },
-  "chosen": { "series": 23, "expiry": 1797580800, "strike": 0.1, "premium": 0.0725023, "nonce": "1797468408670221" },
-  "alternatives": [ { "series": 37, "expiry": 1797667200, "strike": 0.1, "premium": 0.1625829 },
-                    { "series": 16, "expiry": 1797580800, "strike": 0.1, "premium": null, "error": "series_cap" } ],
-  "tx": "6b518c79...", "via": "channels", "status": "confirmed" } ] }
+  "reason": "protect 250 of 250 unprotected XLM (target 1500) below 90 % of spot 0.1182; best of 5 series: lowest premium per day (0.0154 USDC/day, 0.0153885 USDC to 2026-12-18T08:00:00.000Z); maker: Mistral won: lowest premium 0.0154 USDC of 3 valid quote(s) vs Ombrelle Reference 0.0213, Sirocco 0.0361",
+  "leg": { "side": "buy", "type": "Put", "size": 250 },
+  "chosen": { "series": 23, "expiry": 1797580800, "strike": 0.1, "premium": 0.0153885, "nonce": "...",
+              "maker": "Mistral", "maker_address": "GCXNG...", "why_maker": "Mistral won: lowest premium 0.0154 USDC of 3 valid quote(s) vs ..." },
+  "alternatives": [ { "series": 37, "expiry": 1797667200, "strike": 0.1, "premium": 0.03, "maker": "Mistral",
+                      "quotes": [ { "maker": "Mistral", "premium": 0.03 }, { "maker": "Ombrelle Reference", "premium": 0.04 } ],
+                      "dropped": [ { "maker": "Sirocco", "kind": "timeout", "reason": "no answer within 1500 ms" } ] },
+                    { "series": 16, "expiry": 1797580800, "strike": 0.1, "premium": null, "error": "series_cap",
+                      "quotes": [], "dropped": [ { "maker": "Mistral", "kind": "rejected", "reason": "series_cap: ..." } ] } ],
+  "tx": "9e5bb65a...", "via": "channels", "status": "confirmed" } ] }
 ```
+Every candidate series is quoted by every maker through the shared aggregator ([MAKERS.md](MAKERS.md#3-rfq-http-contract)). The agent picks the series (premium per day, within budget), and the aggregator picks the maker for that series (best price).
 `kind` is one of:
 - `fill`
 - `skip`: nothing to do, with the reason.

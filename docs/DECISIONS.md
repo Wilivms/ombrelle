@@ -166,3 +166,43 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
 ### A15. Listing budget per tick
 - **Choice:** at most 12 `list_series` txs per tick. An unfinished run resumes on the next tick, which happens about a minute later.
 - **Why:** a full re-centred grid can be more than 100 listings (several minutes). Settlement work comes first in each tick, but a long listing run delayed the *next* tick's fixings. The 5-minute fixing cadence in the settlement window must not depend on listing.
+
+## Multi-maker RFQ (2026-12-17)
+
+### M1. The off-chain registry adds endpoints, never keys
+- **Choice:** `deployments/makers.json` holds name, operator, address, RFQ URL and strategy, with no public keys. The aggregator reads each maker's quote key from `maker_key` on the market (re-read every 5 min) and verifies every signature against it. An entry the contract doesn't know is reported as unverified and never polled.
+- **Why:** a wrong config line must not be able to make the agent trust a forged quote. The chain is the only source of keys, and `fill_rfq` checks the same key again.
+- **Alternatives:** keys in the config (two sources of truth); reading makers only from indexer events (the agent would depend on the indexer to trade).
+
+### M2. Aggregator ranking, tie-break and health
+- **Choice:**
+  - **Ranking:** best price for the taker (lowest premium to buy, highest to sell).
+  - **Ties:** the longer `valid_until` first, then the maker id in alphabetical order.
+  - **Timeout:** 1.5 s per maker (`RFQ_TIMEOUT_MS`).
+  - **Cooldown:** a maker that times out, errors at transport level, or returns a quote with a bad signature, a wrong maker or a wrong market is skipped for 30 s.
+  - **Not penalised:** a priced 422 ("no") and an expired or mismatched quote.
+- **Why:**
+  - The order must not depend on arrival time (reproducible decisions).
+  - A longer validity leaves more time to fill.
+  - The cooldown keeps one dead maker from adding 1.5 s to every candidate series of an agent cycle.
+- **Alternatives:** first-come (rewards latency, not price); scoring by fill history (no history yet).
+
+### M3. The agent picks the series, the aggregator picks the maker
+- **Choice:** for each candidate series the aggregator returns the best maker's quote. The planner then compares series by premium per day, within budget, as before. The decision log stores the winner, every maker's quote and the dropped makers with reasons.
+- **Why:** this keeps the planner's economic choice (which expiry and strike) separate from price competition (who sells it cheapest), and both are auditable in the log.
+
+### M4. Our extra makers: one process per maker, strategy as multipliers
+- **Choice:** the same quoter runs once per maker (`MAKER_ID`), with spread and cap multipliers per asset from `makers.json`:
+  - **Mistral:** 0.6× spread, 0.25× caps, unhedged.
+  - **Sirocco:** BTC 0.5× and XLM 2× spread, 0.25× XLM / 0.5× BTC caps, unhedged.
+  - An unhedged strategy is **not** marked degraded; only a maker that is meant to hedge and can't is degraded (×2 spread, ×0.5 caps).
+  - New keys `ombrelle-mistral(-signer)`, `ombrelle-sirocco(-signer)` and `ombrelle-mmin`, with vaults funded via DEX USDC: 15 000 USDC + 500 XLM each, 2 000 USDC for maker-min.
+- **Why:**
+  - Distinct strategies show real competition: Mistral wins XLM until its small caps bind, and Sirocco wins BTC.
+  - Hedging all three on the one Noether test account would mix their deltas, and Noether's faucet is 1000 USDC/day. The smaller caps bound their unhedged risk.
+  - All three are labelled "operated by the Ombrelle team" everywhere.
+- **Alternatives:** separate codebases per maker (duplicated pricing); hedging every maker (shared hedge account, unclear attribution).
+
+### M5. maker-min is registered but not polled by default
+- **Choice:** `examples/maker-min` uses a fixed 80 % vol with mid ± 15 %, and puts and covered calls only. It is registered on-chain and funded (2 000 USDC), and its quote was filled on testnet. Its `makers.json` entry has `enabled: false`, so the agent's aggregator doesn't poll it, and `ONLY=maker-min` forces it in `scripts/rfq-fill.ts`.
+- **Why:** it is a teaching example with a naive model. Left on, it would win most short-dated XLM puts (an 80 % flat vol is cheaper than our GARCH vol near the money) and sell under-priced protection with our money.
