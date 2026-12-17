@@ -1,25 +1,18 @@
 # Own workspace: OZ stellar-accounts 0.8.0 (audited) pins soroban-sdk 28,
-# while the rest of the contracts are on 30 (CLAUDE.md risk 10).
+# while market/oracle_guard are on 30 (CLAUDE.md risk 10). Policies only talk
+# to the smart account through the Policy interface, so the SDK split is safe.
 [workspace]
+resolver = "2"
+members = ["market_limits", "transfer_to"]
 
-[package]
-name = "ombrelle-policy"
-description = "Smart-account policies for the Ombrelle protection agent: market-call limits (rule A) and USDC transfer-to-market (rule B)"
+[workspace.package]
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-publish = false
 
-[lib]
-crate-type = ["lib", "cdylib"]
-doctest = false
-
-[dependencies]
+[workspace.dependencies]
 soroban-sdk = "28"
 stellar-accounts = "=0.8.0"
-
-[dev-dependencies]
-soroban-sdk = { version = "28", features = ["testutils"] }
 
 [profile.release]
 opt-level = "z"
