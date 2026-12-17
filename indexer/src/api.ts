@@ -82,8 +82,31 @@ function positionOut(ctx: Ctx, p: any, series: Map<number, any>) {
     open_tx: p.open_tx,
     claimed_at: p.claimed_at,
     claim_tx: p.claim_tx,
+    ...payoutFields(ctx, p.id),
     test: !!p.test,
   };
+}
+
+/** claim_to (CAP-84) payouts of a position: the owner's payout sent to its own (muxed) address. */
+function payoutRows(ctx: Ctx, positionId: string) {
+  return ctx.store.all<any>("SELECT * FROM payouts WHERE position_id = ? ORDER BY owner", positionId).map((r) => payoutOut(ctx, r));
+}
+function payoutOut(ctx: Ctx, r: any) {
+  return {
+    position: r.position_id,
+    owner: r.owner,
+    payout_to: r.payout_to, // W... (contract + id), M... (account + id) or the plain owner address
+    muxed_id: r.muxed_id, // u64 as a decimal string, null for a plain address
+    amount: dec(r.amount),
+    token: tokenName(ctx, r.token),
+    paid_at: r.paid_at,
+    tx_hash: r.tx_hash,
+  };
+}
+function payoutFields(ctx: Ctx, positionId: string) {
+  const rows = payoutRows(ctx, positionId);
+  // one claim_to per position (only the caller's side is redirected)
+  return { payout_to: rows[0]?.payout_to ?? null, muxed_id: rows[0]?.muxed_id ?? null, muxed_payouts: rows };
 }
 
 function settlementOut(s: any, test: boolean) {
@@ -187,7 +210,10 @@ export function handle(ctx: Ctx, url: URL): Response {
           .all<any>("SELECT * FROM fixings WHERE underlying = ? AND expiry = ? ORDER BY recorded_at, source", a, Number(parts[2]))
           .map((f) => ({ source: SOURCES[f.source], price: dec(f.price_14, 14), price_14: f.price_14, ts: f.ts, recorded_at: f.recorded_at, tx_hash: f.tx_hash }));
         if (!s && fixings.length === 0) return { status: 404, body: { error: "no settlement or fixings" } };
-        return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${parts[2]}`)) : null, fixings } };
+        const payouts = store
+          .all<any>("SELECT p.* FROM payouts p JOIN positions x ON x.id = p.position_id WHERE x.underlying = ? AND x.expiry = ? ORDER BY CAST(p.position_id AS INTEGER)", a, Number(parts[2]))
+          .map((r) => payoutOut(ctx, r));
+        return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${parts[2]}`)) : null, fixings, payouts } };
       }
       let sql = "SELECT * FROM settlements WHERE 1=1";
       const p: any[] = [];
@@ -227,6 +253,39 @@ export function handle(ctx: Ctx, url: URL): Response {
           settled_expiries: settled.filter((s) => !tests.has(`${s.underlying}:${s.expiry}`)).length,
           live_series: store.get<any>("SELECT COUNT(*) AS n FROM series WHERE test = 0 AND expiry > ?", ctx.now())!.n,
           excludes_test_mode: true,
+        },
+      };
+    }
+
+    case "custodians": {
+      // GET /custodians/:address/payouts: claim_to payouts received by one address, totals per client id
+      if (!parts[1] || parts[2] !== "payouts") break;
+      const addr = parts[1];
+      const rows = store.all<any>(
+        `SELECT p.*, x.test AS test FROM payouts p JOIN positions x ON x.id = p.position_id WHERE p.owner = ?${includeTest ? "" : " AND x.test = 0"} ORDER BY p.paid_at, CAST(p.position_id AS INTEGER)`,
+        addr,
+      );
+      const clients = new Map<string, { muxed_id: string | null; payout_to: string; positions: string[]; totals: Record<string, bigint> }>();
+      const totals: Record<string, bigint> = {};
+      for (const r of rows) {
+        const k = r.muxed_id ?? "none";
+        const c = clients.get(k) ?? { muxed_id: r.muxed_id as string | null, payout_to: r.payout_to as string, positions: [] as string[], totals: {} as Record<string, bigint> };
+        const t = tokenName(ctx, r.token);
+        c.positions.push(r.position_id);
+        c.totals[t] = (c.totals[t] ?? 0n) + BigInt(r.amount);
+        totals[t] = (totals[t] ?? 0n) + BigInt(r.amount);
+        clients.set(k, c);
+      }
+      const decs = (o: Record<string, bigint>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, dec(v)]));
+      const byId = [...clients.values()].sort((x, y) => (x.muxed_id === null ? 1 : y.muxed_id === null ? -1 : BigInt(x.muxed_id) < BigInt(y.muxed_id) ? -1 : 1));
+      return {
+        status: 200,
+        body: {
+          custodian: addr,
+          clients: byId.map((c) => ({ muxed_id: c.muxed_id, payout_to: c.payout_to, payouts: c.positions.length, positions: c.positions, totals: decs(c.totals) })),
+          totals: decs(totals),
+          payouts: rows.map((r) => ({ ...payoutOut(ctx, r), test: !!r.test })),
+          excludes_test_mode: !includeTest,
         },
       };
     }
@@ -303,5 +362,5 @@ export function handle(ctx: Ctx, url: URL): Response {
       };
     }
   }
-  return { status: 404, body: { error: "not found", endpoints: ["/health", "/series", "/series/:id", "/expiries", "/positions", "/positions/:id", "/settlements", "/settlements/:asset/:expiry", "/stats", "/makers", "/makers/:id", "/quoter/inventory"] } };
+  return { status: 404, body: { error: "not found", endpoints: ["/health", "/series", "/series/:id", "/expiries", "/positions", "/positions/:id", "/settlements", "/settlements/:asset/:expiry", "/stats", "/makers", "/makers/:id", "/custodians/:address/payouts", "/quoter/inventory"] } };
 }

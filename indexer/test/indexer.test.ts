@@ -7,6 +7,7 @@ import { decode, type RawEvent } from "../src/decode.ts";
 import { SqliteStore } from "../src/store.ts";
 import { dec, handle, type Ctx } from "../src/api.ts";
 import { cursorLedger } from "../src/ingest.ts";
+import { muxedStrkey } from "../../shared/src/muxed.ts";
 
 const NOW = Math.floor(Date.now() / 1000);
 const DAY = 86_400;
@@ -177,6 +178,57 @@ test("makers: config joined with the on-chain registry, vault, fills (test mode 
   assert.deepEqual(ref.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
   assert.equal((handle(ctx, new URL("/makers/ref", "http://x")).body as any).address, MAKER);
   assert.equal(handle(ctx, new URL("/makers/nobody", "http://x")).status, 404);
+});
+
+test("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians/:address/payouts", () => {
+  const { store } = load();
+  const CUST = StrKey.encodeContract(Buffer.alloc(32, 7)); // a custodial smart account
+  const MAX = 0xffff_ffff_ffff_ffffn;
+  const mux = (pos: number, id: bigint | null, amount: bigint) =>
+    ev(MARKET, [sym("muxed_payout"), u64(pos), addr(CUST)], map({ muxed_id: id === null ? xdr.ScVal.scvVoid() : u64(id), amount: i128(amount), token: addr(USDC) }));
+  const claim = (pos: number, h: bigint, w: bigint) =>
+    ev(MARKET, [sym("claim"), u64(pos)], map({ holder: addr(CUST), holder_payout: i128(h), writer: addr(MAKER), writer_payout: i128(w), token: addr(USDC) }));
+  const extra = [
+    series(5, 0, 1, 1_100_000n, TEST_EXP, true), // test-mode put, already expired
+    fill(10, CUST, vec([sym("Put"), u32(5)]), 0, 100n * S, S / 10n, USDC, 11n * S),
+    fill(11, CUST, vec([sym("Put"), u32(5)]), 0, 100n * S, S / 10n, USDC, 11n * S),
+    fill(12, CUST, vec([sym("Put"), u32(5)]), 0, 100n * S, S / 10n, USDC, 11n * S),
+    fill(13, CUST, vec([sym("Put"), u32(1)]), 0, 100n * S, S / 10n, USDC, 11n * S), // non-test
+    mux(10, 1n, 2n * S), claim(10, 2n * S, 9n * S),
+    mux(11, 1n, 3n * S), claim(11, 3n * S, 8n * S),
+    mux(12, MAX, 0n), claim(12, 0n, 11n * S),
+    mux(13, null, S), claim(13, S, 10n * S),
+  ];
+  for (const e of extra) assert.ok(store.apply(e, decode(e)));
+  assert.equal(decode(extra[5])!.kind, "muxed_payout");
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }) };
+  const get = (path: string) => handle(ctx, new URL(path, "http://x")).body as any;
+  const W1 = muxedStrkey(CUST, 1n);
+
+  const p10 = get("/positions/10");
+  assert.equal(p10.payout_to, W1);
+  assert.equal(p10.muxed_id, "1");
+  assert.equal(p10.muxed_payouts[0].amount, "2.0000000");
+  assert.equal(get("/positions/12").muxed_id, MAX.toString(), "u64::MAX survives (stored as text)");
+  assert.equal(get("/positions/13").payout_to, CUST, "plain address: no id");
+  assert.equal(get("/positions/1").payout_to, null, "a plain claim has no muxed payout");
+
+  const det = get(`/settlements/XLM/${TEST_EXP}`);
+  assert.deepEqual(det.payouts.map((x: any) => [x.position, x.muxed_id]), [["10", "1"], ["11", "1"], ["12", MAX.toString()]]);
+
+  // per-id totals; test mode only with include_test=1
+  const all = get(`/custodians/${CUST}/payouts?include_test=1`);
+  assert.deepEqual(all.clients.map((c: any) => [c.muxed_id, c.payouts, c.totals.USDC]), [["1", 2, "5.0000000"], [MAX.toString(), 1, "0.0000000"], [null, 1, "1.0000000"]]);
+  assert.equal(all.clients[0].payout_to, W1);
+  assert.equal(all.totals.USDC, "6.0000000");
+  const live = get(`/custodians/${CUST}/payouts`);
+  assert.deepEqual(live.clients.map((c: any) => c.muxed_id), [null]);
+  assert.equal(live.excludes_test_mode, true);
+  assert.equal(handle(ctx, new URL(`/custodians/${CUST}`, "http://x")).status, 404);
+
+  // idempotent
+  for (const e of extra) assert.equal(store.apply(e, decode(e)), false);
+  assert.equal(get(`/custodians/${CUST}/payouts?include_test=1`).totals.USDC, "6.0000000");
 });
 
 test("series and expiries endpoints", () => {

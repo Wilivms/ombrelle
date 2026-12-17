@@ -3,6 +3,7 @@
 // only touched when that insert actually happened, in the same transaction.
 import { DatabaseSync } from "node:sqlite";
 import type { OmbrelleEvent, RawEvent } from "./decode.ts";
+import { muxedStrkey } from "../../shared/src/muxed.ts";
 
 export interface Meta {
   market: string;
@@ -48,6 +49,10 @@ CREATE TABLE IF NOT EXISTS fixings (
   event_id TEXT PRIMARY KEY, underlying INTEGER NOT NULL, expiry INTEGER NOT NULL, source INTEGER NOT NULL,
   price_14 TEXT NOT NULL, ts INTEGER NOT NULL, recorded_at TEXT NOT NULL, tx_hash TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS fixings_expiry ON fixings (underlying, expiry);
+CREATE TABLE IF NOT EXISTS payouts (
+  position_id TEXT NOT NULL, owner TEXT NOT NULL, muxed_id TEXT, payout_to TEXT NOT NULL, amount TEXT NOT NULL,
+  token TEXT NOT NULL, paid_at TEXT NOT NULL, tx_hash TEXT NOT NULL, PRIMARY KEY (position_id, owner));
+CREATE INDEX IF NOT EXISTS payouts_owner ON payouts (owner);
 CREATE TABLE IF NOT EXISTS makers (maker TEXT PRIMARY KEY, pubkey TEXT NOT NULL, active INTEGER NOT NULL, updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS maker_balances (maker TEXT NOT NULL, token TEXT NOT NULL, balance TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (maker, token));
 `;
@@ -152,6 +157,13 @@ export class SqliteStore implements Store {
         this.run(
           "INSERT INTO fixings (event_id, underlying, expiry, source, price_14, ts, recorded_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
           raw.id, ev.underlying, ev.expiry, ev.source, ev.price.toString(), ev.ts, raw.closedAt, raw.txHash,
+        );
+        break;
+      case "muxed_payout":
+        this.run(
+          "INSERT INTO payouts (position_id, owner, muxed_id, payout_to, amount, token, paid_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+          ev.positionId.toString(), ev.owner, ev.muxedId === null ? null : ev.muxedId.toString(),
+          ev.muxedId === null ? ev.owner : muxedStrkey(ev.owner, ev.muxedId), ev.amount.toString(), ev.token, raw.closedAt, raw.txHash,
         );
         break;
       case "maker":

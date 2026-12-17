@@ -32,6 +32,7 @@ export type OmbrelleEvent =
     }
   | { kind: "settle"; underlying: number; expiry: number; price: bigint; rule: number }
   | { kind: "claim"; positionId: bigint; holder: string; holderPayout: bigint; writer: string; writerPayout: bigint; token: string }
+  | { kind: "muxed_payout"; positionId: bigint; owner: string; muxedId: bigint | null; amount: bigint; token: string }
   | { kind: "maker_funds"; maker: string; token: string; delta: bigint; balance: bigint }
   | { kind: "maker"; maker: string; pubkey: string; active: boolean }
   | { kind: "fixing"; underlying: number; expiry: number; source: number; price: bigint; ts: number }
@@ -86,6 +87,16 @@ export function decode(ev: RawEvent): OmbrelleEvent | null {
         holderPayout: big(d.holder_payout),
         writer: String(d.writer),
         writerPayout: big(d.writer_payout),
+        token: String(d.token),
+      };
+    case "muxed_payout":
+      // claim_to (CAP-84): the owner's payout sent to its own muxed address W.../M... (id null = plain address)
+      return {
+        kind: "muxed_payout",
+        positionId: big(t[1]),
+        owner: String(t[2]),
+        muxedId: d.muxed_id === null || d.muxed_id === undefined ? null : big(d.muxed_id),
+        amount: big(d.amount),
         token: String(d.token),
       };
     case "maker_funds":
