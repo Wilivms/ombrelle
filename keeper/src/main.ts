@@ -35,9 +35,17 @@ async function alert(msg: string, fields: Record<string, unknown>) {
   if (url) await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: json({ text: `ombrelle keeper: ${msg}`, ...fields }) }).catch(() => {});
 }
 
+// accounts that claim their own payouts with claim_to (deployments/testnet-custodian.json)
+function selfClaimAccounts(): string[] {
+  const f = join(ROOT, "deployments", "testnet-custodian.json");
+  if (!existsSync(f)) return [];
+  const c = JSON.parse(readFileSync(f, "utf8"));
+  return c.smart_account ? [c.smart_account] : [];
+}
+
 const chain = new RpcChain(signer("ombrelle-keeper", "KEEPER_SECRET"));
 await chain.connect();
-const keeper = new Keeper(chain, new PythLazer(), DEFAULT_CONFIG, loadState(), (level, msg, fields = {}) =>
+const keeper = new Keeper(chain, new PythLazer(), { ...DEFAULT_CONFIG, selfClaimAccounts: selfClaimAccounts() }, loadState(), (level, msg, fields = {}) =>
   level === "alert" ? void alert(msg, fields) : log(level, msg, fields),
 );
 keeper.lastTick = Math.floor(Date.now() / 1000); // health counts from start

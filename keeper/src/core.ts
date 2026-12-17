@@ -14,6 +14,8 @@ export interface Series {
 export interface PositionInfo {
   id: bigint;
   status: number; // 0 open, 1 claimed
+  holder?: string;
+  writer?: string;
 }
 export interface Tx {
   hash?: string;
@@ -60,6 +62,14 @@ export interface KeeperConfig {
   ttlEverySecs: number;
   /** keep extending records this long after expiry */
   retentionSecs: number;
+  /**
+   * Accounts that claim their own positions with claim_to (CAP-84 muxed
+   * payouts, e.g. a custodian crediting client ids). The keeper leaves their
+   * positions alone for selfClaimGraceSecs after expiry, then claims them
+   * with plain `claim` (paid to the account itself) so nothing stays locked.
+   */
+  selfClaimAccounts: string[];
+  selfClaimGraceSecs: number;
 }
 
 export const DEFAULT_CONFIG: KeeperConfig = {
@@ -76,6 +86,8 @@ export const DEFAULT_CONFIG: KeeperConfig = {
   listingEverySecs: 3600,
   ttlEverySecs: DAY,
   retentionSecs: 60 * DAY,
+  selfClaimAccounts: [],
+  selfClaimGraceSecs: DAY,
 };
 
 export type LogFn = (level: "debug" | "info" | "warn" | "error" | "alert", msg: string, fields?: Record<string, unknown>) => void;
@@ -219,7 +231,7 @@ export class Keeper {
       if (this.pyth.enabled(u) && !this.state.pythDone[k] && now >= t + 5 && now <= t + this.cfg.extendSecs) await this.submitPyth(u, t);
       if (now >= t + this.cfg.finalizeDelaySecs) await this.settle(u, t, now);
     }
-    if (this.state.settled[k]) await this.claimAll(u, t, positions);
+    if (this.state.settled[k]) await this.claimAll(u, t, positions, now);
   }
 
   async fixings(u: number, t: number, now: number) {
@@ -264,12 +276,17 @@ export class Keeper {
     }
   }
 
-  async claimAll(u: number, t: number, positions: bigint[]) {
+  async claimAll(u: number, t: number, positions: bigint[], now: number) {
     const k = key(u, t);
     let open = 0;
+    const self = new Set(this.cfg.selfClaimAccounts);
     for (const id of positions) {
       const p = await this.chain.position(id);
       if (p.status !== 0) continue;
+      if ((self.has(p.holder ?? "") || self.has(p.writer ?? "")) && now < t + this.cfg.selfClaimGraceSecs) {
+        open++; // the owner claims it with claim_to; fall back to claim after the grace period
+        continue;
+      }
       try {
         const r = await this.chain.claim(id);
         this.log("info", "claimed", { position: id, holder: r.holder, writer: r.writer, tx: r.hash });

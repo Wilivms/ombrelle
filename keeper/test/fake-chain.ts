@@ -16,7 +16,7 @@ export class FakeChain implements Chain {
   isAlive = true;
   spots: Record<number, bigint> = { 0: 11_000_000_000_000n, 1: 4_400_000_000_000_000_000n };
   seriesList: Series[] = [];
-  positions = new Map<bigint, { u: number; t: number; status: number }>();
+  positions = new Map<bigint, { u: number; t: number; status: number; holder?: string }>();
   fixings = new Map<string, number[]>(); // record times
   pyth = new Map<string, number>();
   settled = new Map<string, number>(); // settle time
@@ -46,16 +46,17 @@ export class FakeChain implements Chain {
     return { id: s.id, hash: "h" };
   }
   /** simulate a user fill */
-  addPosition(u: number, t: number): bigint {
+  addPosition(u: number, t: number, holder?: string): bigint {
     const id = BigInt(this.positions.size + 1);
-    this.positions.set(id, { u, t, status: 0 });
+    this.positions.set(id, { u, t, status: 0, holder });
     return id;
   }
   async expiryPositions(u: number, t: number) {
     return [...this.positions.entries()].filter(([, p]) => p.u === u && p.t === t).map(([id]) => id);
   }
   async position(id: bigint): Promise<PositionInfo> {
-    return { id, status: this.positions.get(id)!.status };
+    const p = this.positions.get(id)!;
+    return { id, status: p.status, holder: p.holder ?? "GTAKER", writer: "GMAKER" };
   }
   async isSettled(u: number, t: number) {
     return this.settled.has(`${u}:${t}`);

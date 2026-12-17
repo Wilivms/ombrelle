@@ -45,7 +45,7 @@ export class RpcChain implements Chain {
   }
   async position(id: bigint): Promise<PositionInfo> {
     const p: any = await retry("position", () => this.market.read("position", { id }));
-    return { id: BigInt(p.id), status: p.status };
+    return { id: BigInt(p.id), status: p.status, holder: String(p.holder), writer: String(p.writer) };
   }
   async isSettled(u: number, expiry: number) {
     const s = await retry("settlement", () => this.market.read("settlement", { underlying: u, expiry: BigInt(expiry) }));

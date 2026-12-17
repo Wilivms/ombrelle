@@ -79,6 +79,22 @@ test("full lifecycle for the next expiry: fixings in window, pyth at T, settle a
   assert.equal(chain.calls.filter((c, i) => i >= after && !c.startsWith("list")).length, 0, "nothing more to do once done");
 });
 
+test("self-claiming custodians: positions left to claim_to for the grace period, then claimed", async () => {
+  const CUST = "CCUSTODIAN";
+  const { chain, k } = setup(NOW, { ...DEFAULT_CONFIG, listBudgetPerTick: 1_000_000, selfClaimAccounts: [CUST] });
+  await k.tick(NOW);
+  const T = nextExpiry(NOW);
+  const mine = chain.addPosition(0, T, CUST);
+  const other = chain.addPosition(0, T);
+  await run(chain, k, NOW + 60, T + 3600);
+  assert.equal((await chain.position(other)).status, 1, "ordinary positions are claimed as usual");
+  assert.equal((await chain.position(mine)).status, 0, "the custodian's position is left to claim_to");
+  assert.ok(!k.state.done[`0:${T}`], "the expiry is not done while a position is open");
+  await run(chain, k, T + DAY - 600, T + DAY + 600, 300);
+  assert.equal((await chain.position(mine)).status, 1, "claimed with plain claim after the grace period");
+  assert.ok(k.state.done[`0:${T}`]);
+});
+
 test("delayed settlement: keeps recording and retries, then settles", async () => {
   const { chain, k, logs } = setup();
   await k.tick(NOW);
