@@ -2,6 +2,22 @@
 
 _Last update: 2026-12-16 (session 2: contracts + testnet deploy + first RFQ fills). Deadline: 2026-12-29 20:00 UTC._
 
+## Overnight run 2026-12-16/17 — progress
+- **Phase 1 Keeper**: DONE and running under pm2. Next: confirm the 08:00 UTC settlement of positions 1–2 (tx hashes go here).
+- Phase 2 Indexer: pending. Phase 3 Policy spike: pending. Phase 4 Quoter: pending. Phase 5 Agent: pending.
+- Decisions taken alone: `docs/DECISIONS.md`.
+
+## Operating the services (pm2, this Mac)
+```bash
+pm2 ls                                  # status of keeper / indexer / quoter / agent
+pm2 logs keeper --lines 50              # live logs (JSON lines); files in keeper/logs/
+curl -s localhost:8781/health           # keeper health (503 if stale or contracts missing)
+pm2 restart keeper                      # restart (state in keeper/data/state.json)
+pm2 stop keeper                         # stop;  pm2 start ecosystem.config.cjs --only keeper  to start
+node keeper/src/main.ts --once          # one manual tick
+pgrep -fl caffeinate                    # the Mac must not sleep (caffeinate -s)
+```
+
 ## Done
 - **Session 1**: repo, toolchain (stellar CLI 30.0.1, soroban-sdk 30.0.0, rustc 1.100.0, node 25.2.1, libfaketime), identities, recon (`docs/research.md`), architecture (`docs/architecture.md`), oracle poll logs (`docs/data/`).
 - **Decisions D1–D6** from Wiliams recorded in CLAUDE.md and architecture.md. `.env` holds ANTHROPIC_API_KEY, PYTH_API_KEY and CHANNELS_API_KEY (generated this session); `.env.example` lists the names.

@@ -40,6 +40,7 @@ await chain.connect();
 const keeper = new Keeper(chain, new PythLazer(), DEFAULT_CONFIG, loadState(), (level, msg, fields = {}) =>
   level === "alert" ? void alert(msg, fields) : log(level, msg, fields),
 );
+keeper.lastTick = Math.floor(Date.now() / 1000); // health counts from start
 log("info", "keeper started", { keeper: chain.kp.publicKey(), market: chain.d.market, oracle_guard: chain.d.oracle_guard, pyth: new PythLazer().enabled(1) });
 
 async function tick() {
