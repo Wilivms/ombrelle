@@ -18,7 +18,7 @@ interface Fake {
 function fake(id: string): Fake {
   const kp = Keypair.random();
   const acct = Keypair.random().publicKey();
-  return { kp, maker: { id, name: id.toUpperCase(), operator: "test", address: acct, rfq_url: `http://${id}`, strategy: { summary: "" }, pubkey: kp.rawPublicKey() } };
+  return { kp, maker: { id, name: id.toUpperCase(), operator: "test", address: acct, rfq_url: `http://${id}`, strategy: { summary: "" }, pubkey: Buffer.from(kp.rawPublicKey()) } };
 }
 
 function quoteFor(f: Fake, premium: number, over: Partial<Quote> = {}, r = req): RfqResponse {
@@ -177,7 +177,7 @@ test("disabled makers are not polled", async () => {
 test("registry: makers whose on-chain key is missing are unverified, the key comes from chain", async () => {
   const [a, b] = ["alpha", "bravo"].map(fake);
   const configs = [a, b].map(({ maker: { pubkey, ...c } }) => c);
-  const reg = await loadRegistry(async (addr) => (addr === a.maker.address ? a.kp.rawPublicKey() : null), configs);
+  const reg = await loadRegistry(async (addr) => (addr === a.maker.address ? Buffer.from(a.kp.rawPublicKey()) : null), configs);
   assert.deepEqual(reg.makers.map((m) => m.id), ["alpha"]);
   assert.ok(reg.makers[0].pubkey.equals(a.kp.rawPublicKey()));
   assert.deepEqual(reg.unverified.map((u) => u.id), ["bravo"]);

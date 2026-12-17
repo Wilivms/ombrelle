@@ -10,7 +10,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 END=${END:-2027-01-29}
 NODE=$(command -v node)
-SUITES=${SUITES:-"scripts/test/*.test.mjs shared/test/*.test.ts keeper/test/*.test.ts indexer/test/*.test.ts agent/test/*.test.ts"}
+SUITES=${SUITES:-"scripts/test/*.test.mjs scripts/test/*.test.ts shared/test/*.test.ts keeper/test/*.test.ts indexer/test/*.test.ts agent/test/*.test.ts"}
 PY=quoter/.venv/bin/python
 PY_SUITES=${PY_SUITES-"quoter/tests/test_dates.py quoter/tests/test_server.py quoter/tests/test_engine.py"}
 globs=()
