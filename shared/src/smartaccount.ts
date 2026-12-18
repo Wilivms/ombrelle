@@ -155,7 +155,7 @@ export interface Invocation {
   fn: string;
   args: xdr.ScVal[];
 }
-const hostFn = (i: Invocation) =>
+export const hostFn = (i: Invocation) =>
   xdr.HostFunction.hostFunctionTypeInvokeContract(
     new xdr.InvokeContractArgs({ contractAddress: new Address(i.contract).toScAddress(), functionName: i.fn, args: i.args }),
   );

@@ -7,7 +7,8 @@
     "scripts",
     "keeper",
     "indexer",
-    "agent"
+    "agent",
+    "gateway"
   ],
   "engines": {
     "node": ">=24"

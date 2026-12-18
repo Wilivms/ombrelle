@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["shared/src", "shared/test", "scripts/**/*.ts", "examples/**/*.ts", "keeper/src", "keeper/test", "indexer/src", "indexer/test", "agent/src", "agent/test"]
+  "include": ["shared/src", "shared/test", "scripts/**/*.ts", "examples/**/*.ts", "keeper/src", "keeper/test", "indexer/src", "indexer/test", "agent/src", "agent/test", "gateway/src", "gateway/test"]
 }

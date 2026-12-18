@@ -1,0 +1,192 @@
+// Gateway: CORS, per-IP rate limits, body limits, proxying (paths, query,
+// internal token), relay allow-list and /api/status aggregation, against
+// fake upstream services on ephemeral ports.
+import assert from "node:assert/strict";
+import { test, after } from "node:test";
+import { createServer, type Server } from "node:http";
+import { Address, Keypair, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
+import { checkRelay, createGateway, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
+import { clientIp, originMatcher, RateLimiter } from "../src/limits.ts";
+
+const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
+const ACCOUNT = StrKey.encodeContract(Buffer.alloc(32, 2));
+const servers: Server[] = [];
+after(() => servers.forEach((s) => s.close()));
+
+async function listen(handler: (req: any, res: any) => void): Promise<string> {
+  const s = createServer(handler);
+  servers.push(s);
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+  const a = s.address() as any;
+  return `http://127.0.0.1:${a.port}`;
+}
+
+const seen: { path: string; headers: any; body: string }[] = [];
+const echo = (name: string, extra: (path: string) => any = () => ({})) => async (req: any, res: any) => {
+  let body = "";
+  for await (const c of req) body += c;
+  seen.push({ path: `${name}${req.url}`, headers: req.headers, body });
+  const url = new URL(req.url, "http://x");
+  res.writeHead(url.pathname === "/policies/missing/activate" ? 404 : 200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ ok: true, from: name, path: url.pathname, query: url.search, ...extra(url.pathname) }));
+};
+
+let clock = 1_800_000_000_000;
+async function gateway(over: Partial<GatewayConfig> = {}, deps: Partial<Deps> = {}) {
+  const indexer = await listen(echo("indexer", (p) => (p === "/settlements" ? { settlements: [{ asset: "XLM", expiry: 1 }] } : p === "/expiries" ? { expiries: [{ asset: "XLM", expiry: 2 }] } : {})));
+  const agent = await listen(echo("agent", () => ({ active_policies: 1 })));
+  const keeper = await listen(echo("keeper"));
+  const maker = await listen(echo("maker", () => ({ degraded: false })));
+  const cfg: GatewayConfig = {
+    indexerUrl: indexer, agentUrl: agent, keeperUrl: keeper, makerUrls: { ref: maker, down: "http://127.0.0.1:9" },
+    internalToken: "tok", market: MARKET, maxBody: 1024, trustProxy: true,
+    limits: { read: { capacity: 3, perMinute: 60 }, rfq: { capacity: 2, perMinute: 2 }, write: { capacity: 5, perMinute: 5 }, intent: { capacity: 1, perMinute: 1 }, relay: { capacity: 2, perMinute: 2 } },
+    accountFns: DEFAULT_ACCOUNT_FNS, marketFns: DEFAULT_MARKET_FNS, ...over,
+  };
+  const d: Deps = {
+    fetch, now: () => clock, log: () => {},
+    rfq: async (r) => ({ winner: { maker_id: "ref" }, echo: r }),
+    prepareFill: async () => ({ func: "x", auth: [] }),
+    relay: async (_f, _a, inv) => ({ hash: "h", via: "channels", inv }),
+    makers: async () => [{ id: "ref", name: "Ref", address: "GREF", rfq_url: maker }, { id: "down", name: "Down", address: "GDOWN", rfq_url: "http://127.0.0.1:9" }],
+    runway: () => ({ ok: true, days_to_target: 44 }),
+    ...deps,
+  };
+  return listen(createGateway(cfg, d));
+}
+
+let ipN = 0;
+const freshIp = () => `203.0.113.${++ipN}`;
+const call = (base: string, path: string, init: RequestInit & { headers?: Record<string, string> } = {}, ip = freshIp()) =>
+  fetch(base + path, { ...init, headers: { "x-forwarded-for": `1.2.3.4, ${ip}`, ...(init.headers ?? {}) } });
+
+test("CORS: Claude artifact origins and localhost are allowed, others get no CORS headers; preflight", async () => {
+  const gw = await gateway();
+  for (const o of ["https://claude.ai", "https://abc.claude.ai", "https://x-1.claudeusercontent.com", "http://localhost:3000"]) {
+    const r = await call(gw, "/api/indexer/stats", { headers: { origin: o } });
+    assert.equal(r.headers.get("access-control-allow-origin"), o, o);
+  }
+  const bad = await call(gw, "/api/indexer/stats", { headers: { origin: "https://evil.example" } });
+  assert.equal(bad.headers.get("access-control-allow-origin"), null);
+  const sneaky = await call(gw, "/api/indexer/stats", { headers: { origin: "https://claude.ai.evil.example" } });
+  assert.equal(sneaky.headers.get("access-control-allow-origin"), null);
+  const pre = await call(gw, "/api/rfq", { method: "OPTIONS", headers: { origin: "https://abc.claude.ai" } });
+  assert.equal(pre.status, 204);
+  assert.match(pre.headers.get("access-control-allow-methods")!, /POST/);
+  assert.equal((await call(gw, "/api/rfq", { method: "OPTIONS", headers: { origin: "https://evil.example" } })).status, 403);
+  // a write from a foreign origin is refused outright
+  const w = await call(gw, "/api/rfq", { method: "POST", headers: { origin: "https://evil.example", "content-type": "application/json" }, body: "{}" });
+  assert.equal(w.status, 403);
+  assert.ok(originMatcher("https://ombrelle.example,https://*.ombrelle.example")("https://app.ombrelle.example"));
+});
+
+test("rate limit: per IP and per class, 429 with Retry-After, refills over time", async () => {
+  const gw = await gateway();
+  const ip = freshIp();
+  for (let i = 0; i < 3; i++) assert.equal((await call(gw, "/api/indexer/stats", {}, ip)).status, 200);
+  const r = await call(gw, "/api/indexer/stats", {}, ip);
+  assert.equal(r.status, 429);
+  assert.ok(Number(r.headers.get("retry-after")) >= 1);
+  assert.equal((await call(gw, "/api/indexer/stats", {}, freshIp())).status, 200, "another IP is not affected");
+  clock += 60_000; // a minute later the bucket has refilled
+  assert.equal((await call(gw, "/api/indexer/stats", {}, ip)).status, 200);
+  // the spoofable first X-Forwarded-For entry is ignored: the proxy-added last one counts
+  assert.equal(clientIp("6.6.6.6, 10.0.0.7", "127.0.0.1", true), "10.0.0.7");
+  assert.equal(clientIp("6.6.6.6", "127.0.0.1", false), "127.0.0.1");
+  const rl = new RateLimiter({ x: { capacity: 1, perMinute: 1 } }, () => 0);
+  assert.equal(rl.take("x", "a"), null);
+  assert.equal(rl.take("x", "a"), 60);
+});
+
+test("body limit: 413 over maxBody, 400 on bad JSON or bad shape", async () => {
+  const gw = await gateway();
+  const big = JSON.stringify({ instrument: { type: "Put", legs: [1] }, side: "buy", size: "1", pad: "x".repeat(2000) });
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", headers: { "content-type": "application/json" }, body: big })).status, 413);
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", body: "{nope" })).status, 400);
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ side: "buy" }) })).status, 400);
+  const ok = await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [7] }, side: "buy", size: 100 }) });
+  assert.equal(ok.status, 200);
+  assert.deepEqual((await ok.json()).echo, { instrument: { type: "Put", legs: [7] }, side: "buy", size: "100", taker: null });
+});
+
+test("proxying: indexer paths + query, maker read paths, agent with the internal token; unknown paths 404", async () => {
+  const gw = await gateway();
+  const r: any = await (await call(gw, "/api/indexer/positions?account=GABC&limit=5")).json();
+  assert.equal(r.path, "/positions");
+  assert.equal(r.query, "?account=GABC&limit=5");
+  assert.equal((await call(gw, "/api/indexer/admin")).status, 404, "only the read API is proxied");
+  assert.equal(((await (await call(gw, "/api/makers/ref/book")).json()) as any).path, "/book");
+  assert.equal((await call(gw, "/api/makers/ref/rfq")).status, 404, "maker writes go through /api/rfq");
+  assert.equal((await call(gw, "/api/makers/nobody/health")).status, 404);
+  seen.length = 0;
+  const intent = await call(gw, "/api/agent/intent", { method: "POST", body: JSON.stringify({ sentence: "protect half my XLM" }) });
+  assert.equal(intent.status, 200);
+  const fwd = seen.find((s) => s.path === "agent/intent")!;
+  assert.equal(fwd.headers["x-ombrelle-internal"], "tok");
+  assert.deepEqual(JSON.parse(fwd.body), { sentence: "protect half my XLM" });
+  assert.equal((await call(gw, "/api/agent/policies/p1/pause", { method: "POST" })).status, 200);
+  assert.equal((await call(gw, "/api/agent/policies/missing/activate", { method: "POST" })).status, 404, "upstream status passes through");
+  assert.equal((await call(gw, "/api/agent/policies/p1/run", { method: "POST" })).status, 404, "forcing a cycle is not public");
+  assert.equal((await call(gw, "/api/agent/policies/p1/decisions?limit=3")).status, 200);
+  assert.equal((await call(gw, "/nothing")).status, 404);
+  assert.equal((await call(gw, "/api/indexer/stats", { method: "DELETE" })).status, 405);
+});
+
+test("intent is limited harder than reads (one LLM call per token)", async () => {
+  const gw = await gateway();
+  const ip = freshIp();
+  const post = () => call(gw, "/api/agent/intent", { method: "POST", body: JSON.stringify({ sentence: "x" }) }, ip);
+  assert.equal((await post()).status, 200);
+  assert.equal((await post()).status, 429);
+});
+
+const invokeB64 = (contract: string, fn: string) =>
+  xdr.HostFunction.hostFunctionTypeInvokeContract(
+    new xdr.InvokeContractArgs({ contractAddress: new Address(contract).toScAddress(), functionName: fn, args: [nativeToScVal(1, { type: "u64" })] }),
+  ).toXDR("base64");
+
+test("relay: only market fills/claims and smart-account rule management are relayed", async () => {
+  const cfg = { market: MARKET, marketFns: DEFAULT_MARKET_FNS, accountFns: DEFAULT_ACCOUNT_FNS };
+  assert.deepEqual(checkRelay(invokeB64(MARKET, "fill_rfq"), cfg), { contract: MARKET, fn: "fill_rfq" });
+  assert.deepEqual(checkRelay(invokeB64(ACCOUNT, "remove_context_rule"), cfg), { contract: ACCOUNT, fn: "remove_context_rule" });
+  assert.throws(() => checkRelay(invokeB64(MARKET, "set_admin"), cfg), /HTTP 403/);
+  assert.throws(() => checkRelay(invokeB64(ACCOUNT, "transfer"), cfg), /HTTP 403/);
+  assert.throws(() => checkRelay("AAAA", cfg), /HTTP 400/);
+  const gw = await gateway();
+  const ok = await call(gw, "/api/relay", { method: "POST", body: JSON.stringify({ func: invokeB64(MARKET, "claim"), auth: [] }) });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(((await ok.json()) as any).inv, { contract: MARKET, fn: "claim" });
+  const no = await call(gw, "/api/relay", { method: "POST", body: JSON.stringify({ func: invokeB64(StrKey.encodeContract(Buffer.alloc(32, 9)), "transfer"), auth: [] }) });
+  assert.equal(no.status, 403);
+  assert.equal((await call(gw, "/api/relay", { method: "POST", body: JSON.stringify({ func: 1 }) })).status, 400);
+});
+
+test("/api/status aggregates health, last settlement, next expiry, makers online and runway; a dead maker shows offline", async () => {
+  const gw = await gateway();
+  const s: any = await (await call(gw, "/api/status")).json();
+  assert.equal(s.services.indexer.ok, true);
+  assert.equal(s.services.keeper.ok, true);
+  assert.equal(s.services.agent.active_policies, 1);
+  assert.equal(s.makers_online, "1/2");
+  assert.deepEqual(s.makers.map((m: any) => [m.id, m.online]), [["ref", true], ["down", false]]);
+  assert.deepEqual(s.last_settlement, { asset: "XLM", expiry: 1 });
+  assert.deepEqual(s.next_expiry, { asset: "XLM", expiry: 2 });
+  assert.equal(s.runway.days_to_target, 44);
+  assert.equal(s.ok, true);
+  const gw2 = await gateway({ keeperUrl: "http://127.0.0.1:9" }, { runway: () => ({ ok: false }) });
+  const s2: any = await (await call(gw2, "/api/status")).json();
+  assert.equal(s2.services.keeper.ok, false);
+  assert.equal(s2.ok, false);
+});
+
+test("deps errors: a bad quote is a 400, an upstream failure a 502", async () => {
+  const gw = await gateway({}, {
+    prepareFill: async () => { throw Object.assign(new Error("quote check failed"), { name: "QuoteInvalid", problems: ["signature"] }); },
+    rfq: async () => { throw new Error("boom"); },
+  });
+  const r = await call(gw, "/api/fill/prepare", { method: "POST", body: "{}" });
+  assert.equal(r.status, 400);
+  assert.deepEqual(((await r.json()) as any).problems, ["signature"]);
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [1] }, side: "buy", size: 1 }) })).status, 502);
+  assert.equal(Keypair.random().publicKey().length, 56);
+});
