@@ -201,6 +201,15 @@ pub fn settle(env: &Env, i: &Inputs) -> Option<Settlement> {
         a
     };
 
+    // Until T + extend, a settlement without a corroborated Pyth value must
+    // include the Reflector CEX TWAP around T. Without this, whoever calls
+    // `finalize` first (permissionless, from T + finalize_delay) could settle
+    // on push-feed values recorded before T — possibly hours old — before the
+    // TWAP is captured (security review 2026-12-18, SECURITY.md S1).
+    if i.reflector_twap.is_none() && i.now < t.saturating_add(i.extend_secs) {
+        return None;
+    }
+
     // 2. In-window median.
     if let Some(a) = aggregate(env, &primary, i.max_dev_bps) {
         let rule = if a.outlier_dropped {

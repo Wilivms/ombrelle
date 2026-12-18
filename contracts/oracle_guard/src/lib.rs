@@ -219,8 +219,14 @@ fn empty_fixing(env: &Env) -> FixingData {
 }
 
 /// Insert keeping the list sorted by `ts`, unique, bounded and relevant.
-fn insert_obs(list: &mut Vec<SourceValue>, v: SourceValue, min_ts: u64) -> bool {
+/// Settlement only reads the latest value at or before T and the earliest
+/// one after T, so after T only that earliest value is kept: later updates
+/// cannot push the pre-T value out of the bounded list (SECURITY.md S2).
+fn insert_obs(list: &mut Vec<SourceValue>, v: SourceValue, min_ts: u64, expiry: u64) -> bool {
     if v.price <= 0 || v.ts < min_ts || list.iter().any(|o| o.ts == v.ts) {
+        return false;
+    }
+    if v.ts > expiry && list.iter().any(|o| o.ts > expiry && o.ts < v.ts) {
         return false;
     }
     let mut idx = list.len();
@@ -463,12 +469,12 @@ impl OracleGuard {
         let mut added = 0u32;
         let mut events: Vec<SourceValue> = Vec::new(&env);
         if let Some(v) = read_chainlink(&env, &cfg, &a) {
-            if v.ts <= now && insert_obs(&mut data.chainlink, v.clone(), min_ts) {
+            if v.ts <= now && insert_obs(&mut data.chainlink, v.clone(), min_ts, expiry) {
                 events.push_back(v);
             }
         }
         if let Some(v) = read_redstone(&env, &cfg, &a) {
-            if v.ts <= now && insert_obs(&mut data.redstone, v.clone(), min_ts) {
+            if v.ts <= now && insert_obs(&mut data.redstone, v.clone(), min_ts, expiry) {
                 events.push_back(v);
             }
         }

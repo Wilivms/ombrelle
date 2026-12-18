@@ -1133,3 +1133,32 @@ fn every_day_until_2027_01_29() {
         PositionStatus::Claimed
     );
 }
+
+// S3: an expiry's position list is stored in pages of 200, so a fill never
+// rewrites an entry that grows without bound; the view concatenates pages.
+#[test]
+fn expiry_position_list_is_paged() {
+    let m = setup();
+    m.env.cost_estimate().budget().reset_unlimited();
+    let id = m.put(1_000_000);
+    let mut ids = std::vec::Vec::new();
+    for _ in 0..450 {
+        let q = m.quote(Instrument::Put(id), Side::TakerBuys, 10 * S, 0);
+        ids.push(m.fill(&q));
+    }
+    let (u, e) = (Underlying::Xlm, EXP);
+    assert_eq!(m.market.expiry_positions_pages(&u, &e), 3);
+    assert_eq!(m.market.expiry_positions_page(&u, &e, &0).len(), 200);
+    assert_eq!(m.market.expiry_positions_page(&u, &e, &1).len(), 200);
+    assert_eq!(m.market.expiry_positions_page(&u, &e, &2).len(), 50);
+    let all = m.market.expiry_positions(&u, &e);
+    assert_eq!(all.len(), 450);
+    for (i, pid) in ids.iter().enumerate() {
+        assert_eq!(all.get(i as u32).unwrap(), *pid);
+    }
+    // TTL extension reaches every page; claims still work across pages
+    m.market.extend_ttl(&soroban_sdk::vec![&m.env, id], &soroban_sdk::vec![&m.env]);
+    m.settle_at(900_000_000_000);
+    // put 0.10 × 10 XLM settled at 0.009: holder 0.91 USDC, writer 0.09 of the 1 USDC collateral
+    assert_eq!(m.market.claim(&ids[449]), (9_100_000, 900_000));
+}

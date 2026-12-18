@@ -37,6 +37,9 @@ const BALANCE_TTL: u32 = 120 * DAY_LEDGERS;
 const INSTANCE_THRESHOLD: u32 = 30 * DAY_LEDGERS;
 const INSTANCE_TTL: u32 = 60 * DAY_LEDGERS;
 const QUOTE_DOMAIN: &[u8] = b"ombrelle.quote.v1";
+/// Position ids per storage page of an expiry's position list. Bounds the
+/// entry each fill rewrites (SECURITY.md S3).
+const POSITIONS_PAGE: u32 = 200;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -225,6 +228,25 @@ enum DataKey {
     Maker(Address),
     Balance(Address, Address),
     Nonce(Address, u64),
+    /// Pages 1.. of an expiry's position ids (page 0 is `ExpiryPositions`).
+    ExpiryPositionsPage(Underlying, u64, u32),
+    /// Number of pages of an expiry's position ids (absent = 1).
+    ExpiryPositionsPages(Underlying, u64),
+}
+
+fn positions_page_key(u: Underlying, expiry: u64, page: u32) -> DataKey {
+    if page == 0 {
+        DataKey::ExpiryPositions(u, expiry)
+    } else {
+        DataKey::ExpiryPositionsPage(u, expiry, page)
+    }
+}
+
+fn positions_pages(env: &Env, u: Underlying, expiry: u64) -> u32 {
+    env.storage()
+        .persistent()
+        .get(&DataKey::ExpiryPositionsPages(u, expiry))
+        .unwrap_or(1)
 }
 
 // ------------------------------------------------------------------ events
@@ -951,12 +973,22 @@ impl Market {
         let key = DataKey::Position(id);
         env.storage().persistent().set(&key, &pos);
         bump_until(&env, &key, s.expiry);
-        let list_key = DataKey::ExpiryPositions(s.underlying, s.expiry);
+        // append to the last page of this expiry's position list
+        let mut pages = positions_pages(&env, s.underlying, s.expiry);
+        let mut list_key = positions_page_key(s.underlying, s.expiry, pages - 1);
         let mut list: Vec<u64> = env
             .storage()
             .persistent()
             .get(&list_key)
             .unwrap_or(Vec::new(&env));
+        if list.len() >= POSITIONS_PAGE {
+            list_key = positions_page_key(s.underlying, s.expiry, pages);
+            list = Vec::new(&env);
+            pages += 1;
+            let pk = DataKey::ExpiryPositionsPages(s.underlying, s.expiry);
+            env.storage().persistent().set(&pk, &pages);
+            bump_until(&env, &pk, s.expiry);
+        }
         list.push_back(id);
         env.storage().persistent().set(&list_key, &list);
         bump_until(&env, &list_key, s.expiry);
@@ -1044,10 +1076,15 @@ impl Market {
                 .persistent()
                 .get::<_, Series>(&DataKey::Series(id))
             {
+                let pages = positions_pages(&env, s.underlying, s.expiry);
+                for p in 1..pages {
+                    bump_until(&env, &positions_page_key(s.underlying, s.expiry, p), s.expiry);
+                }
                 for k in [
                     DataKey::Series(id),
                     DataKey::ExpirySeries(s.underlying, s.expiry),
                     DataKey::ExpiryPositions(s.underlying, s.expiry),
+                    DataKey::ExpiryPositionsPages(s.underlying, s.expiry),
                     DataKey::Settled(s.underlying, s.expiry),
                     DataKey::OpenInterest(id),
                     DataKey::SeriesIndex(s.underlying, s.kind, s.strike, s.expiry),
@@ -1093,11 +1130,23 @@ impl Market {
             .get(&DataKey::ExpirySeries(underlying, expiry))
             .unwrap_or(Vec::new(&env))
     }
+    /// Every position id of `(underlying, expiry)`, all pages concatenated.
     pub fn expiry_positions(env: Env, underlying: Underlying, expiry: u64) -> Vec<u64> {
+        let mut out = Vec::new(&env);
+        for p in 0..positions_pages(&env, underlying, expiry) {
+            out.append(&Self::expiry_positions_page(env.clone(), underlying, expiry, p));
+        }
+        out
+    }
+    /// One page (≤ 200 ids) of `(underlying, expiry)`'s position ids, and the page count.
+    pub fn expiry_positions_page(env: Env, underlying: Underlying, expiry: u64, page: u32) -> Vec<u64> {
         env.storage()
             .persistent()
-            .get(&DataKey::ExpiryPositions(underlying, expiry))
+            .get(&positions_page_key(underlying, expiry, page))
             .unwrap_or(Vec::new(&env))
+    }
+    pub fn expiry_positions_pages(env: Env, underlying: Underlying, expiry: u64) -> u32 {
+        positions_pages(&env, underlying, expiry)
     }
     pub fn position(env: Env, id: u64) -> Result<Position, Error> {
         env.storage()

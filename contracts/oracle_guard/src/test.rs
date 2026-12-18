@@ -445,6 +445,75 @@ fn push_value_after_t_is_not_used_in_primary_window() {
 }
 
 #[test]
+fn no_early_settlement_on_push_feeds_without_the_twap() {
+    // S1: Reflector has no bucket at T yet; Chainlink and RedStone hold
+    // values from 5 h before T that agree with each other. Settling on them
+    // at T + 120 would let the first caller pick a stale source set.
+    let f = setup();
+    f.reflector(T - 3600, T - 1800, XLM_14); // nothing in [T - 30 min, T]
+    f.chainlink(pct(XLM_14, -100), T - 5 * 3600);
+    f.redstone(pct(XLM_14, -100), T - 5 * 3600);
+    f.record(T - 1000);
+    f.at(T + 120);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable))
+    );
+    f.at(T + 3600);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable))
+    );
+    // once the TWAP is there, the median uses it
+    f.reflector(T - 1800, T, XLM_14);
+    f.at(T + 3700);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.rule, SettlementRule::Median);
+    assert!(s.used.iter().any(|v| v.source == Source::ReflectorCex));
+}
+
+#[test]
+fn push_feeds_alone_settle_after_the_extended_window() {
+    // Reflector down around T: the push-feed median is accepted from T + extend (2 h).
+    let f = setup();
+    f.chainlink(XLM_14, T - 600);
+    f.redstone(pct(XLM_14, 20), T - 300);
+    f.record(T - 200);
+    f.at(T + 7199);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable))
+    );
+    f.at(T + 7200);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.rule, SettlementRule::Median);
+    assert_eq!(s.used.len(), 2);
+}
+
+#[test]
+fn updates_after_t_cannot_evict_the_pre_t_value() {
+    // S2: the per-source list is bounded (24). Only the first value after T is
+    // kept, so a burst of later updates leaves the value at or before T.
+    let f = setup();
+    f.reflector(T - 3600, T, XLM_14);
+    f.chainlink(XLM_14, T - 600);
+    f.redstone(XLM_14, T - 600);
+    f.record(T - 500);
+    for k in 1..40u64 {
+        f.redstone(pct(XLM_14, 900), T + k * 10);
+        f.record(T + k * 10 + 1);
+    }
+    let rs = f.guard.fixing(&Underlying::Xlm, &T).redstone;
+    assert_eq!(rs.len(), 2, "pre-T value + first post-T value");
+    assert_eq!(rs.get(0).unwrap().ts, T - 600);
+    assert_eq!(rs.get(1).unwrap().ts, T + 10);
+    f.at(T + 600);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.rule, SettlementRule::Median);
+    assert_eq!(s.price, XLM_14);
+}
+
+#[test]
 fn outlier_source_is_dropped() {
     let f = setup();
     f.reflector(T - 3600, T, XLM_14);
