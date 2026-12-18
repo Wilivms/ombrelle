@@ -116,7 +116,7 @@ def deribit_points(rows: list[dict], now: float) -> dict[int, tuple[float, list[
 def build_btc_surface(now: float | None = None) -> BtcSurface:
     now = chain.now() if now is None else now
     rows = HTTP.get("https://www.deribit.com/api/v2/public/get_book_summary_by_currency", params={"currency": "BTC", "kind": "option"}).json()["result"]
-    slices = []
+    slices, fits = [], {}
     for e, (F, ks, ivs) in sorted(deribit_points(rows, now).items()):
         if len(ks) < 5 or e - now > 45 * 86400:
             continue
@@ -124,6 +124,14 @@ def build_btc_surface(now: float | None = None) -> BtcSurface:
         s = svi.fit(np.array(ks), np.array(ivs), T)
         if s.is_valid():
             slices.append((e, s))
+            fits[e] = fit_error(s, ks, ivs)
     if not slices:
         raise RuntimeError("no valid BTC SVI slice from Deribit")
-    return BtcSurface(slices=slices, asof=now, source=f"deribit {len(rows)} option marks, {len(slices)} expiries")
+    return BtcSurface(slices=slices, asof=now, source=f"deribit {len(rows)} option marks, {len(slices)} expiries", fit=fits)
+
+
+def fit_error(s: svi.Svi, ks: list[float], ivs: list[float]) -> dict:
+    """SVI vol vs the Deribit mark vols it was fitted on, in vol points (0.01 = 1 vol pt)."""
+    err = np.array([s.vol(k) - iv for k, iv in zip(ks, ivs)])
+    return {"n": len(ks), "rmse_vol": float(np.sqrt(np.mean(err**2))), "max_abs_vol": float(np.max(np.abs(err))),
+            "k_range": [float(min(ks)), float(max(ks))]}

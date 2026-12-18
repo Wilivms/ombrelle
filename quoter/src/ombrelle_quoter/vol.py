@@ -59,6 +59,8 @@ class BtcSurface:
     asof: float = 0.0
     floor: float = 0.20
     source: str = "deribit"
+    # per expiry: fit error against the Deribit marks it was fitted on (vol points)
+    fit: dict[int, dict] = field(default_factory=dict)
 
     def _w(self, k: float, expiry: int, now: float) -> float:
         T = max((expiry - now) / YEAR_SECS, 1e-6)
@@ -84,6 +86,6 @@ class BtcSurface:
     def describe(self) -> dict:
         return {
             "model": "svi-per-expiry (deribit)",
-            "slices": [{"expiry": e, "a": s.a, "b": s.b, "rho": s.rho, "m": s.m, "s": s.s, "atm_vol": s.vol(0.0)} for e, s in self.slices],
+            "slices": [{"expiry": e, "a": s.a, "b": s.b, "rho": s.rho, "m": s.m, "s": s.s, "atm_vol": s.vol(0.0), **({"fit": self.fit[e]} if e in self.fit else {})} for e, s in self.slices],
             "asof": self.asof, "source": self.source,
         }

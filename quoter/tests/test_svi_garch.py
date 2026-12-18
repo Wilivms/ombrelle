@@ -38,6 +38,19 @@ def test_svi_fit_recovers_a_known_slice():
     assert max(abs(fit.vol(float(x)) - true.vol(float(x))) for x in k) < 2e-3
 
 
+def test_fit_error_reports_vol_points_against_the_marks():
+    from ombrelle_quoter.marketdata import fit_error
+    true = svi.Svi(a=0.002, b=0.05, rho=-0.3, m=0.01, s=0.08, T=7 / 365)
+    k = [float(x) for x in np.linspace(-0.3, 0.3, 11)]
+    marks = [true.vol(x) for x in k]
+    e = fit_error(true, k, marks)
+    assert e["n"] == 11 and e["rmse_vol"] < 1e-12 and e["k_range"] == [-0.3, 0.3]
+    bumped = marks[:5] + [marks[5] + 0.02] + marks[6:]  # one mark 2 vol pts off
+    e2 = fit_error(true, k, bumped)
+    assert abs(e2["max_abs_vol"] - 0.02) < 1e-12
+    assert abs(e2["rmse_vol"] - 0.02 / math.sqrt(11)) < 1e-12
+
+
 def _simulate(omega, alpha, beta, n, seed=7):
     rng = np.random.default_rng(seed)
     v = omega / (1 - alpha - beta)
