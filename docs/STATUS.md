@@ -1,6 +1,51 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-18 (session 4, back end moved to Aiven Runtime). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-18 (session 5, run E: upgrade, judge onboarding, calibration, option tokens). Deadline: 2026-12-29 20:00 UTC._
+
+## Run E (2026-12-18 →): upgrade, judge onboarding, calibration, option tokens
+Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
+
+**Phase 0: in-place upgrade (S1–S3), done 2026-12-18 ~14:40 UTC**
+- Pre-checks: no fixing window open (next was XLM 2026-12-19 08:00), every past expiry settled, policy WASMs unchanged.
+- Rollback target (pre-upgrade WASM): market `db6d739cacde143b6e4f8cdc52935ca518835e27fe5bf50ac375486dd04c6434`, oracle_guard `966b3e427f049f4e1bae816c249a555fd61355c0fda211d1da282101a595a2ea`.
+- Upgrade (`scripts/deploy.sh`, same IDs):
+  - oracle_guard → `b51d6617…` in tx [09e38305…](https://stellar.expert/explorer/testnet/tx/09e383058aba021d3cc067cff21fadbd9a727caecabf3c217dd4850eb363e523);
+  - market → `679a0a49…` in tx [06855ac7…](https://stellar.expert/explorer/testnet/tx/06855ac7559a6058ba3242bac211b14eb0468922f0cab6a75c822f36bcae0a42).
+- Before and after: `scripts/chain-state.ts` dumped the market from chain (192 series, 20 positions, 5 settled expiries, OI, maker vaults, balances, config, params). The two dumps are identical (E1).
+- End-to-end check on the new WASM, settled by the **Aiven keeper** (`custodian-demo.ts --new --keeper-settles`, E2). TEST series 193–195, T = 2026-12-18 15:20 UTC:
+  - fills, through Channels:
+    - [be9242eb…](https://stellar.expert/explorer/testnet/tx/be9242eb90946412a2f2fa17dbce2d492c96e23cc010331ead998a69f331e475)
+    - [442909d0…](https://stellar.expert/explorer/testnet/tx/442909d0dd37749c7d731235e2c406694dd3d462d74e292912fa75648d1a1fe2)
+    - [44c136c7…](https://stellar.expert/explorer/testnet/tx/44c136c780508d0e3943060b5013944b04e564073d7e5c1a8eff876db8c19f77)
+    - classic position 24: [1e0efca9…](https://stellar.expert/explorer/testnet/tx/1e0efca95387caacd5585e406c90655d03b1fbebf9673a071a2cca8472d305bf)
+  - S1: an early `settle_series` (simulated at T+6 s) was refused with oracle_guard `TooEarly` (#12);
+  - the keeper settled at T+130 s on the median of the complete Reflector CEX TWAP, Chainlink and RedStone (0.116179), tx [a5d32995…](https://stellar.expert/explorer/testnet/tx/a5d3299502da7aa038274c9943b41c6a1b0a710e28f8b1191380284619096600);
+  - claim_to to the custodian's muxed ids 1, 2 and 3:
+    - [f8f6fe9f…](https://stellar.expert/explorer/testnet/tx/f8f6fe9f293501e5fc5cbc6872dd1fb650a3ad173ec2eaeca9bb0a0d0f1cf0b8)
+    - [0f222722…](https://stellar.expert/explorer/testnet/tx/0f2227224c220be827b833e602f36e93d60aa656356fbaee3282d19c12a07cf3)
+    - [32e1f77f…](https://stellar.expert/explorer/testnet/tx/32e1f77f176cf214cb5b8b0eb2fd15e9a78b1a97b8345b486006f5fa85baf2dd)
+  - the keeper's plain claim of position 24: [7547f423…](https://stellar.expert/explorer/testnet/tx/7547f423e08c666fabf45d791431457942d039b20eea73e46fb216c8210ea9f0).
+  - The record is in `deployments/testnet-custodian.json`. No rollback was needed.
+- Hedge fix (E3), deployed to mm-reference:
+  - Noether position 22708 was closed in [1b8294db…](https://stellar.expert/explorer/testnet/tx/1b8294dbfe20081cdf32dbee13f9f56f9101324f286c4e28d7e6fa342097ff35).
+  - The new XLM short, 22718 (335.75 XLM, equal to the book delta), was opened in [08df9574…](https://stellar.expert/explorer/testnet/tx/08df95744d23acb56e0f033047e2a03df339a7961ce54bd83b933ec38b7a198a).
+- Pending: the 2026-12-19 08:00 UTC series is the first real expiry on the new WASM; its settlement tx goes in the Aiven section below.
+
+**Phase 1: judge onboarding, live on the Aiven gateway**
+- `POST /api/faucet` gives 20 XLM + 100 Circle test USDC (E4). The treasury `GBTR7YRQ7XLF6AN3ZYJJP6GS6F4NBCJEH6JVIG2GZOYD3R47SJ4LZTPL` refills itself (E5) and appears in `/api/status` → runway.
+- Classic wallets (E6): `/api/faucet/trustline`, `/api/tx/prepare`, `/api/tx/submit`. See docs/api.md → "Onboarding: two ways to trade".
+- Live smoke test on Aiven (`scripts/wallet-smoke.ts`), new wallet `GDXWSDBF…4XER`:
+  - faucet XLM, trustline, faucet USDC;
+  - RFQ, then the fill [b110a14e…](https://stellar.expert/explorer/testnet/tx/b110a14e0fe5dc3eaf538890f66bd5183232162e8a82e62c33a686cc161936c2), signed by the wallet itself (Mistral won);
+  - a second faucet call returned 429 `already_claimed`.
+
+**Phase 2: calibration report**
+- `node scripts/calibration.ts` writes `docs/calibration.md` and `docs/data/calibration.json` (inputs in E7). A compact version is served at `GET /api/calibration`, refreshed every 6 h.
+- First report: 17 fills and 20 RFQs.
+  - Reference maker P&L: options +4.79, hedge +2.11 (Noether test USDC).
+  - Mistral wins 80 % of best quotes.
+  - SVI RMSE 0.75 vol pts against the Deribit marks.
+- Caveats are at the top of the report.
 
 ## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
 - **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
@@ -10,7 +55,7 @@ _Last update: 2026-12-18 (session 4, back end moved to Aiven Runtime). Deadline:
 - **First settlement by the Aiven keeper alone:** XLM 2026-12-19 08:00 UTC (series 16 and the open positions). Tx hash: _pending, to be added after the window_.
 - Runway (`scripts/runway.ts`, also in `/api/status`): every account lasts past 2027-01-31 with no manual refill. The tightest is admin, 68 days at 140 XLM/day. The keeper tops up with friendbot daily.
 - Redeploy drill on a local quickstart network passed (982 s): deploy, register makers, fund, list, fill, settle, claim. See `scripts/drill-local.sh` and DEPLOY.md.
-- Security review: `SECURITY.md`. Fixes S1 (oracle_guard settles without the Reflector TWAP only after T+extend), S2 (first post-T push value kept) and S3 (paged expiry position lists) are in commit 538e9c4, with tests. **The testnet contracts still run the previous WASM.** The in-place upgrade (`scripts/deploy.sh`) waits for Wiliams's approval.
+- Security review: `SECURITY.md`. Fixes S1 (oracle_guard settles without the Reflector TWAP only after T+extend), S2 (first post-T push value kept) and S3 (paged expiry position lists) are in commit 538e9c4, with tests. They have been live on testnet since the 2026-12-18 in-place upgrade (run E, above).
 - Snapshot: `scripts/export-snapshot.ts` → `docs/data/snapshot.json` (committed once, after the Aiven-alone settlement).
 - Decisions: `docs/DECISIONS.md` → "Aiven Runtime migration and hardening", Aiven D1–D13.
 
@@ -283,7 +328,6 @@ Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by t
 See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
-- Approve the in-place testnet upgrade of market + oracle_guard (S1–S3 fixes): `scripts/deploy.sh`.
 - Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next

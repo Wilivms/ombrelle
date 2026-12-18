@@ -87,7 +87,16 @@ False positives, rejected with evidence:
 - **Settlement-price truncation from 14 to 7 decimals.** It shifts the price by at most 1e-7 USD, the same for every party; not exploitable.
 - **The admin can register a key for a maker address and spend its vault.** This is not a separate bug: the admin can also upgrade the contract. It is covered by the trusted-admin limitation below.
 
-**Deployment status of the fixes:** merged and tested. The in-place upgrade of the testnet `market` and `oracle_guard` (same addresses, same storage) waits for Wiliams' approval. Until then, the deployed contracts behave as before. docs/STATUS.md records the upgrade tx hashes once it has run.
+**Deployment status of the fixes:** live on testnet since 2026-12-18 (in-place upgrade, same addresses, same storage).
+- Upgrade txs:
+  - oracle_guard → WASM `b51d6617…`, tx `09e383058aba021d3cc067cff21fadbd9a727caecabf3c217dd4850eb363e523`;
+  - market → WASM `679a0a49…`, tx `06855ac7559a6058ba3242bac211b14eb0468922f0cab6a75c822f36bcae0a42`.
+- The chain state was dumped before and after the upgrade, and the dumps are identical.
+- Rollback target: market `db6d739c…`, oracle_guard `966b3e42…`. It was not needed.
+- Post-upgrade check, TEST series of 2026-12-18 15:20 UTC:
+  - an early settlement was refused with `TooEarly` (S1);
+  - the hosted keeper settled at T+130 s with the complete TWAP, then claimed.
+- Details are in docs/STATUS.md → "Run E".
 
 ## Known limitations
 
