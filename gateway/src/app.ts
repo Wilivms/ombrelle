@@ -5,6 +5,7 @@
 //   GET  /api/makers                     registry + live health of each maker
 //   GET  /api/makers/:id/<health|book|model|surface>
 //   POST /api/rfq                        ask every maker, verify every quote against its on-chain key, rank
+//   GET  /api/rfqs[?since=&limit=]       every RFQ the gateway ran and each maker's answer (takers pseudonymised)
 //   POST /api/fill/prepare               build fill_rfq for a verified quote, return the auth entries to sign
 //   POST /api/relay                      submit a user-signed market / smart-account call (Channels, gasless)
 //   POST /api/tx/prepare                 classic wallets: a market call as a full transaction, source = the wallet
@@ -22,6 +23,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { FaucetError, type Faucet } from "./faucet.ts";
+import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
@@ -60,6 +62,7 @@ export interface Deps {
   /** submit a signed transaction that checkSubmit accepted */
   submitTx?(tx: Transaction): Promise<any>;
   faucet?: Faucet;
+  rfqLog?: RfqLog;
   trustlineXdr?(address: string): Promise<string>;
   now(): number;
   log(event: string, fields: Record<string, unknown>): void;
@@ -200,6 +203,13 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       limit("read", ip);
       if (area === "status") return { status: 200, body: await status() };
       if (area === "indexer" && INDEXER_PATHS.has(rest[0] ?? "")) return upstream(cfg.indexerUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search);
+      if (area === "rfqs" && rest.length === 0) {
+        if (!deps.rfqLog) throw new HttpError(404, { error: "not_found" });
+        const since = Number(url.searchParams.get("since") ?? 0);
+        const lim = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit") ?? 1000)));
+        if (!Number.isFinite(since) || !Number.isFinite(lim)) throw new HttpError(400, { error: "bad_request", detail: "since (unix seconds), limit (≤ 5000)" });
+        return { status: 200, body: { rfqs: await deps.rfqLog.since(since, lim) } };
+      }
       if (area === "makers" && rest.length === 0) return { status: 200, body: { makers: await makersStatus() } };
       if (area === "makers" && rest.length === 2 && MAKER_PATHS.has(rest[1])) {
         const base = cfg.makerUrls[rest[0]];
@@ -219,7 +229,10 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         const b = await readBody(req, cfg.maxBody);
         if (!b?.instrument?.type || !Array.isArray(b.instrument.legs) || !["buy", "sell"].includes(b.side) || !(Number(b.size) > 0))
           throw new HttpError(400, { error: "bad_request", detail: "{ instrument: { type, legs }, side: buy|sell, size, taker? }" });
-        return { status: 200, body: await deps.rfq({ instrument: b.instrument, side: b.side, size: String(b.size), taker: b.taker ?? null }) };
+        const rq = { instrument: b.instrument, side: b.side, size: String(b.size), taker: b.taker ?? null };
+        const res = await deps.rfq(rq);
+        if (deps.rfqLog) await deps.rfqLog.add(toRecord(rq, res, Math.floor(deps.now() / 1000))).catch((e) => deps.log("rfq_log_failed", { error: String(e?.message ?? e).slice(0, 200) }));
+        return { status: 200, body: res };
       }
       if (area === "fill" && rest[0] === "prepare") {
         limit("write", ip);

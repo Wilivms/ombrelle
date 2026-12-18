@@ -16,6 +16,7 @@ import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/
 import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
+import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
 import { DEFAULT_FAUCET, Faucet, MemoryFaucetStore, PgFaucetStore, type FaucetConfig } from "./faucet.ts";
 import { prepareWalletTx, submitWalletTx, swapXlmToUsdc, treasuryChain, trustlineXdr, USDC_ASSET_ID } from "./treasury.ts";
 import { Horizon } from "@stellar/stellar-sdk";
@@ -47,6 +48,7 @@ const treasury = process.env.TREASURY_SECRET ? Keypair.fromSecret(process.env.TR
 if (treasury && treasury.publicKey() !== treasuryAddress) throw new Error("TREASURY_SECRET does not match faucet_treasury in deployments/testnet-accounts.json");
 const faucetCfg: FaucetConfig = { ...DEFAULT_FAUCET, dailyCap: Number(process.env.FAUCET_DAILY_CAP ?? DEFAULT_FAUCET.dailyCap) };
 const faucetStore = db ? await PgFaucetStore.open(db) : new MemoryFaucetStore();
+const rfqLog = db ? await PgRfqLog.open(db) : new MemoryRfqLog();
 const faucet = treasury ? new Faucet(faucetCfg, faucetStore, treasuryChain(treasury, d.usdc, d.xlm), () => Math.floor(Date.now() / 1000)) : undefined;
 let runway: Runway | null = null;
 async function refreshRunway() {
@@ -119,6 +121,7 @@ const handler = createGateway(
     makers: async () => makerCfg,
     runway: () => runway ?? { pending: true, note: "first computation running" },
     faucet,
+    rfqLog,
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
     prepareTx: prepareWalletTx,
     submitTx: submitWalletTx,

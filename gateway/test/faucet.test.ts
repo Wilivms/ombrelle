@@ -264,3 +264,40 @@ test("runway: faucet treasury rows, friendbot top-up and DEX swap triggers", () 
   assert.match(row(busy, "USDC").action, /swap XLM -> USDC/);
   assert.deepEqual(busy.manual_refills, []);
 });
+
+// ---------------------------------------------------------- RFQ log
+test("RFQ log: every /api/rfq is recorded with each maker's answer, takers pseudonymised; GET /api/rfqs", async () => {
+  const { MemoryRfqLog, PgRfqLog, pseudonym } = await import("../src/rfqlog.ts");
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { fromPglite } = await import("../../shared/src/db.ts");
+  for (const log of [new MemoryRfqLog(), await PgRfqLog.open(await fromPglite(new PGlite()))]) {
+    const taker = G();
+    const h = createGateway(
+      { indexerUrl: "http://127.0.0.1:9", agentUrl: "http://127.0.0.1:9", makerUrls: {}, market: MARKET, maxBody: 4096, trustProxy: true, accountFns: [], marketFns: DEFAULT_MARKET_FNS },
+      {
+        fetch, now: () => T0 * 1000, log: () => {}, prepareFill: async () => ({}), relay: async () => ({}), makers: async () => [], runway: () => ({}),
+        rfq: async () => ({
+          winner: { maker_id: "mistral" },
+          quotes: [{ maker_id: "mistral", premium: "0.0026", unit_price: "0.00026" }, { maker_id: "reference", premium: "0.0032", unit_price: "0.00032" }],
+          dropped: [{ makerId: "sirocco", makerName: "Sirocco", kind: "timeout", reason: "no answer within 4000 ms" }],
+        }),
+        rfqLog: log,
+      },
+    );
+    const s = createServer(h);
+    servers.push(s);
+    await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+    const base = `http://127.0.0.1:${(s.address() as any).port}`;
+    const r = await post(base, "/api/rfq", { instrument: { type: "Put", legs: [39] }, side: "buy", size: 10, taker });
+    assert.equal(r.status, 200);
+    const got = await (await fetch(`${base}/api/rfqs?since=${T0 - 10}`)).json();
+    assert.equal(got.rfqs.length, 1);
+    const rec = got.rfqs[0];
+    assert.equal(rec.winner, "mistral");
+    assert.deepEqual(rec.quotes.map((q: any) => q.maker), ["mistral", "reference"]);
+    assert.deepEqual(rec.dropped, [{ maker: "sirocco", kind: "timeout", reason: "no answer within 4000 ms" }]);
+    assert.equal(rec.taker, pseudonym(taker));
+    assert.ok(!JSON.stringify(got).includes(taker), "the taker never appears in clear");
+    assert.equal((await (await fetch(`${base}/api/rfqs?since=${T0 + 10}`)).json()).rfqs.length, 0);
+  }
+});
