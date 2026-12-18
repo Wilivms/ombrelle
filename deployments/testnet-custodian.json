@@ -138,6 +138,174 @@
       ],
       "settlement_price": 0.117076,
       "claimed": true
+    },
+    {
+      "expiry": 1797607200,
+      "expiry_iso": "2026-12-18T15:20:00.000Z",
+      "spot": 0.11669373294408,
+      "legs": [
+        {
+          "client_id": "1",
+          "floor_pct": 1.02,
+          "size": "100",
+          "strike": 0.119,
+          "series": 193,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAAECJ4",
+          "list_tx": "976e454786f153801e61d7408a94fa897d04dc6d0f0359519eb17d615a723347",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.2652 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.2652312"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.2652312",
+          "fill_tx": "be9242eb90946412a2f2fa17dbce2d492c96e23cc010331ead998a69f331e475",
+          "fill_via": "channels",
+          "position": "21",
+          "payout": 0.28211,
+          "claim_tx": "f8f6fe9f293501e5fc5cbc6872dd1fb650a3ad173ec2eaeca9bb0a0d0f1cf0b8"
+        },
+        {
+          "client_id": "2",
+          "floor_pct": 1,
+          "size": "100",
+          "strike": 0.1166,
+          "series": 194,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAAJT24",
+          "list_tx": "ca9667f2ee3b76d74d490cbc4ab1f1ebaae7ccf8862d7afd76efa2d463eb5418",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.0254 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.0254391"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.0254391",
+          "fill_tx": "442909d0dd37749c7d731235e2c406694dd3d462d74e292912fa75648d1a1fe2",
+          "fill_via": "channels",
+          "position": "22",
+          "payout": 0.04211,
+          "claim_tx": "0f2227224c220be827b833e602f36e93d60aa656356fbaee3282d19c12a07cf3"
+        },
+        {
+          "client_id": "3",
+          "floor_pct": 0.98,
+          "size": "100",
+          "strike": 0.1143,
+          "series": 195,
+          "payout_to": "WCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDIAAAAAAAAAAAANDL4",
+          "list_tx": "6f7e26cca944d149c73089c75349623c255698559708dfa917549a8945806549",
+          "rfq": {
+            "why": "maker-min (example) won: lowest premium 0.0000 USDC of 1 valid quote(s) (only valid quote); dropped: Mistral (rejected test_series), Ombrelle Reference (rejected test_series), Sirocco (rejected test_series)",
+            "quotes": [
+              {
+                "maker": "maker-min (example)",
+                "premium": "0.0000041"
+              }
+            ],
+            "dropped": [
+              {
+                "maker": "Mistral",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Ombrelle Reference",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              },
+              {
+                "maker": "Sirocco",
+                "kind": "rejected",
+                "reason": "test_series: TEST MODE series are not quoted"
+              }
+            ]
+          },
+          "maker": "maker-min (example)",
+          "premium": "0.0000041",
+          "fill_tx": "44c136c780508d0e3943060b5013944b04e564073d7e5c1a8eff876db8c19f77",
+          "fill_via": "channels",
+          "position": "23",
+          "payout": 0,
+          "claim_tx": "32e1f77f176cf214cb5b8b0eb2fd15e9a78b1a97b8345b486006f5fa85baf2dd"
+        }
+      ],
+      "classic": {
+        "position": "24",
+        "series": 193,
+        "holder": "ombrelle-user1",
+        "fill_tx": "1e0efca95387caacd5585e406c90655d03b1fbebf9673a071a2cca8472d305bf",
+        "claim_tx": "7547f423e08c666fabf45d791431457942d039b20eea73e46fb216c8210ea9f0",
+        "holder_payout": "0.2821100",
+        "writer_payout": "11.6178900"
+      },
+      "probes": [
+        {
+          "t_rel": -57,
+          "outcome": "NotExpired (#17) in settle_series",
+          "fixing": {
+            "twap": 0,
+            "buckets": 0,
+            "chainlink": 1,
+            "redstone": 2
+          }
+        },
+        {
+          "t_rel": 6,
+          "outcome": "oracle_guard TooEarly (#12)",
+          "fixing": {
+            "twap": 0,
+            "buckets": 0,
+            "chainlink": 1,
+            "redstone": 2
+          }
+        }
+      ],
+      "settle_tx": null,
+      "settled_by": null,
+      "settlement_price": 0.1161789,
+      "claimed": true
     }
   ],
   "txs": {

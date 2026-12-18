@@ -187,6 +187,10 @@ if (KEEPER_SETTLES && !(await settled())) {
         outcome = `would settle at ${Number(r.price) / 1e7} (${JSON.stringify(r.rule)})`;
       } catch (e) {
         outcome = String((e as Error).message).replace(/\s+/g, " ").slice(0, 120);
+        // settle_series forwards oracle_guard's errors under their own codes,
+        // which the market's error table would mislabel (guard #12 = TooEarly).
+        const code = Number(/#(\d+)/.exec(outcome)?.[1]);
+        if (code && code !== 17 && GUARD_ERRORS[code]) outcome = `oracle_guard ${GUARD_ERRORS[code]} (#${code})`;
       }
       if (outcome !== last) {
         const fx = await guard.read("fixing", { underlying: 0, expiry: BigInt(round.expiry) }).catch(() => null);
