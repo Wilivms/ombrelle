@@ -18,6 +18,9 @@ class FakeVenue(HedgeVenue):
         return [p for p in self.pos if p.asset == asset]
 
     def open(self, asset, delta, price):
+        # Noether is one-way per asset: opening against an open position fails with NetsToZero (#91)
+        if any(p.asset == asset and p.delta * delta < 0 for p in self.pos):
+            raise RuntimeError("HostError: Error(Contract, #91)")
         self._id += 1
         p = HedgePosition(self.name, self._id, asset, delta, abs(delta) * price, abs(delta) * price / 2, price)
         self.pos.append(p)
@@ -68,3 +71,24 @@ def test_picks_cheapest_available_and_degrades_when_none():
     assert b.opened and not a.opened and not c.opened
     rec = Hedger([FakeVenue(available=False)], CFG).rebalance("XLM", 5_000.0)
     assert rec["degraded"] is True
+
+
+def test_shrinking_a_hedge_never_opens_against_an_open_position():
+    # short 5000, book delta falls to 2000: the short is larger than the trade,
+    # so it is closed and a smaller short reopened (Noether has no partial close)
+    v = FakeVenue()
+    h = Hedger([v], CFG)
+    h.rebalance("XLM", 5_000.0)
+    rec = h.rebalance("XLM", 2_000.0)
+    assert rec["reason"] == "rebalanced"
+    assert v.closed == [1] and v.opened[-1] == -2_000.0
+    assert sum(p.delta for p in v.pos) == -2_000.0
+
+
+def test_mixed_sides_are_unwound_before_opening():
+    v = FakeVenue()
+    v.pos = [HedgePosition("fake", 7, "XLM", 3_000.0, 339.0, 169.5, 0.113), HedgePosition("fake", 8, "XLM", -10_000.0, 1130.0, 565.0, 0.113)]
+    v._id = 8
+    Hedger([v], CFG).rebalance("XLM", 5_000.0)  # current -7000, target -5000
+    assert all(p.delta < 0 for p in v.pos)
+    assert sum(p.delta for p in v.pos) == -5_000.0

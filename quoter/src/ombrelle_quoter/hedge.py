@@ -116,8 +116,13 @@ class NoetherVenue(HedgeVenue):
     def positions(self, asset: str) -> list[HedgePosition]:
         if not self.market:
             self._contracts()
+        # The chain is the source of truth: an open whose result was lost (RPC
+        # timeout after submit) would otherwise stay invisible, and every later
+        # open would fail with NetsToZero (#91).
+        pk = self.kp.public_key
+        on_chain = [int(i) for i in chain.read(self.market, "get_trader_position_ids", [Address(pk).to_xdr_sc_val()], pk) or []]
         out, alive = [], []
-        for pid in self._ids:
+        for pid in sorted(set(self._ids) | set(on_chain)):
             p = chain.read(self.market, "get_position", [scval.to_uint64(pid)], self.kp.public_key)
             if not p:
                 continue  # closed or liquidated
@@ -207,13 +212,17 @@ class Hedger:
             rec["reason"] = "within band"
             self.last[asset] = rec
             return rec
-        # close positions on the wrong side first (largest first), then open the rest
-        for p in sorted(pos, key=lambda p: -abs(p.delta)):
-            if p.delta * diff < 0 and abs(p.delta) <= abs(diff) + 1e-12:
-                if not dry_run:
-                    h = next(v for v in self.venues if v.name == p.venue).close(p, px)
-                    rec["actions"].append({"close": p.id, "delta": p.delta, "tx": h})
-                diff -= -p.delta
+        # Venues are one-way per asset (Noether rejects an open against an open
+        # position with NetsToZero, #91) and close whole positions only. So close
+        # every position on the other side of the trade still needed; closing one
+        # can flip that side, so repeat until none is left.
+        open_pos = sorted(pos, key=lambda p: -abs(p.delta))
+        while (p := next((p for p in open_pos if p.delta * diff < 0), None)) is not None:
+            if not dry_run:
+                h = next(v for v in self.venues if v.name == p.venue).close(p, px)
+                rec["actions"].append({"close": p.id, "delta": p.delta, "tx": h})
+            open_pos.remove(p)
+            diff += p.delta
         if abs(diff) * px >= self.cfg.min_trade_usd:
             if dry_run:
                 rec["actions"].append({"open": diff})
