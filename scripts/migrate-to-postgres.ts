@@ -5,6 +5,7 @@
 //
 //   DATABASE_URL=... node scripts/migrate-to-postgres.ts                     # everything
 //   DATABASE_URL=... node scripts/migrate-to-postgres.ts --only keeper,agent # at cutover, after `pm2 stop keeper agent`
+//   DATABASE_URL=... node scripts/migrate-to-postgres.ts --reverse --only keeper,agent,quoter # rollback to the Mac (files saved as .bak first)
 //
 // What moves:
 //   indexer  indexer/data/indexer-<market>.sqlite → schema idx_<market>, every table + the ingest cursor
@@ -12,8 +13,8 @@
 //   agent    agent/data/policies.json + decisions.jsonl → agent_policies, agent_decisions
 //   quoter   quoter/data/noether-positions.json   → kv (maker:reference, noether_positions)
 // Logs stay on the Mac: hosted services log to stdout (Aiven console).
-import { existsSync, readFileSync } from "node:fs";
-import { join } from "node:path";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { loadDeployment, loadEnv, ROOT } from "../shared/src/chain.ts";
 import { connectPg, Kv } from "../shared/src/db.ts";
 import { PgStore, schemaFor, SqliteStore, TABLES } from "../indexer/src/store.ts";
@@ -27,6 +28,38 @@ const only = new Set(onlyArg > 0 ? process.argv[onlyArg + 1].split(",") : ["inde
 const force = process.argv.includes("--force");
 const d = loadDeployment();
 const report: Record<string, unknown> = {};
+
+// ---------------------------------------------------------------- reverse (rollback to the Mac)
+// Postgres → local files for keeper, quoter and agent; each local file is first
+// saved as <file>.bak. Run with keeper/agent/reference maker stopped everywhere.
+if (process.argv.includes("--reverse")) {
+  const db = await connectPg(url);
+  const save = (file: string, text: string) => {
+    if (existsSync(file)) copyFileSync(file, file + ".bak");
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, text);
+    return file.replace(ROOT + "/", "");
+  };
+  if (only.has("keeper")) {
+    const st = await (await Kv.open(db, "keeper")).get("state");
+    report.keeper = st === undefined ? "nothing in Postgres" : save(join(ROOT, "keeper", "data", "state.json"), JSON.stringify(st, null, 1));
+  }
+  if (only.has("quoter")) {
+    const ids = await (await Kv.open(db, "maker:reference")).get("noether_positions");
+    report.quoter = ids === undefined ? "nothing in Postgres" : save(join(ROOT, "quoter", "data", "noether-positions.json"), JSON.stringify(ids));
+  }
+  if (only.has("agent")) {
+    const src = await (await PgBackend.open(db)).load();
+    const dir = join(ROOT, "agent", "data");
+    report.agent = {
+      policies: [src.policies.length, save(join(dir, "policies.json"), JSON.stringify(src.policies, null, 2))],
+      decisions: [src.decisions.length, save(join(dir, "decisions.jsonl"), src.decisions.map((x) => JSON.stringify(x)).join("\n") + (src.decisions.length ? "\n" : ""))],
+    };
+  }
+  await db.close();
+  console.log(JSON.stringify(report, null, 1));
+  process.exit(0);
+}
 
 // ---------------------------------------------------------------- indexer
 if (only.has("indexer")) {

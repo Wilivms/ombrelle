@@ -3,7 +3,7 @@
 These shapes are a contract with the front end: the front is built from them. A change here must be made in the code (`indexer/src/api.ts`, `agent/src/api.ts`) and in this file together.
 
 ## Conventions
-- **JSON**, `GET` only on the indexer, CORS `*`.
+- **JSON**. In production everything goes through the gateway (`/api/...`); the services' own ports are internal.
 - **Amounts and prices are decimal strings**, never floats.
   - Amounts and strikes have 7 decimals, the on-chain precision (`"110.0000000"`).
   - Oracle prices have 14 decimals (`"0.11299568962037"`). The raw integer is also in `*_14` fields.
@@ -11,6 +11,45 @@ These shapes are a contract with the front end: the front is built from them. A 
 - **Times**: expiries are unix seconds plus `expiry_iso`. Ledger times are ISO strings (`listed_at`, `opened_at`, ...).
 - **TEST MODE**: test-mode series, their positions and their settlements are excluded everywhere unless `?include_test=1`. Every series, position and settlement carries `test: boolean`. `/stats` never includes them.
 - **Tx hashes** are hex. Explorer link: `https://stellar.expert/explorer/testnet/tx/<hash>`.
+
+## Public gateway — `https://merry-measured-bulldog.eur-1.aiven.app`
+
+The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted on Aiven Runtime, docs/DEPLOY.md). It proxies the read APIs below and owns every write: the Channels API key, the fallback fee payer and the agent's internal token stay server-side, so no key ever reaches a browser.
+
+| Route | What |
+|---|---|
+| `GET /api/status` | aggregated health of every service, last settlement (sources + median), next expiry, makers online, fund runway (below) |
+| `GET /api/indexer/<health\|series\|expiries\|positions\|settlements\|stats\|makers\|custodians\|quoter>[/…]` | the indexer API of this file, same query parameters |
+| `GET /api/makers`, `GET /api/makers/:id/<health\|book\|model\|surface>` | maker registry + live health, and each maker's read endpoints |
+| `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every maker, verifies each signed quote against the maker's on-chain key, returns `winner`, `quotes`, `dropped`, `why` |
+| `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
+| `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed |
+| `POST /api/agent/intent` | `{sentence}` → structured policy (LLM) |
+| `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|pause\|cancel>` | protection-agent policies |
+
+- **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
+- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay 5/min, agent intent 3/min (burst 5).
+- **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
+- Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
+
+### `GET /api/status`
+Cached 15 s.
+```json
+{ "ok": true, "time": "2026-12-18T10:35:00.000Z", "market": "C...",
+  "services": { "gateway": {"ok": true}, "indexer": {"ok": true, "latest_ledger": 6313052, "last_ingest": 1797588917, "latency_ms": 12},
+                "keeper": {"ok": true, "last_tick_age_s": 14}, "agent": {"ok": true, "active_policies": 4, "last_cycle": "..."} },
+  "makers_online": "3/3",
+  "makers": [ {"id": "reference", "name": "Ombrelle Reference", "address": "G...", "enabled": true, "online": true, "degraded": true, "latency_ms": 90, "error": null} ],
+  "last_settlement": { "asset": "XLM", "expiry": 1797580800, "price": "0.11730903000000", "rule": "median", "used": [ {"source": "reflector_cex", "price": "...", "ts": 1797580800} ], "rejected": [], "tx_hash": "..." },
+  "next_expiry": { "asset": "XLM", "expiry": 1797667200, "expiry_iso": "2026-12-19T08:00:00.000Z", "series": 16 },
+  "runway": { "computed_at": "...", "target": "2027-01-31T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [],
+              "rows": [ { "id": "keeper", "kind": "fee_payer", "account": "G...", "asset": "XLM", "balance": 9959.83, "burn_per_day": 13.39,
+                          "basis": "fees it paid over 72 h (40.17 XLM)", "days": 743.5, "lasts_until": "2028-12-...", "reaches_target": true, "action": null } ] } }
+```
+- `ok` is true when every service is up and the runway reaches the target.
+- Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies) and the Noether hedge collateral. `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
+
+The sections below describe each service's own API (local ports in development).
 
 ## Indexer — `http://localhost:8782` (env `INDEXER_PORT`)
 
