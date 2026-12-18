@@ -1,0 +1,267 @@
+// Fund runway: how many days each account's balance lasts at its current
+// burn, and whether that reaches the target date (end of January 2027, the
+// judging period). Used by scripts/runway.ts and the gateway's /api/status.
+//
+// Burn, per account kind:
+//   fee payers (XLM)   fees this account paid itself over the last 72 h (Horizon fee_charged)
+//   maker vaults       realised option P&L over the last 7 days (premiums in, payouts out), when negative
+//   agent accounts     the weekly premium caps of its active policies (worst case), / 7
+//   Noether collateral balance change since a snapshot ≥ 20 h old (gateway database), else unmeasured
+//
+// XLM fee payers are topped up automatically from friendbot (a throwaway
+// account is funded, then merged into the target: no secret involved).
+// Testnet USDC can't be minted by a script (Circle faucet, captcha): those
+// rows say exactly what to refill by hand.
+import { Account, Address, Horizon, Keypair, Networks, Operation, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
+
+export const TARGET_ISO = "2027-01-31T23:59:59Z";
+export const TARGET = Date.parse(TARGET_ISO) / 1000;
+export const HORIZON = process.env.HORIZON_URL ?? "https://horizon-testnet.stellar.org";
+export const FRIENDBOT = process.env.FRIENDBOT_URL ?? "https://friendbot.stellar.org";
+const XLM_RESERVE = 5; // base reserve + a few entries, never spendable
+
+export interface AccountsFile {
+  fee_payers: { id: string; address: string; role: string }[];
+  noether?: { id: string; address: string; token: string; role: string };
+  agent_accounts: { id: string; address: string; role: string }[];
+}
+
+export interface Observations {
+  now: number; // unix seconds
+  feePayers: { id: string; address: string; role: string; xlm: number | null; fees72h: number }[];
+  makers: { id: string; name: string; address: string; vault: Record<string, number>; net7d: Record<string, number> }[];
+  agentAccounts: { id: string; address: string; role: string; usdc: number | null; weeklyCap: number; spent7d: number; activePolicies: number }[];
+  noether?: { address: string; balance: number | null; before?: { balance: number; at: number } };
+}
+
+export interface RunwayRow {
+  account: string;
+  id: string;
+  kind: "fee_payer" | "maker_vault" | "agent_account" | "noether_collateral";
+  asset: "XLM" | "USDC" | "Noether USDC";
+  balance: number | null;
+  burn_per_day: number;
+  basis: string;
+  days: number | null; // null = no burn: lasts indefinitely
+  lasts_until: string | null;
+  reaches_target: boolean;
+  action: string | null;
+}
+
+export interface Runway {
+  computed_at: string;
+  target: string;
+  days_to_target: number;
+  ok: boolean;
+  rows: RunwayRow[];
+  manual_refills: string[];
+}
+
+const round = (x: number, dp = 2) => Math.round(x * 10 ** dp) / 10 ** dp;
+
+/** Pure: observations → runway table. */
+export function computeRunway(o: Observations, target = TARGET): Runway {
+  const daysToTarget = Math.max(0, (target - o.now) / 86_400);
+  const rows: RunwayRow[] = [];
+  const row = (r: Omit<RunwayRow, "days" | "lasts_until" | "reaches_target" | "action">, usable: number | null, action: (short: boolean) => string | null) => {
+    const days = r.burn_per_day > 0 && usable !== null ? Math.max(0, usable) / r.burn_per_day : null;
+    const reaches = r.balance === null ? false : days === null || days >= daysToTarget;
+    rows.push({
+      ...r,
+      balance: r.balance === null ? null : round(r.balance, 4),
+      burn_per_day: round(r.burn_per_day, 4),
+      days: days === null ? null : round(days, 1),
+      lasts_until: days === null ? null : new Date((o.now + days * 86_400) * 1000).toISOString(),
+      reaches_target: reaches,
+      action: action(!reaches),
+    });
+  };
+  for (const f of o.feePayers) {
+    row(
+      { account: f.address, id: f.id, kind: "fee_payer", asset: "XLM", balance: f.xlm, burn_per_day: f.fees72h / 3, basis: `fees it paid over 72 h (${round(f.fees72h, 4)} XLM)` },
+      f.xlm === null ? null : f.xlm - XLM_RESERVE,
+      (short) => (f.xlm === null ? "account missing: fund it with friendbot" : short ? "automatic friendbot top-up (gateway, daily)" : null),
+    );
+  }
+  for (const m of o.makers) {
+    for (const asset of ["USDC", "XLM"] as const) {
+      const bal = m.vault[asset];
+      if (bal === undefined) continue;
+      const net = m.net7d[asset] ?? 0;
+      row(
+        {
+          account: m.address, id: `${m.id} vault`, kind: "maker_vault", asset, balance: bal, burn_per_day: net < 0 ? -net / 7 : 0,
+          basis: `realised option P&L over 7 days: ${net >= 0 ? "+" : ""}${round(net, 4)} ${asset}`,
+        },
+        bal,
+        (short) => (short ? `deposit ${asset} into ${m.name}'s vault (maker_deposit, docs/MAKERS.md §4); testnet USDC from https://faucet.circle.com or the DEX (scripts/get-usdc.sh)` : null),
+      );
+    }
+  }
+  for (const a of o.agentAccounts) {
+    row(
+      {
+        account: a.address, id: a.id, kind: "agent_account", asset: "USDC", balance: a.usdc, burn_per_day: a.weeklyCap / 7,
+        basis: `weekly premium caps of ${a.activePolicies} active polic${a.activePolicies === 1 ? "y" : "ies"} (${round(a.weeklyCap, 4)} USDC/week; spent ${round(a.spent7d, 4)} in 7 days)`,
+      },
+      a.usdc,
+      (short) => (short ? `send USDC to the smart account ${a.address} (Circle faucet https://faucet.circle.com, or a transfer from ombrelle-user1)` : null),
+    );
+  }
+  if (o.noether) {
+    const n = o.noether;
+    const measured = n.before && n.balance !== null && o.now - n.before.at >= 20 * 3600;
+    const burn = measured ? Math.max(0, (n.before!.balance - n.balance!) / ((o.now - n.before!.at) / 86_400)) : 0;
+    row(
+      {
+        account: n.address, id: "noether collateral", kind: "noether_collateral", asset: "Noether USDC", balance: n.balance, burn_per_day: burn,
+        basis: measured ? `balance change since ${new Date(n.before!.at * 1000).toISOString()}` : "not measured yet (needs a snapshot ≥ 20 h old)",
+      },
+      n.balance,
+      (short) => (short ? "claim Noether test USDC from Noether's faucet for the hedge account (B5)" : null),
+    );
+  }
+  const manual = rows.filter((r) => !r.reaches_target && r.kind !== "fee_payer" && r.action).map((r) => `${r.id} (${r.account}): ${r.action}`);
+  return {
+    computed_at: new Date(o.now * 1000).toISOString(),
+    target: TARGET_ISO,
+    days_to_target: round(daysToTarget, 1),
+    ok: rows.every((r) => r.reaches_target),
+    rows,
+    manual_refills: manual,
+  };
+}
+
+// ------------------------------------------------------------------ I/O
+
+const getJson = async (url: string, headers: Record<string, string> = {}) => {
+  const r = await fetch(url, { headers: { "user-agent": "ombrelle-runway", ...headers }, signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`${url.split("?")[0]} → ${r.status}`);
+  return r.json() as Promise<any>;
+};
+
+/** XLM balance (null if the account doesn't exist) and the fees it paid itself since `since`. */
+export async function feePayerObservation(address: string, now: number, horizon = HORIZON) {
+  const r = await fetch(`${horizon}/accounts/${address}`, { signal: AbortSignal.timeout(15_000) });
+  if (r.status === 404) return { xlm: null, fees72h: 0 };
+  const acct: any = await r.json();
+  const xlm = Number(acct.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0);
+  let fees = 0;
+  let url: string | null = `${horizon}/accounts/${address}/transactions?order=desc&limit=200`;
+  const since = now - 72 * 3600;
+  for (let page = 0; url && page < 10; page++) {
+    const j: any = await getJson(url);
+    const recs: any[] = j._embedded?.records ?? [];
+    let older = false;
+    for (const t of recs) {
+      if (Date.parse(t.created_at) / 1000 < since) {
+        older = true;
+        break;
+      }
+      if ((t.fee_account ?? t.source_account) === address) fees += Number(t.fee_charged) / 1e7;
+    }
+    url = older || recs.length < 200 ? null : j._links?.next?.href ?? null;
+  }
+  return { xlm, fees72h: fees };
+}
+
+/** Realised option P&L per maker over 7 days, from the indexer's positions. */
+export function makerNet7d(positions: any[], maker: string, now: number): Record<string, number> {
+  const since = now - 7 * 86_400;
+  const net: Record<string, number> = {};
+  const add = (asset: string, v: number) => (net[asset] = (net[asset] ?? 0) + v);
+  for (const p of positions) {
+    const opened = Date.parse(p.opened_at) / 1000;
+    if (opened >= since) add("USDC", p.writer === maker ? Number(p.premium) : -Number(p.premium)); // premium received as writer, paid as holder
+    if (p.status === "claimed" && p.claimed_at && Date.parse(p.claimed_at) / 1000 >= since) {
+      // the holder's payout comes out of the writer's collateral (in the collateral token)
+      const pay = Number(p.holder_payout ?? 0);
+      if (p.writer === maker) add(p.payout_token, -pay);
+      if (p.holder === maker) add(p.payout_token, pay);
+    }
+  }
+  return net;
+}
+
+export type BalanceReader = (token: string, holder: string) => Promise<number | null>;
+
+/** Token balance through the SAC `balance` function (works for G... and C... holders). */
+export function sacBalanceReader(simulate: (contract: string, fn: string, args: any[], source: string) => Promise<any>, source: string): BalanceReader {
+  return async (token, holder) => {
+    try {
+      const v = scValToNative(await simulate(token, "balance", [new Address(holder).toScVal()], source));
+      return Number(BigInt(v)) / 1e7;
+    } catch {
+      return null;
+    }
+  };
+}
+
+export interface GatherDeps {
+  accounts: AccountsFile;
+  usdc: string;
+  xlm: string;
+  indexerUrl: string;
+  agentUrl?: string;
+  agentHeaders?: Record<string, string>;
+  makers: { id: string; name: string; address: string }[];
+  balance: BalanceReader;
+  noetherBefore?: { balance: number; at: number };
+  now?: number;
+}
+
+export async function gatherRunway(d: GatherDeps): Promise<Observations> {
+  const now = d.now ?? Math.floor(Date.now() / 1000);
+  const feePayers = await Promise.all(d.accounts.fee_payers.map(async (f) => ({ ...f, ...(await feePayerObservation(f.address, now)) })));
+  const tokenName = (t: string) => (t === d.usdc ? "USDC" : t === d.xlm ? "XLM" : t);
+  const makers = await Promise.all(
+    d.makers.map(async (m) => {
+      const info: any = await getJson(`${d.indexerUrl}/makers/${m.address}`).catch(() => null);
+      const vault: Record<string, number> = {};
+      for (const v of info?.vault ?? []) vault[v.token] = Number(v.balance);
+      const pos: any = await getJson(`${d.indexerUrl}/positions?account=${m.address}&include_test=1&limit=1000`).catch(() => ({ positions: [] }));
+      const net = makerNet7d(pos.positions ?? [], m.address, now);
+      return { ...m, vault, net7d: Object.fromEntries(Object.entries(net).map(([k, v]) => [tokenName(k), v])) };
+    }),
+  );
+  let policies: any[] = [];
+  if (d.agentUrl) policies = (await getJson(`${d.agentUrl}/policies`, d.agentHeaders).catch(() => ({ policies: [] }))).policies ?? [];
+  const agentAccounts = await Promise.all(
+    d.accounts.agent_accounts.map(async (a) => {
+      const active = policies.filter((p) => p.account === a.address && p.status === "active");
+      let spent = 0;
+      for (const p of active) {
+        const dec: any = await getJson(`${d.agentUrl}/policies/${p.id}/decisions?limit=500`, d.agentHeaders).catch(() => ({ decisions: [] }));
+        for (const x of dec.decisions ?? []) if (x.kind === "fill" && x.ts >= now - 7 * 86_400 && x.leg?.side === "buy") spent += Number(x.chosen?.premium ?? 0);
+      }
+      return { ...a, usdc: await d.balance(d.usdc, a.address), weeklyCap: active.reduce((s, p) => s + Number(p.max_premium_per_week), 0), spent7d: spent, activePolicies: active.length };
+    }),
+  );
+  const noether = d.accounts.noether ? { address: d.accounts.noether.address, balance: await d.balance(d.accounts.noether.token, d.accounts.noether.address), before: d.noetherBefore } : undefined;
+  return { now, feePayers, makers, agentAccounts, noether };
+}
+
+/**
+ * Top an existing G... account up with ~10 000 testnet XLM: friendbot funds a
+ * throwaway account, which is merged into the target. Needs no secret.
+ */
+export async function friendbotTopUp(target: string, horizon = HORIZON, friendbot = FRIENDBOT): Promise<{ hash: string; amount_xlm: number }> {
+  if (!target.startsWith("G")) throw new Error("friendbot top-up works for G... accounts only");
+  const tmp = Keypair.random();
+  const fb = await fetch(`${friendbot}/?addr=${tmp.publicKey()}`, { signal: AbortSignal.timeout(60_000) });
+  if (!fb.ok) throw new Error(`friendbot ${fb.status}`);
+  const server = new Horizon.Server(horizon);
+  const acct = await server.loadAccount(tmp.publicKey());
+  const amount = Number(acct.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0);
+  const tx = new TransactionBuilder(new Account(tmp.publicKey(), acct.sequence), { fee: "1000", networkPassphrase: Networks.TESTNET })
+    .addOperation(Operation.accountMerge({ destination: target }))
+    .setTimeout(60)
+    .build();
+  tx.sign(tmp);
+  const r = await server.submitTransaction(tx);
+  return { hash: r.hash, amount_xlm: amount };
+}
+
+/** Fee payers to top up: below the target date, or under 1000 XLM. */
+export const needsTopUp = (r: Runway) => r.rows.filter((x) => x.kind === "fee_payer" && x.balance !== null && (!x.reaches_target || x.balance < 1000));
+

@@ -1,0 +1,15 @@
+{
+  "network": "testnet",
+  "note": "Public addresses of every account the hosted services spend from (no secrets). scripts/runway.ts and the gateway's /api/status read this file to compute how long balances last; the gateway tops XLM fee payers up via friendbot.",
+  "fee_payers": [
+    { "id": "keeper", "address": "GBNIZ4AGONFPOTJX6JQRHO3SL76N4CWYKW7O3GTVTK63CU4LYSQCGVX5", "role": "keeper: lists series, records fixings, settles, claims, extends TTLs (pays its own fees)" },
+    { "id": "gateway", "address": "GDESNY7OIN44VBNYW6RDGFBEZHON4GKGPC7723CIDF5PNXLTTOTGH6YY", "role": "gateway: fee payer when the Channels relayer refuses a user-signed transaction" },
+    { "id": "agent", "address": "GAAKY6ESRGUGNPTICEXP36JZVSAZ5KBAAZIXAEFE5GXXHXVQ4Q625I46", "role": "protection agent signer: pays fees only when Channels is unavailable" },
+    { "id": "hedge", "address": "GBG7WREX2KBEQUJXDCC3VUDTCYVJIGCPF57ENPLJB7U6IAHCKD3FYV7B", "role": "reference maker's Noether hedge account (fees)" },
+    { "id": "admin", "address": "GBPJCPTQDC4IYV3PNDNMZPXUUOHGE65NV4VDBL6K5TREIRZFEJGY7ZVA", "role": "admin: upgrades, test-mode listings (manual)" }
+  ],
+  "noether": { "id": "hedge", "address": "GBG7WREX2KBEQUJXDCC3VUDTCYVJIGCPF57ENPLJB7U6IAHCKD3FYV7B", "token": "CA63EPM4EEXUVUANF6FQUJEJ37RWRYIXCARWFXYUMPP7RLZWFNLTVNR4", "role": "Noether collateral (Noether's own test USDC, from their faucet)" },
+  "agent_accounts": [
+    { "id": "demo-user", "address": "CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD", "role": "demo smart account the agent trades for (premiums in USDC)" }
+  ]
+}
