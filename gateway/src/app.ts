@@ -7,6 +7,10 @@
 //   POST /api/rfq                        ask every maker, verify every quote against its on-chain key, rank
 //   POST /api/fill/prepare               build fill_rfq for a verified quote, return the auth entries to sign
 //   POST /api/relay                      submit a user-signed market / smart-account call (Channels, gasless)
+//   POST /api/tx/prepare                 classic wallets: a market call as a full transaction, source = the wallet
+//   POST /api/tx/submit                  classic wallets: submit that transaction (or the USDC trustline) once signed
+//   POST /api/faucet                     20 XLM + 100 test USDC per address per 24 h (daily cap)
+//   POST /api/faucet/trustline           the unsigned USDC changeTrust transaction for a G... wallet
 //   POST /api/agent/intent               sentence → policy (LLM), via the agent
 //   GET  /api/agent/policies[/:id[/decisions]]
 //   POST /api/agent/policies/:id/<activate|pause|cancel>
@@ -16,7 +20,8 @@
 // (INTERNAL_TOKEN). Every route is rate limited per IP, bodies are capped,
 // and CORS only answers the allowed origins.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Address, xdr } from "@stellar/stellar-sdk";
+import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
+import { FaucetError, type Faucet } from "./faucet.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
@@ -34,6 +39,9 @@ export interface GatewayConfig {
   accountFns: string[];
   /** market functions the relay accepts */
   marketFns: string[];
+  /** classic USDC asset the trustline helper and /api/tx/submit accept ("USDC:G...") */
+  usdcAsset?: string;
+  networkPassphrase?: string;
 }
 
 export const DEFAULT_ACCOUNT_FNS = ["add_context_rule", "remove_context_rule", "update_context_rule_valid_until", "update_context_rule_name", "add_policy", "remove_policy", "add_signer", "remove_signer"];
@@ -47,6 +55,12 @@ export interface Deps {
   relay(func: string, auth: string[], invocation: { contract: string; fn: string }): Promise<any>;
   makers(): Promise<{ id: string; name: string; address: string; rfq_url: string; enabled?: boolean }[]>;
   runway(): Promise<any> | any;
+  /** classic wallets: simulate + assemble a market call with the wallet as transaction source */
+  prepareTx?(source: string, func: string): Promise<any>;
+  /** submit a signed transaction that checkSubmit accepted */
+  submitTx?(tx: Transaction): Promise<any>;
+  faucet?: Faucet;
+  trustlineXdr?(address: string): Promise<string>;
   now(): number;
   log(event: string, fields: Record<string, unknown>): void;
 }
@@ -122,6 +136,37 @@ export function checkRelay(funcB64: string, cfg: Pick<GatewayConfig, "market" | 
   return { contract, fn };
 }
 
+/**
+ * A signed transaction from a classic wallet: exactly one operation, either a
+ * relayable market call (same allow-list as /api/relay) or a USDC trustline
+ * for the transaction's own source. Fee bumps and anything else are refused.
+ */
+export function checkSubmit(txB64: string, cfg: Pick<GatewayConfig, "market" | "marketFns" | "usdcAsset" | "networkPassphrase">): { tx: Transaction; kind: "market_call" | "usdc_trustline"; fn?: string } {
+  let tx: any;
+  try {
+    tx = TransactionBuilder.fromXDR(txB64, cfg.networkPassphrase ?? "Test SDF Network ; September 2015");
+  } catch {
+    throw new HttpError(400, { error: "bad_xdr", detail: "xdr must be a base64 TransactionEnvelope" });
+  }
+  if (tx instanceof FeeBumpTransaction || !Array.isArray(tx.operations)) throw new HttpError(403, { error: "not_allowed", detail: "fee-bump transactions are not accepted" });
+  if (tx.operations.length !== 1) throw new HttpError(403, { error: "not_allowed", detail: "exactly one operation" });
+  if (!tx.signatures?.length) throw new HttpError(400, { error: "unsigned", detail: "sign the transaction with the wallet first" });
+  const op = tx.operations[0];
+  if (op.source && op.source !== tx.source) throw new HttpError(403, { error: "not_allowed", detail: "the operation must act for the transaction source" });
+  if (op.type === "changeTrust") {
+    const a = op.line;
+    const code = a?.code ?? a?.getCode?.();
+    const issuer = a?.issuer ?? a?.getIssuer?.();
+    if (!cfg.usdcAsset || `${code}:${issuer}` !== cfg.usdcAsset) throw new HttpError(403, { error: "not_allowed", detail: `only a trustline to ${cfg.usdcAsset}` });
+    return { tx, kind: "usdc_trustline" };
+  }
+  if (op.type === "invokeHostFunction") {
+    const { fn } = checkRelay(op.func.toXDR("base64"), { market: cfg.market, marketFns: cfg.marketFns, accountFns: [] });
+    return { tx, kind: "market_call", fn };
+  }
+  throw new HttpError(403, { error: "not_allowed", detail: `operation ${op.type} is not accepted` });
+}
+
 export function createGateway(cfg: GatewayConfig, deps: Deps) {
   const limiter = new RateLimiter(cfg.limits ?? DEFAULT_LIMITS, () => deps.now());
   const allowed = originMatcher(cfg.allowedOrigins);
@@ -188,6 +233,46 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         const inv = checkRelay(b.func, cfg);
         deps.log("relay", { ip, contract: inv.contract, fn: inv.fn });
         return { status: 200, body: await deps.relay(b.func, b.auth, inv) };
+      }
+      if (area === "tx" && rest[0] === "prepare" && rest.length === 1) {
+        limit("write", ip);
+        const b = await readBody(req, cfg.maxBody);
+        if (typeof b.source !== "string" || !StrKey.isValidEd25519PublicKey(b.source) || typeof b.func !== "string")
+          throw new HttpError(400, { error: "bad_request", detail: "{ source: G... wallet address, func: base64 HostFunction (from /api/fill/prepare) }" });
+        const inv = checkRelay(b.func, { market: cfg.market, marketFns: cfg.marketFns, accountFns: [] });
+        if (!deps.prepareTx) throw new HttpError(404, { error: "not_found" });
+        deps.log("tx_prepare", { ip, fn: inv.fn });
+        return { status: 200, body: await deps.prepareTx(b.source, b.func) };
+      }
+      if (area === "tx" && rest[0] === "submit" && rest.length === 1) {
+        limit("relay", ip);
+        const b = await readBody(req, cfg.maxBody);
+        if (typeof b.xdr !== "string") throw new HttpError(400, { error: "bad_request", detail: "{ xdr: signed base64 TransactionEnvelope }" });
+        const c = checkSubmit(b.xdr, cfg);
+        if (!deps.submitTx) throw new HttpError(404, { error: "not_found" });
+        deps.log("tx_submit", { ip, kind: c.kind, fn: c.fn });
+        return { status: 200, body: { kind: c.kind, ...(await deps.submitTx(c.tx)) } };
+      }
+      if (area === "faucet" && rest.length <= 1) {
+        const b = await readBody(req, cfg.maxBody);
+        if (typeof b.address !== "string") throw new HttpError(400, { error: "bad_request", detail: "{ address: G... or C... }" });
+        if (rest[0] === "trustline") {
+          limit("write", ip);
+          if (!StrKey.isValidEd25519PublicKey(b.address)) throw new HttpError(400, { error: "bad_address", detail: "trustlines are for G... accounts; smart accounts need none" });
+          if (!deps.trustlineXdr) throw new HttpError(404, { error: "not_found" });
+          return { status: 200, body: { xdr: await deps.trustlineXdr(b.address), asset: cfg.usdcAsset, next: "sign with the wallet, then POST /api/tx/submit { xdr }" } };
+        }
+        if (rest.length === 1) throw new HttpError(404, { error: "not_found" });
+        limit("faucet", ip);
+        if (!deps.faucet) throw new HttpError(404, { error: "not_found" });
+        try {
+          const out = await deps.faucet.claim(b.address, ip);
+          deps.log("faucet", { ip, address: b.address, complete: out.complete });
+          return { status: 200, body: out };
+        } catch (e) {
+          if (e instanceof FaucetError) throw new HttpError(e.status, e.body);
+          throw e;
+        }
       }
       if (area === "agent") {
         if (rest[0] === "intent" && rest.length === 1) {

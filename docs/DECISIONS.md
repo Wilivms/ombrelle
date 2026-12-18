@@ -361,3 +361,45 @@ Numbered D1… as asked for this run. They are not Wiliams' D1–D6 in CLAUDE.md
 
 ### D13. `MAKER_URLS` accepts `id=url,id=url`
 - **Why:** it is easier to type in an env-var UI than JSON. JSON is still accepted.
+
+## Run E: upgrade, judge onboarding, calibration, option tokens (2026-12-18 →)
+Decisions taken alone during this run. Cite them as "E1"…
+
+### E1. Upgrade evidence comes from chain, not from the indexer
+- **Choice:** `scripts/chain-state.ts` dumps every series, position, settlement, expiry position list, open interest, maker vault and the market's token balances straight from the contracts. It runs before and after each in-place upgrade, and the two dumps must be identical.
+- **Why:** the indexer is derived data. An upgrade that broke storage compatibility would show up there late, or not at all.
+
+### E2. The post-upgrade test run leaves settlement to the Aiven keeper
+- **Choice:** `scripts/custodian-demo.ts --keeper-settles` records no fixing and sends no settlement. It only *simulates* `settle_series` around T, logging each change of outcome (TooEarly, FixingUnavailable while the Reflector TWAP is missing: S1), and waits for the keeper.
+- **Why:** the test must prove that the hosted keeper settles and claims on the new WASM. A settlement sent from the Mac would prove nothing about Aiven.
+
+### E3. The reference hedger reads its Noether positions from chain
+- **Choice:**
+  - `positions()` merges the locally saved ids with Noether's `get_trader_position_ids`.
+  - `rebalance` closes every position on the other side of the trade still needed before opening one.
+- **Why:** on 2026-12-17 an open went through on chain (position 22708), but its id was never saved. From then on, every XLM hedge failed with `NetsToZero` (#91): Noether allows one direction per asset and only closes whole positions.
+
+### E4. Faucet: one two-part grant per address per 24 h
+- **Choice:**
+  - 20 XLM + 100 Circle testnet USDC per grant.
+  - A classic account gets its XLM at once (the account is created if needed). Its USDC arrives once it has a trustline: the response carries the unsigned `changeTrust`, and the grant can be completed within its 24 h.
+  - Smart accounts (`C...`) get both parts at once. Muxed addresses are refused.
+  - Limits: 200 grants per UTC day (`FAUCET_DAILY_CAP`), 3 requests per hour per IP, one request at a time per address.
+  - Grants are stored in Postgres (`faucet_grants`).
+- **Why:** a judge on Freighter must go from nothing to a filled option in a few clicks. 100 USDC buys dozens of small options. The caps bound the treasury's worst-case burn to 4000 XLM and 20 000 USDC a day.
+
+### E5. The faucet treasury refills itself
+- **Choice:**
+  - A dedicated account, `ombrelle-treasury` (key in Aiven secrets, gateway only).
+  - XLM comes from friendbot, every 6 h when the treasury is under 3000 XLM or short of 2027-01-31.
+  - USDC comes from a strict-send swap XLM → USDC on the testnet DEX (≤ 2000 XLM per run, keeping 1000 XLM), every 6 h when under 3000 USDC.
+  - Both appear as `faucet_treasury` rows in the runway.
+- **Why:** Circle's faucet needs a captcha. The testnet DEX gave about 2.2 USDC per XLM on 2026-12-18, deep enough for 10 000 XLM → 22 000 USDC. Initial funding: 5000 XLM → 11 141 USDC (tx `87ebb3058ce3a131fad2a0a93d18eac799985ac8631a641e179544873144bf06`).
+
+### E6. Classic wallets sign a full transaction and pay their own fee
+- **Choice:**
+  - `POST /api/tx/prepare` returns the market call as an assembled transaction with the wallet as source, so auth is source-account auth. The wallet signs the envelope.
+  - `POST /api/tx/submit` accepts exactly one operation: an allow-listed market call or the USDC trustline.
+  - The fee (~0.5 XLM per fill) comes from the 20 XLM the faucet gives.
+  - Passkey smart accounts stay gasless through Channels, and agent policies stay on smart accounts.
+- **Why:** every wallet in Stellar Wallets Kit can sign a transaction. Signing Soroban auth entries is not universal (Lobstr and Albedo can't), and Channels only relays `{func, auth}`. A fee-bumped variant would need our fee payer to sponsor arbitrary wallets, which isn't needed for testnet.

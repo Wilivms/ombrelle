@@ -10,6 +10,11 @@
 //
 //   node scripts/custodian-demo.ts            # full replay: account, buy, settle, claim_to
 //   node scripts/custodian-demo.ts --new      # start a new round (new series) with the same account
+//   node scripts/custodian-demo.ts --new --keeper-settles
+//        # this script records no fixing and settles nothing: it simulates
+//        # settle_series around T (early finalisation must be refused), waits for
+//        # the running keeper to settle, adds one classic-account position that
+//        # the keeper must claim itself, then claim_to for the custodian legs
 //
 // State (resumable, idempotent): deployments/testnet-custodian.json
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -24,8 +29,12 @@ import {
   authContexts, entryAddress, prepareAuth, SAK, signSmartAccountEntries, submitChannels, submitDirect, toEntry, type Invocation,
 } from "../shared/src/smartaccount.ts";
 import { plan } from "./lib/custodian-plan.ts";
+// @ts-ignore: plain JS helper (CLI-based quote signing)
+import { quoteAndFill } from "./lib/quote.mjs";
 
 loadEnv();
+const KEEPER_SETTLES = process.argv.includes("--keeper-settles");
+const GATEWAY = process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app";
 const OUT = join(ROOT, "deployments", "testnet-custodian.json");
 const d = loadDeployment();
 const say = (...a: unknown[]) => console.log(...a);
@@ -138,6 +147,12 @@ for (const leg of round.legs) {
   tx(`  bought for client ${leg.client_id} (${r.via})`, r.hash);
 }
 makerMin?.kill();
+// a classic-account position in the same expiry, left for the keeper's plain claim
+if (KEEPER_SETTLES && !round.classic) {
+  const f = quoteAndFill({ instrument: { Put: round.legs[0].series }, side: "TakerBuys", size: 100, premium: 0.5 });
+  round.classic = { position: String(f.positionId), series: round.legs[0].series, holder: "ombrelle-user1", fill_tx: f.hash };
+  tx(`classic position ${f.positionId} (ombrelle-user1), left for the keeper to claim`, f.hash);
+}
 // position ids from the market (fill order = position order)
 const ids: bigint[] = (await market.read("expiry_positions", { underlying: 0, expiry: BigInt(round.expiry) })).map(BigInt);
 for (const leg of round.legs) {
@@ -157,6 +172,38 @@ save();
 const guard = await Contract.connect(d.oracle_guard, GUARD_ERRORS, keeper);
 const mk = await Contract.connect(d.market, MARKET_ERRORS, keeper);
 const settled = async () => (await market.read("settlement", { underlying: 0, expiry: BigInt(round.expiry) })) != null;
+if (KEEPER_SETTLES && !(await settled())) {
+  // Only simulations here: whatever succeeds on chain is the keeper's doing.
+  say(`waiting for the keeper to settle ${round.expiry_iso}; probing settle_series by simulation`);
+  round.probes ??= [];
+  let last = "";
+  while (!(await settled())) {
+    const rel = now() - round.expiry;
+    if (rel > 3 * 3600) throw new Error("not settled 3 h after T: check the keeper");
+    if (rel > -60) {
+      let outcome: string;
+      try {
+        const r = await mk.read("settle_series", { series_id: round.legs[0].series });
+        outcome = `would settle at ${Number(r.price) / 1e7} (${JSON.stringify(r.rule)})`;
+      } catch (e) {
+        outcome = String((e as Error).message).replace(/\s+/g, " ").slice(0, 120);
+      }
+      if (outcome !== last) {
+        const fx = await guard.read("fixing", { underlying: 0, expiry: BigInt(round.expiry) }).catch(() => null);
+        const have = fx ? { twap: (fx.reflector_twap ?? []).length, buckets: fx.reflector_buckets, chainlink: (fx.chainlink ?? []).length, redstone: (fx.redstone ?? []).length } : null;
+        round.probes.push({ t_rel: rel, outcome, fixing: have });
+        say(`  T${rel >= 0 ? "+" : ""}${rel}s simulate settle_series: ${outcome}  fixing=${JSON.stringify(have)}`);
+        last = outcome;
+        save();
+      }
+    }
+    await sleep(15);
+  }
+  const ss = await fetch(`${GATEWAY}/api/indexer/settlements/XLM/${round.expiry}?include_test=1`).then((r) => r.json()).catch(() => null);
+  round.settle_tx = ss?.tx_hash ?? ss?.settlement?.tx_hash ?? null;
+  round.settled_by = ss?.settled_by ?? ss?.settlement?.settled_by ?? null;
+  tx(`settled by the keeper (tx ${round.settle_tx ?? "see indexer"})`, round.settle_tx ?? undefined);
+}
 if (!(await settled())) {
   say(`waiting for expiry ${round.expiry_iso} (the keeper records fixings; this script does too)`);
   while (now() < round.expiry - 120) await sleep(20);
@@ -204,9 +251,22 @@ for (const leg of round.legs) {
 }
 round.claimed = true;
 save();
+if (KEEPER_SETTLES && round.classic && !round.classic.claim_tx) {
+  for (let i = 0; i < 40; i++) {
+    const p = await fetch(`${GATEWAY}/api/indexer/positions/${round.classic.position}?include_test=1`).then((r) => r.json()).catch(() => null);
+    const pos = p?.position ?? p;
+    if (pos?.status === "claimed") {
+      Object.assign(round.classic, { claim_tx: pos.claim_tx, holder_payout: pos.holder_payout, writer_payout: pos.writer_payout });
+      tx(`keeper claimed classic position ${round.classic.position}: holder ${pos.holder_payout}, writer ${pos.writer_payout}`, pos.claim_tx);
+      break;
+    }
+    await sleep(30);
+  }
+  if (!round.classic.claim_tx) say(`classic position ${round.classic.position} not claimed yet by the keeper`);
+}
 
 // ------------------------------------------------------------ 6. statement
 await sleep(12);
-const stmt = await fetch(`http://localhost:8782/custodians/${ACCOUNT}/payouts?include_test=1`).then((r) => r.json()).catch(() => null);
+const stmt = await fetch(`${GATEWAY}/api/indexer/custodians/${ACCOUNT}/payouts?include_test=1`).then((r) => r.json()).catch(() => null);
 say("custodian statement (indexer /custodians/:address/payouts?include_test=1):");
 say(JSON.stringify(stmt?.clients ?? "indexer not reachable", null, 1));

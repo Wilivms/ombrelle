@@ -24,13 +24,44 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every maker, verifies each signed quote against the maker's on-chain key, returns `winner`, `quotes`, `dropped`, `why` |
 | `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
 | `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed |
+| `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source |
+| `POST /api/tx/submit` | classic wallets: `{xdr}` signed → `{kind, hash, status}`. Accepts exactly one operation: a relayable market call (same allow-list as `/api/relay`) or a trustline to Circle testnet USDC for the transaction's own source. Fee bumps and anything else: `403` |
+| `POST /api/faucet` | `{address: G... or C...}` → 20 XLM + 100 test USDC (below) |
+| `POST /api/faucet/trustline` | `{address: G...}` → `{xdr}`: the unsigned USDC `changeTrust` for the wallet to sign |
 | `POST /api/agent/intent` | `{sentence}` → structured policy (LLM) |
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|pause\|cancel>` | protection-agent policies |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay 5/min, agent intent 3/min (burst 5).
+- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 5/min, agent intent 3/min (burst 5), faucet 3/hour.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
+
+### Onboarding: two ways to trade
+
+**A. Passkey smart account (Smart Account Kit), gasless.** The account is a `C...` contract; the user signs with a passkey; every write goes through `/api/relay` (OpenZeppelin Channels pays the fee). This is the only path for the protection agent: its limits are rules installed on the smart account (`docs/architecture.md`).
+1. Create the smart account in the front (Smart Account Kit).
+2. `POST /api/faucet {address: C...}` → XLM and USDC both arrive at once (SAC transfers, no trustline).
+3. `POST /api/rfq` → `POST /api/fill/prepare {taker: C..., quote, signature}` → sign the returned auth entries with the passkey → `POST /api/relay {func, auth}`.
+
+**B. Classic wallet (Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source; the account pays its own fee in XLM (about 0.5 XLM per fill, the faucet gives 20).
+1. `POST /api/faucet {address: G...}` → creates the account with 20 XLM. The response has `usdc.tx: null` and `usdc.trustline.xdr`.
+2. `kit.signTransaction(trustline.xdr)` → `POST /api/tx/submit {xdr}` (kind `usdc_trustline`).
+3. `POST /api/faucet {address}` again → 100 USDC (`complete: true`).
+4. `POST /api/rfq {..., taker: G...}` → `POST /api/fill/prepare {taker, quote, signature}` → take its `func` → `POST /api/tx/prepare {source: G..., func}` → `kit.signTransaction(xdr)` → `POST /api/tx/submit {xdr}` (kind `market_call`). `claim` and `claim_to` work the same way.
+
+Run both steps end to end with a throwaway key: `node scripts/wallet-smoke.ts --base <gateway>` (verified live on 2026-12-18: fill `a25443f0c2b3b3e2ffa653d9065d1076c0405bfffdae379e6110a3873ba00030`, Mistral won the RFQ against the reference and Sirocco).
+
+### `POST /api/faucet`
+`{address}`: a `G...` account (created if it doesn't exist) or a `C...` smart account. Muxed `M...` addresses are refused (`400 bad_address`).
+```json
+{ "address": "G...", "started_at": "2026-12-18T15:03:00.000Z", "complete": false,
+  "xlm":  { "amount": 20,  "tx": "c262..." },
+  "usdc": { "amount": 100, "tx": null, "trustline": { "needed": true, "xdr": "AAAA...", "next": "sign this changeTrust ..., then call POST /api/faucet again" } },
+  "next_claim_at": "2026-12-19T15:03:00.000Z" }
+```
+- One grant per address per 24 h. A grant whose USDC part is pending can be completed within those 24 h (call again after the trustline). After that: `429 {error: "already_claimed", next_claim_at}`.
+- Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. Per IP: 3 per hour.
+- Paid from the faucet treasury (`deployments/testnet-accounts.json` → `faucet_treasury`). Its XLM and USDC are rows of the runway in `/api/status` (kind `faucet_treasury`); XLM is refilled by friendbot and USDC by a swap XLM → USDC on the testnet DEX, both by the gateway, so the faucet needs no manual refill.
 
 ### `GET /api/status`
 Cached 15 s.
@@ -47,7 +78,7 @@ Cached 15 s.
                           "basis": "fees it paid over 72 h (40.17 XLM)", "days": 743.5, "lasts_until": "2028-12-...", "reaches_target": true, "action": null } ] } }
 ```
 - `ok` is true when every service is up and the runway reaches the target.
-- Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies) and the Noether hedge collateral. `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
+- Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
 
 The sections below describe each service's own API (local ports in development).
 

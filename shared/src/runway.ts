@@ -7,11 +7,13 @@
 //   maker vaults       realised option P&L over the last 7 days (premiums in, payouts out), when negative
 //   agent accounts     the weekly premium caps of its active policies (worst case), / 7
 //   Noether collateral balance change since a snapshot ≥ 20 h old (gateway database), else unmeasured
+//   faucet treasury    what the faucet sent over the last 72 h (gateway database) / 3, per asset
 //
 // XLM fee payers are topped up automatically from friendbot (a throwaway
 // account is funded, then merged into the target: no secret involved).
-// Testnet USDC can't be minted by a script (Circle faucet, captcha): those
-// rows say exactly what to refill by hand.
+// The faucet treasury's USDC is refilled by a swap XLM -> USDC on the testnet
+// DEX. Other testnet USDC can't be minted by a script (Circle faucet, captcha):
+// those rows say exactly what to refill by hand.
 import { Account, Address, Horizon, Keypair, Networks, Operation, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 
 export const TARGET_ISO = "2027-01-31T23:59:59Z";
@@ -24,6 +26,7 @@ export interface AccountsFile {
   fee_payers: { id: string; address: string; role: string }[];
   noether?: { id: string; address: string; token: string; role: string };
   agent_accounts: { id: string; address: string; role: string }[];
+  faucet_treasury?: { id: string; address: string; role: string };
 }
 
 export interface Observations {
@@ -32,12 +35,14 @@ export interface Observations {
   makers: { id: string; name: string; address: string; vault: Record<string, number>; net7d: Record<string, number> }[];
   agentAccounts: { id: string; address: string; role: string; usdc: number | null; weeklyCap: number; spent7d: number; activePolicies: number }[];
   noether?: { address: string; balance: number | null; before?: { balance: number; at: number } };
+  /** faucet treasury balances and what the faucet sent over the last 72 h */
+  treasury?: { address: string; xlm: number | null; usdc: number | null; sent72h: { xlm: number; usdc: number }; capPerDay: { xlm: number; usdc: number } };
 }
 
 export interface RunwayRow {
   account: string;
   id: string;
-  kind: "fee_payer" | "maker_vault" | "agent_account" | "noether_collateral";
+  kind: "fee_payer" | "maker_vault" | "agent_account" | "noether_collateral" | "faucet_treasury";
   asset: "XLM" | "USDC" | "Noether USDC";
   balance: number | null;
   burn_per_day: number;
@@ -121,7 +126,23 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
       (short) => (short ? "claim Noether test USDC from Noether's faucet for the hedge account (B5)" : null),
     );
   }
-  const manual = rows.filter((r) => !r.reaches_target && r.kind !== "fee_payer" && r.action).map((r) => `${r.id} (${r.account}): ${r.action}`);
+  if (o.treasury) {
+    const t = o.treasury;
+    for (const asset of ["XLM", "USDC"] as const) {
+      const bal = asset === "XLM" ? t.xlm : t.usdc;
+      const sent = asset === "XLM" ? t.sent72h.xlm : t.sent72h.usdc;
+      const cap = asset === "XLM" ? t.capPerDay.xlm : t.capPerDay.usdc;
+      row(
+        {
+          account: t.address, id: "faucet treasury", kind: "faucet_treasury", asset, balance: bal, burn_per_day: sent / 3,
+          basis: `faucet sent ${round(sent, 2)} ${asset} over 72 h (daily cap ${cap} ${asset})`,
+        },
+        bal === null ? null : asset === "XLM" ? bal - XLM_RESERVE : bal,
+        (short) => (bal === null ? "treasury account missing: fund it with friendbot" : short ? (asset === "XLM" ? "automatic friendbot top-up (gateway)" : "automatic swap XLM -> USDC on the testnet DEX (gateway)") : null),
+      );
+    }
+  }
+  const manual = rows.filter((r) => !r.reaches_target && r.kind !== "fee_payer" && r.kind !== "faucet_treasury" && r.action).map((r) => `${r.id} (${r.account}): ${r.action}`);
   return {
     computed_at: new Date(o.now * 1000).toISOString(),
     target: TARGET_ISO,
@@ -207,6 +228,8 @@ export interface GatherDeps {
   makers: { id: string; name: string; address: string }[];
   balance: BalanceReader;
   noetherBefore?: { balance: number; at: number };
+  /** faucet: what it sent over 72 h and its daily caps (from the gateway) */
+  faucet?: { sent72h: { xlm: number; usdc: number }; capPerDay: { xlm: number; usdc: number } };
   now?: number;
 }
 
@@ -238,7 +261,11 @@ export async function gatherRunway(d: GatherDeps): Promise<Observations> {
     }),
   );
   const noether = d.accounts.noether ? { address: d.accounts.noether.address, balance: await d.balance(d.accounts.noether.token, d.accounts.noether.address), before: d.noetherBefore } : undefined;
-  return { now, feePayers, makers, agentAccounts, noether };
+  const t = d.accounts.faucet_treasury;
+  const treasury = t && d.faucet
+    ? { address: t.address, xlm: (await feePayerObservation(t.address, now)).xlm, usdc: await d.balance(d.usdc, t.address), ...d.faucet }
+    : undefined;
+  return { now, feePayers, makers, agentAccounts, noether, treasury };
 }
 
 /**
@@ -262,6 +289,13 @@ export async function friendbotTopUp(target: string, horizon = HORIZON, friendbo
   return { hash: r.hash, amount_xlm: amount };
 }
 
-/** Fee payers to top up: below the target date, or under 1000 XLM. */
-export const needsTopUp = (r: Runway) => r.rows.filter((x) => x.kind === "fee_payer" && x.balance !== null && (!x.reaches_target || x.balance < 1000));
+/** XLM accounts to top up with friendbot: fee payers below the target date or under 1000 XLM; the faucet treasury under 3000 XLM. */
+export const needsTopUp = (r: Runway) =>
+  r.rows.filter(
+    (x) => x.asset === "XLM" && x.balance !== null &&
+      ((x.kind === "fee_payer" && (!x.reaches_target || x.balance < 1000)) || (x.kind === "faucet_treasury" && (!x.reaches_target || x.balance < 3000))),
+  );
+
+/** The faucet treasury's USDC row when it needs a DEX swap: short of the target or under 3000 USDC. */
+export const needsUsdcSwap = (r: Runway) => r.rows.find((x) => x.kind === "faucet_treasury" && x.asset === "USDC" && x.balance !== null && (!x.reaches_target || x.balance < 3000)) ?? null;
 

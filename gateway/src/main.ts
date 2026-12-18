@@ -2,7 +2,8 @@
 //
 //   node gateway/src/main.ts          # local: proxies the pm2 services on localhost
 //   Aiven: gateway/Containerfile, env INDEXER_URL, AGENT_URL, KEEPER_URL, MAKER_URLS, INTERNAL_TOKEN,
-//          CHANNELS_API_KEY (secret), GATEWAY_FEE_SECRET (secret), ALLOWED_ORIGINS, DATABASE_URL
+//          CHANNELS_API_KEY (secret), GATEWAY_FEE_SECRET (secret), TREASURY_SECRET (secret, faucet), ALLOWED_ORIGINS, DATABASE_URL,
+//          FAUCET_DAILY_CAP (grants per UTC day, default 200)
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -12,9 +13,13 @@ import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
 import { quoteFromJson, quoteToJson, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
-import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, sacBalanceReader, type AccountsFile, type Runway } from "../../shared/src/runway.ts";
+import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
+import { DEFAULT_FAUCET, Faucet, MemoryFaucetStore, PgFaucetStore, type FaucetConfig } from "./faucet.ts";
+import { prepareWalletTx, submitWalletTx, swapXlmToUsdc, treasuryChain, trustlineXdr, USDC_ASSET_ID } from "./treasury.ts";
+import { Horizon } from "@stellar/stellar-sdk";
+import { HORIZON } from "../../shared/src/runway.ts";
 
 loadEnv();
 const PORT = Number(process.env.PORT ?? process.env.GATEWAY_PORT ?? 8790);
@@ -35,6 +40,14 @@ const indexerUrl = process.env.INDEXER_URL ?? "http://localhost:8782";
 // ------------------------------------------------------------------ runway (refreshed every 6 h, top-ups at most daily)
 const db = databaseUrl() ? await connectPg(databaseUrl()!, { max: 2 }) : null;
 const kv = db ? await Kv.open(db, "runway") : null;
+
+// ------------------------------------------------------------------ faucet (treasury key on the gateway only)
+const treasuryAddress = accounts.faucet_treasury?.address;
+const treasury = process.env.TREASURY_SECRET ? Keypair.fromSecret(process.env.TREASURY_SECRET) : null;
+if (treasury && treasury.publicKey() !== treasuryAddress) throw new Error("TREASURY_SECRET does not match faucet_treasury in deployments/testnet-accounts.json");
+const faucetCfg: FaucetConfig = { ...DEFAULT_FAUCET, dailyCap: Number(process.env.FAUCET_DAILY_CAP ?? DEFAULT_FAUCET.dailyCap) };
+const faucetStore = db ? await PgFaucetStore.open(db) : new MemoryFaucetStore();
+const faucet = treasury ? new Faucet(faucetCfg, faucetStore, treasuryChain(treasury, d.usdc, d.xlm), () => Math.floor(Date.now() / 1000)) : undefined;
 let runway: Runway | null = null;
 async function refreshRunway() {
   try {
@@ -47,6 +60,10 @@ async function refreshRunway() {
       makers: makerCfg.map((m) => ({ id: m.id, name: m.name, address: m.address })),
       balance: sacBalanceReader(simulateRaw, feePayerAddress),
       noetherBefore: before,
+      faucet: await faucetStore.sentSince(now - 3 * 86_400).then((x) => ({
+        sent72h: { xlm: x.xlm_parts * faucetCfg.xlm, usdc: x.usdc_parts * faucetCfg.usdc },
+        capPerDay: { xlm: faucetCfg.dailyCap * faucetCfg.xlm, usdc: faucetCfg.dailyCap * faucetCfg.usdc },
+      })),
       now,
     });
     runway = computeRunway(obs);
@@ -55,13 +72,28 @@ async function refreshRunway() {
     }
     const tops: Record<string, number> = (await kv?.get<Record<string, number>>("top_ups")) ?? {};
     for (const r of needsTopUp(runway)) {
-      if (now - (tops[r.account] ?? 0) < 86_400) continue;
+      // fee payers at most daily; the faucet treasury every 6 h (one friendbot run = ~10 000 XLM)
+      if (now - (tops[r.account] ?? 0) < (r.kind === "faucet_treasury" ? 6 * 3600 - 60 : 86_400)) continue;
       try {
         const t = await friendbotTopUp(r.account);
         tops[r.account] = now;
         log("info", "friendbot top-up", { account: r.id, address: r.account, xlm: t.amount_xlm, tx: t.hash });
       } catch (e: any) {
         log("alert", "friendbot top-up failed", { account: r.id, error: String(e?.message ?? e).slice(0, 200) });
+      }
+    }
+    const swap = needsUsdcSwap(runway);
+    if (swap && treasury && now - (tops["treasury_usdc"] ?? 0) >= 6 * 3600 - 60) {
+      try {
+        const xlmRow = runway.rows.find((x) => x.kind === "faucet_treasury" && x.asset === "XLM");
+        const spend = Math.min(2000, Math.max(0, (xlmRow?.balance ?? 0) - 1000)); // keep 1000 XLM for the faucet itself
+        if (spend >= 100) {
+          const t = await swapXlmToUsdc(treasury, spend);
+          tops["treasury_usdc"] = now;
+          log("info", "treasury USDC refill (DEX swap)", { xlm: spend, usdc_min: t.usdc_min, tx: t.hash });
+        }
+      } catch (e: any) {
+        log("alert", "treasury USDC swap failed", { error: String(e?.message ?? e).slice(0, 200) });
       }
     }
     await kv?.set("top_ups", tops);
@@ -78,7 +110,7 @@ const handler = createGateway(
   {
     indexerUrl, agentUrl, keeperUrl: process.env.KEEPER_URL ?? "http://localhost:8781", makerUrls, internalToken, market: d.market,
     maxBody: Number(process.env.MAX_BODY_BYTES ?? 32_768), trustProxy: process.env.TRUST_PROXY === "1", allowedOrigins: process.env.ALLOWED_ORIGINS,
-    accountFns: DEFAULT_ACCOUNT_FNS, marketFns: DEFAULT_MARKET_FNS,
+    accountFns: DEFAULT_ACCOUNT_FNS, marketFns: DEFAULT_MARKET_FNS, usdcAsset: USDC_ASSET_ID,
   },
   {
     fetch,
@@ -86,6 +118,10 @@ const handler = createGateway(
     log: (event, fields) => log("info", event, fields),
     makers: async () => makerCfg,
     runway: () => runway ?? { pending: true, note: "first computation running" },
+    faucet,
+    trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
+    prepareTx: prepareWalletTx,
+    submitTx: submitWalletTx,
     async rfq(req) {
       const a = await agg.request(req);
       const view = (q: any) => ({
@@ -128,6 +164,6 @@ const handler = createGateway(
   },
 );
 
-createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory" }));
+createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory", faucet: faucet ? treasuryAddress : "disabled (no TREASURY_SECRET)" }));
 await refreshRunway();
 setInterval(() => void refreshRunway(), 6 * 3600 * 1000);
