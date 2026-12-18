@@ -4,7 +4,7 @@
 import { Keypair } from "@stellar/stellar-sdk";
 import { address, deployment, explorer, invoke, secret } from "./cli.mjs";
 
-export const SIDE = { TakerBuys: 0, TakerSells: 1 };
+export const SIDE = { TakerBuys: 0, TakerSells: 1, TakerSellsLong: 2, TakerBuysBack: 3 };
 export const KIND = { Call: 0, Put: 1 };
 export const UNDERLYING = { XLM: 0, BTC: 1 };
 export const toUnits = (x) => BigInt(Math.round(Number(x) * 1e7)).toString();

@@ -58,7 +58,8 @@ export const MARKET_ERRORS: Record<number, string> = {
   6: "UnknownSeries", 7: "InvalidInstrument", 8: "QuoteExpired", 9: "QuoteTtlTooLong", 10: "WrongTaker",
   11: "UnknownMaker", 12: "NonceUsed", 13: "SizeOutOfRange", 14: "CapExceeded", 15: "InsufficientMakerBalance",
   16: "SeriesClosed", 17: "NotExpired", 18: "AlreadyClaimed", 19: "UnknownPosition", 20: "InvalidAmount",
-  21: "UnsupportedToken", 22: "SelfTrade", 23: "Overflow", 24: "InvalidConfig",
+  21: "UnsupportedToken", 22: "SelfTrade", 23: "Overflow", 24: "InvalidConfig", 25: "InvalidPayoutAddress",
+  26: "NotTokenized", 27: "PositionTokenized", 28: "TokensDisabled",
 };
 export const GUARD_ERRORS: Record<number, string> = {
   1: "AssetNotConfigured", 2: "OutsideFixingWindow", 3: "AlreadyFinalized", 4: "NotExpired", 5: "FixingUnavailable",

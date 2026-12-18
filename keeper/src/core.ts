@@ -13,9 +13,17 @@ export interface Series {
 }
 export interface PositionInfo {
   id: bigint;
-  status: number; // 0 open, 1 claimed
+  status: number; // 0 open, 1 claimed, 2 tokenized (LONG/SHORT tokens, redeemed instead of claimed)
   holder?: string;
   writer?: string;
+  /** the market's Instrument value, passed back as is (opaque here) */
+  instrument?: unknown;
+  expiry?: number;
+}
+/** An instrument's option tokens (market `token_pool`). */
+export interface TokenPoolInfo {
+  long: string;
+  short: string;
 }
 export interface Tx {
   hash?: string;
@@ -36,6 +44,19 @@ export interface Chain {
   claim(id: bigint): Promise<Tx & { holder: bigint; writer: bigint }>;
   extendMarketTtl(seriesIds: number[], positionIds: bigint[]): Promise<Tx>;
   extendGuardTtl(u: number, expiries: number[]): Promise<Tx>;
+  // --- option tokens (DECISIONS E8/E9)
+  /** true once the admin has set the token WASM: fills mint tokens, positions can be migrated */
+  tokensEnabled(): Promise<boolean>;
+  tokenPool(instrument: unknown): Promise<TokenPoolInfo | null>;
+  /** [LONG, SHORT] balances of `holder` */
+  tokenBalances(pool: TokenPoolInfo, holder: string): Promise<[bigint, bigint]>;
+  /** [LONG, SHORT] total supply on the token contracts */
+  tokenSupplies(pool: TokenPoolInfo): Promise<[bigint, bigint]>;
+  /** holders the indexer knows with a balance (transfers included); [] if unavailable */
+  tokenHolders(pool: TokenPoolInfo): Promise<string[]>;
+  redeemFor(holder: string, instrument: unknown): Promise<Tx & { long: bigint; short: bigint }>;
+  tokenizePosition(id: bigint): Promise<Tx>;
+  extendTokenTtl(instruments: unknown[]): Promise<Tx>;
 }
 export interface PythSource {
   /** hex leEcdsa update at exactly T, or null if not available */
@@ -70,6 +91,10 @@ export interface KeeperConfig {
    */
   selfClaimAccounts: string[];
   selfClaimGraceSecs: number;
+  /** after settlement, token redemptions are retried at this cadence */
+  redeemEverySecs: number;
+  /** open positions are migrated to tokens at this cadence (once each) */
+  migrateEverySecs: number;
 }
 
 export const DEFAULT_CONFIG: KeeperConfig = {
@@ -88,6 +113,8 @@ export const DEFAULT_CONFIG: KeeperConfig = {
   retentionSecs: 60 * DAY,
   selfClaimAccounts: [],
   selfClaimGraceSecs: DAY,
+  redeemEverySecs: 600,
+  migrateEverySecs: 3600,
 };
 
 export type LogFn = (level: "debug" | "info" | "warn" | "error" | "alert", msg: string, fields?: Record<string, unknown>) => void;
@@ -103,6 +130,9 @@ export interface KeeperState {
   /** expiries whose positions are all claimed */
   done: Record<string, boolean>;
   failures: Record<string, number>;
+  /** last token-redemption pass per expiry */
+  lastRedeem: Record<string, number>;
+  lastMigration: number;
 }
 
 export const emptyState = (): KeeperState => ({
@@ -115,6 +145,8 @@ export const emptyState = (): KeeperState => ({
   settled: {},
   done: {},
   failures: {},
+  lastRedeem: {},
+  lastMigration: 0,
 });
 
 /** JSON (file or Postgres kv) → KeeperState: strikes are bigints. */
@@ -155,6 +187,9 @@ export class Keeper {
     await this.step("expiries", () => this.processExpiries(now));
     if (now - this.state.lastListing >= this.cfg.listingEverySecs) {
       await this.step("listing", () => this.listGrid(now));
+    }
+    if (now - this.state.lastMigration >= this.cfg.migrateEverySecs) {
+      await this.step("migration", () => this.migrate(now));
     }
     if (now - this.state.lastTtl >= this.cfg.ttlEverySecs) {
       await this.step("ttl", () => this.extendTtl(now));
@@ -284,12 +319,26 @@ export class Keeper {
     }
   }
 
+  /**
+   * After settlement: claim open positions, and redeem tokenised ones for
+   * every holder (permissionless `redeem_for`, paid to the holder itself or a
+   * maker's vault). Custodian accounts (selfClaimAccounts) get the grace
+   * period first, to claim_to / redeem to their own muxed addresses.
+   */
   async claimAll(u: number, t: number, positions: bigint[], now: number) {
     const k = key(u, t);
     let open = 0;
     const self = new Set(this.cfg.selfClaimAccounts);
+    const tokenised = new Map<string, { instrument: unknown; parties: Set<string> }>();
     for (const id of positions) {
       const p = await this.chain.position(id);
+      if (p.status === 2) {
+        const ik = JSON.stringify(p.instrument, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
+        const e = tokenised.get(ik) ?? { instrument: p.instrument, parties: new Set<string>() };
+        for (const a of [p.holder, p.writer]) if (a) e.parties.add(a);
+        tokenised.set(ik, e);
+        continue;
+      }
       if (p.status !== 0) continue;
       if ((self.has(p.holder ?? "") || self.has(p.writer ?? "")) && now < t + this.cfg.selfClaimGraceSecs) {
         open++; // the owner claims it with claim_to; fall back to claim after the grace period
@@ -305,7 +354,71 @@ export class Keeper {
         }
       }
     }
-    if (open === 0) this.state.done[k] = true;
+    if (tokenised.size > 0) {
+      if (now - (this.state.lastRedeem[k] ?? 0) < this.cfg.redeemEverySecs) return; // not done; next pass later
+      this.state.lastRedeem[k] = now;
+      for (const { instrument, parties } of tokenised.values()) open += await this.redeemInstrument(t, instrument, parties, self, now);
+    }
+    // tokens nobody can redeem (e.g. no USDC trustline) stop blocking after the retention period
+    if (open === 0 || now > t + this.cfg.retentionSecs) this.state.done[k] = true;
+  }
+
+  /** Redeem every holder of one tokenised instrument; returns how much is left open. */
+  async redeemInstrument(t: number, instrument: unknown, parties: Set<string>, self: Set<string>, now: number): Promise<number> {
+    const pool = await this.chain.tokenPool(instrument);
+    if (!pool) return 0;
+    const holders = new Set([...parties, ...(await this.chain.tokenHolders(pool).catch(() => [] as string[]))]);
+    let open = 0;
+    for (const h of holders) {
+      const [l, s] = await this.chain.tokenBalances(pool, h);
+      if (l + s === 0n) continue;
+      if (self.has(h) && now < t + this.cfg.selfClaimGraceSecs) {
+        open++; // a custodian redeems to its clients' muxed addresses itself
+        continue;
+      }
+      try {
+        const r = await this.chain.redeemFor(h, instrument);
+        this.log("info", "redeemed", { holder: h, long: r.long, short: r.short, tx: r.hash });
+      } catch (e: any) {
+        open++;
+        this.log("warn", "redeem failed", { holder: h, error: String(e?.message ?? e).slice(0, 200) });
+      }
+    }
+    const [ls, ss] = await this.chain.tokenSupplies(pool);
+    if (open === 0 && ls + ss > 0n) {
+      open++;
+      this.log("warn", "tokens outstanding with unknown holders", { long: pool.long, long_supply: ls, short_supply: ss });
+    }
+    return open;
+  }
+
+  /**
+   * Once option tokens are enabled, convert every open position of a live
+   * expiry into tokens (`tokenize_position`, permissionless and value-neutral).
+   * Expiries whose fixing window is near are left alone.
+   */
+  async migrate(now: number) {
+    if (!(await this.chain.tokensEnabled())) {
+      this.state.lastMigration = now;
+      return;
+    }
+    let n = 0;
+    for (const { u, t } of this.expiries()) {
+      if (t - this.cfg.windowSecs - 600 <= now) continue;
+      for (const id of await this.chain.expiryPositions(u, t)) {
+        const p = await this.chain.position(id);
+        if (p.status !== 0) continue;
+        try {
+          const r = await this.chain.tokenizePosition(id);
+          n++;
+          this.log("info", "migrated position to tokens", { position: id, holder: p.holder, writer: p.writer, tx: r.hash });
+        } catch (e: any) {
+          this.log("warn", "migration failed", { position: id, error: String(e?.message ?? e).slice(0, 200) });
+        }
+      }
+    }
+    if (n > 0) this.log("info", "migration pass", { migrated: n });
+    this.state.lastMigration = now;
   }
 
   /** Extend TTLs of everything still useful: live series, open positions, recent fixings. */
@@ -320,6 +433,16 @@ export class Keeper {
     for (let i = 0; i < Math.max(seriesIds.length, positions.length); i += 25) {
       const r = await this.chain.extendMarketTtl(seriesIds.slice(i, i + 25), positions.slice(i, i + 25));
       this.log("info", "extend_ttl market", { series: seriesIds.slice(i, i + 25).length, positions: positions.slice(i, i + 25).length, tx: r.hash });
+    }
+    const instruments = new Map<string, unknown>();
+    for (const id of positions) {
+      const p = await this.chain.position(id);
+      if (p.status === 2) instruments.set(JSON.stringify(p.instrument, (_k, x) => (typeof x === "bigint" ? x.toString() : x)), p.instrument);
+    }
+    const ins = [...instruments.values()];
+    for (let i = 0; i < ins.length; i += 10) {
+      const r = await this.chain.extendTokenTtl(ins.slice(i, i + 10));
+      this.log("info", "extend_ttl option tokens", { instruments: ins.slice(i, i + 10).length, tx: r.hash });
     }
     for (const u of this.cfg.underlyings) {
       const exps = [...new Set(live.filter((s) => s.underlying === u && s.expiry <= now).map((s) => s.expiry))];

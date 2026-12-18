@@ -7,6 +7,7 @@
 # calls (set_asset, set_params, register_maker) are re-applied every run.
 #
 #   scripts/deploy.sh            # testnet
+#   OPTION_TOKENS=0 scripts/deploy.sh   # deploy/upgrade without enabling option tokens
 #   STELLAR_NETWORK=local USDC_SAC=… XLM_SAC=… REFLECTOR_CEX=… CHAINLINK=… REDSTONE=… PYTH=… BTC_PYTH_FEED=0 \
 #     scripts/deploy.sh          # a local quickstart network (scripts/drill-local.sh sets all of these)
 #
@@ -109,6 +110,24 @@ inv "$ADMIN" "$MARKET" set_params --underlying 0 --params \
 # BTC: strike tick 500 USD, 0.0001..0.05 BTC per fill, 0.25 BTC OI per series.
 inv "$ADMIN" "$MARKET" set_params --underlying 1 --params \
   '{"strike_tick":"5000000000","min_size":"1000","max_size_per_fill":"500000","max_oi_per_series":"2500000"}' >/dev/null
+
+# --- option tokens (own workspace, soroban-sdk 28 + OZ stellar-tokens 0.8.0, DECISIONS E8)
+# The market deploys two tokens per instrument from this WASM. Setting it turns
+# tokens on: every later fill mints LONG/SHORT. OPTION_TOKENS=0 skips this step
+# (an in-place upgrade first ships the WASM, tokens are enabled afterwards).
+log "option tokens: building"
+(cd "$ROOT/contracts/option_token" && stellar contract build >/dev/null 2>&1)
+TOKEN_HASH=$(stellar contract upload --network "$NETWORK" --source "$ADMIN" \
+  --wasm "$ROOT/contracts/option_token/target/wasm32v1-none/release/option_token.wasm" 2>/dev/null | tail -1)
+if [ "${OPTION_TOKENS:-1}" = 1 ]; then
+  if [ "$(inv "$ADMIN" "$MARKET" token_wasm --send=no 2>/dev/null | tr -d '"')" != "$TOKEN_HASH" ]; then
+    log "market: set_token_wasm $TOKEN_HASH (option tokens on)"
+    inv "$ADMIN" "$MARKET" set_token_wasm --wasm_hash "$TOKEN_HASH" >/dev/null
+  fi
+  save option_token_wasm "$TOKEN_HASH"
+else
+  log "option tokens: WASM $TOKEN_HASH uploaded, not enabled (OPTION_TOKENS=0)"
+fi
 
 # --- smart-account policies (own workspace, soroban-sdk 28 + OZ stellar-accounts 0.8.0)
 # Policies are immutable (no upgrade entry point): a changed WASM is a new

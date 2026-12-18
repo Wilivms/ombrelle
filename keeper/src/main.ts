@@ -1,5 +1,6 @@
 // Ombrelle keeper (plain bot): lists the grid, records fixings, submits the
-// BTC Pyth update at T, settles, claims, extends TTLs, and alerts.
+// BTC Pyth update at T, settles, claims or redeems option tokens, migrates
+// open positions to tokens, extends TTLs, and alerts.
 //
 //   node keeper/src/main.ts            # loop (pm2: ecosystem.config.cjs; Aiven: keeper/Containerfile)
 //   node keeper/src/main.ts --once     # one tick
@@ -49,7 +50,7 @@ async function alert(msg: string, fields: Record<string, unknown>) {
   if (url) await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: json({ text: `ombrelle keeper: ${msg}`, ...fields }) }).catch(() => {});
 }
 
-// accounts that claim their own payouts with claim_to (deployments/testnet-custodian.json)
+// accounts that claim their own payouts with claim_to / redeem to muxed (deployments/testnet-custodian.json)
 function selfClaimAccounts(): string[] {
   const f = join(ROOT, "deployments", "testnet-custodian.json");
   if (!existsSync(f)) return [];

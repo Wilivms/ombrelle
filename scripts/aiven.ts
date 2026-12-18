@@ -73,7 +73,7 @@ export const APPS: App[] = [
     }),
     secrets: { GATEWAY_FEE_SECRET: { cli: "ombrelle-gateway" }, TREASURY_SECRET: { cli: "ombrelle-treasury" }, CHANNELS_API_KEY: { dotenv: "CHANNELS_API_KEY" }, INTERNAL_TOKEN: { generated: "INTERNAL_TOKEN" } },
   },
-  { name: "ombrelle-keeper", containerfile: "containers/keeper.Containerfile", plan: "startup-10-256", pg: true, singleton: true, vars: () => ({}), secrets: { KEEPER_SECRET: { cli: "ombrelle-keeper" }, PYTH_API_KEY: { dotenv: "PYTH_API_KEY" } } },
+  { name: "ombrelle-keeper", containerfile: "containers/keeper.Containerfile", plan: "startup-10-256", pg: true, singleton: true, vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"] }), secrets: { KEEPER_SECRET: { cli: "ombrelle-keeper" }, PYTH_API_KEY: { dotenv: "PYTH_API_KEY" } } },
   {
     name: "ombrelle-agent", containerfile: "containers/agent.Containerfile", plan: "startup-10-256", pg: true, singleton: true,
     vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], MAKER_URLS: makerUrls(u) }),

@@ -55,5 +55,14 @@ for (let i = 0; i < 40 && !settled; i++) {
 }
 if (!settled) throw new Error("settlement did not finalise within 20 minutes");
 console.log("oracle_guard record:", JSON.stringify(invoke("ombrelle-admin", d.oracle_guard, "settlement", { underlying: u, expiry }, { send: "no" }).result));
-const claim = invoke("ombrelle-keeper", d.market, "claim", { position_id: fill.positionId });
-log(`claimed (holder, writer) = ${JSON.stringify(claim.result)}`, claim);
+const pos = invoke("ombrelle-admin", d.market, "position", { id: fill.positionId }, { send: "no" }).result;
+if (pos.status === 2) {
+  // option tokens are on: the fill minted LONG/SHORT, redeemed (keeper path) instead of claimed
+  for (const who of [pos.holder, pos.writer]) {
+    const r = invoke("ombrelle-keeper", d.market, "redeem_for", { holder: who, instrument: pos.instrument });
+    log(`redeemed ${who.slice(0, 6)}… (long, short) = ${JSON.stringify(r.result)}`, r);
+  }
+} else {
+  const claim = invoke("ombrelle-keeper", d.market, "claim", { position_id: fill.positionId });
+  log(`claimed (holder, writer) = ${JSON.stringify(claim.result)}`, claim);
+}

@@ -162,3 +162,83 @@ test("state: round-trips through the Postgres kv store (PGlite) with bigint stri
   assert.equal((back.series["7"] as any).strike, 1_100_000n);
   assert.deepEqual(back.settled, { "0:1798012800": true });
 });
+
+// ------------------------------------------------------------ option tokens
+
+test("option tokens: tokenised fills are redeemed for every holder after settlement, transfers included", async () => {
+  const { chain, k } = setup();
+  await k.tick(NOW);
+  const T = nextExpiry(NOW);
+  chain.tokensOn = true;
+  chain.addPosition(0, T, "GALICE", 7);
+  chain.addPosition(0, T, "GBOB", 7);
+  chain.transferLong(7, "GALICE", "GCAROL", 4n); // only the indexer knows Carol
+  chain.indexerHolders = ["GCAROL"];
+  await run(chain, k, NOW + 60, T + 3600);
+  const redeemed = chain.calls.filter((c) => c.startsWith("redeem")).sort();
+  assert.deepEqual(redeemed, ["redeem GALICE 7", "redeem GBOB 7", "redeem GCAROL 7", "redeem GMAKER 7"]);
+  assert.deepEqual(await chain.tokenSupplies({ long: "L7", short: "S7" }), [0n, 0n]);
+  assert.ok(k.state.done[`0:${T}`]);
+  assert.ok(!chain.calls.some((c) => c.startsWith("claim")), "tokenised positions are never claimed");
+});
+
+test("option tokens: open positions migrate once, away from the fixing window; old ones keep the claim path", async () => {
+  const { chain, k } = setup();
+  await k.tick(NOW);
+  const exps = listableExpiries(NOW);
+  const near = exps[0];
+  const far = exps[2];
+  const a = chain.addPosition(0, far, "GALICE", 1);
+  const b = chain.addPosition(0, far, "GBOB", 2);
+  const c = chain.addPosition(0, near, "GDAVE", 3);
+  // tokens not enabled yet: nothing migrates
+  await run(chain, k, NOW + 60, NOW + 4000, 600);
+  assert.ok(!chain.calls.some((x) => x.startsWith("tokenize")));
+  chain.tokensOn = true;
+  // jump to inside the near expiry's fixing window: only the far ones migrate
+  chain.now = near - 1200;
+  k.state.lastMigration = 0;
+  await k.tick(chain.now);
+  assert.equal((await chain.position(a)).status, 2);
+  assert.equal((await chain.position(b)).status, 2);
+  assert.equal((await chain.position(c)).status, 0, "no migration inside the fixing window");
+  const n = chain.calls.filter((x) => x.startsWith("tokenize")).length;
+  k.state.lastMigration = 0;
+  await k.tick(chain.now + 60);
+  assert.equal(chain.calls.filter((x) => x.startsWith("tokenize")).length, n, "each position once");
+  // the near one settles through the old claim path
+  await run(chain, k, near - 1140, near + 3600);
+  assert.equal((await chain.position(c)).status, 1);
+});
+
+test("option tokens: a custodian gets the grace period; an unredeemable holder stops blocking after retention", async () => {
+  const CUST = "CCUSTODIAN";
+  const { chain, k } = setup(NOW, { ...DEFAULT_CONFIG, listBudgetPerTick: 1_000_000, selfClaimAccounts: [CUST] });
+  await k.tick(NOW);
+  const T = nextExpiry(NOW);
+  chain.tokensOn = true;
+  chain.addPosition(0, T, CUST, 5);
+  chain.addPosition(0, T, "GNOTRUST", 6);
+  chain.failingHolders.add("GNOTRUST");
+  await run(chain, k, NOW + 60, T + 3600);
+  assert.ok(!chain.calls.includes(`redeem ${CUST} 5`), "custodian left to redeem to its muxed addresses");
+  assert.ok(!k.state.done[`0:${T}`]);
+  await run(chain, k, T + DAY - 600, T + DAY + 1200, 300);
+  assert.ok(chain.calls.includes(`redeem ${CUST} 5`), "redeemed for the custodian after the grace period");
+  assert.ok(!k.state.done[`0:${T}`], "still open: one holder cannot be paid yet");
+  chain.now = T + 61 * DAY;
+  k.state.lastRedeem = {};
+  await k.tick(chain.now);
+  assert.ok(k.state.done[`0:${T}`], "given up after the retention period");
+});
+
+test("option tokens: TTL extension covers tokenised instruments", async () => {
+  const { chain, k } = setup();
+  await k.tick(NOW);
+  const T = listableExpiries(NOW)[1];
+  chain.tokensOn = true;
+  chain.addPosition(0, T, "GALICE", 9);
+  k.state.lastTtl = 0;
+  await k.tick(NOW + 60);
+  assert.deepEqual(chain.tokenTtl.flat(), [{ tag: "Put", values: [9] }]);
+});
