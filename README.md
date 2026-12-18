@@ -141,14 +141,19 @@ cargo test                                          # market + oracle_guard (69 
 (cd contracts/ombrelle_policy && cargo test)        # smart-account policies (13)
 npm test                                            # RFQ aggregator, keeper, indexer, agent, scripts
 (cd quoter && PYTHONPATH=src uv run pytest -q)      # pricing property tests (37)
-scripts/date-test.sh                                # every suite, faked to each day until 2027-01-29
+scripts/date-test.sh                                # every suite, faked to each day until 2027-01-31
 
 # Deploy (idempotent; also redeploys everything after a testnet reset)
 stellar keys generate ombrelle-admin --network testnet --fund   # + ombrelle-mm, ombrelle-mm-signer, ombrelle-keeper, ombrelle-agent, ombrelle-hedge
 scripts/deploy.sh               # also registers every maker in deployments/makers.json whose keys are here
 # maker vaults: scripts/get-usdc.sh <maker> 8000, then maker_deposit (docs/MAKERS.md §4)
 
-# Run the services
+# Try the live venue (no setup): the public gateway on Aiven Runtime
+curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/status            # services, makers, next expiry, fund runway
+curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements  # every settlement with its oracle sources
+
+# Run the services yourself (local; production runs on Aiven, see docs/DEPLOY.md)
+docker-compose up                  # Postgres, indexer, 3 makers, gateway (add --profile singletons for keeper + agent)
 pm2 start ecosystem.config.cjs     # keeper :8781, indexer :8782, agent :8784, makers :8783 (reference) :8785 (Mistral) :8786 (Sirocco)
 curl -s localhost:8782/stats       # dashboard numbers (test mode excluded)
 curl -s localhost:8782/makers      # makers: on-chain key, vaults, fills
@@ -163,7 +168,9 @@ node scripts/custodian-demo.ts --new               # custodian smart account: 3 
 node scripts/exchange-xlm.ts                       # mainnet XLM held by exchange-tagged accounts → docs/market-data.md
 ```
 
-> **Testnet reset:** SDF may reset testnet with two weeks' notice. `scripts/deploy.sh` recreates every contract and re-applies the config. The keeper detects a reset (contracts gone), alerts, and resumes listing once `deployments/testnet.json` changes. `scripts/policy-e2e.ts` recreates the demo smart account and its rules.
+> **Hosting:** keeper, indexer, agent, three makers and the public gateway run 24/7 on Aiven Runtime with Aiven for PostgreSQL. `docs/DEPLOY.md` covers what runs where, deploys, rollback and cost. `docs/api.md` lists the gateway routes. `docs/data/snapshot.json` is a point-in-time export (`scripts/export-snapshot.ts`). Security review and disclosure: `SECURITY.md`.
+
+> **Testnet reset:** SDF may reset testnet with two weeks' notice. `scripts/deploy.sh` recreates every contract and re-applies the config (rehearsed end to end on a local network: `scripts/drill-local.sh`). The keeper detects a reset (contracts gone), alerts, and resumes listing once `deployments/testnet.json` changes. `scripts/policy-e2e.ts` recreates the demo smart account and its rules.
 
 ## Trust assumptions (summary)
 Full list in `docs/architecture.md` → *Trust assumptions*.
@@ -194,7 +201,6 @@ docs/        STATUS, DECISIONS, architecture, api, research
 ## Roadmap
 - Front-end (designed separately).
 - Permissionless maker registration with a slashable USDC bond (today: admin-gated).
-- Hosting on Aiven: Runtime for the services, PostgreSQL for the indexer.
 - A Zenex hedge adapter once Zenex has a testnet.
 - Early close of positions.
 - Mainnet governance (timelock and multisig).

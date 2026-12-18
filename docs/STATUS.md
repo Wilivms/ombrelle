@@ -1,6 +1,19 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-17 ~09:30 UTC (session 3, Bell/CAP-84 muxed payouts + exchange-XLM figure). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-18 (session 4, back end moved to Aiven Runtime). Deadline: 2026-12-29 20:00 UTC._
+
+## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
+- **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
+- 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.
+- **Cutover was 2026-12-18 ~10:27 UTC.** On the Mac, pm2 `keeper agent quoter quoter-mistral quoter-sirocco` are **stopped, not deleted**. The Mac indexer still runs read-only. To roll back, follow DEPLOY.md → Rollback (`migrate-to-postgres.ts --reverse`, then `pm2 start`). Never run keeper or agent in both places.
+- Verified through Aiven: a real fill relayed via Channels (`48277eae46e1b2e80fce2d50a981e1c5c85aa29ef6e1dd8c1bd3e3e14d64b8f7`), 3/3 makers, `/api/status` ok, keeper and agent leases held, agent cycle ran.
+- **First settlement by the Aiven keeper alone:** XLM 2026-12-19 08:00 UTC (series 16 and the open positions). Tx hash: _pending, to be added after the window_.
+- Runway (`scripts/runway.ts`, also in `/api/status`): every account lasts past 2027-01-31 with no manual refill. The tightest is admin, 68 days at 140 XLM/day. The keeper tops up with friendbot daily.
+- Redeploy drill on a local quickstart network passed (982 s): deploy, register makers, fund, list, fill, settle, claim. See `scripts/drill-local.sh` and DEPLOY.md.
+- Security review: `SECURITY.md`. Fixes S1 (oracle_guard settles without the Reflector TWAP only after T+extend), S2 (first post-T push value kept) and S3 (paged expiry position lists) are in commit 538e9c4, with tests. **The testnet contracts still run the previous WASM.** The in-place upgrade (`scripts/deploy.sh`) waits for Wiliams's approval.
+- Snapshot: `scripts/export-snapshot.ts` → `docs/data/snapshot.json` (committed once, after the Aiven-alone settlement).
+- Decisions: `docs/DECISIONS.md` → "Aiven Runtime migration and hardening", Aiven D1–D13.
+
 
 ## Morning report (2026-12-17)
 **All five phases are done, tested, committed and pushed.** Four services run under pm2 (`pm2 ls`), and `caffeinate -s` keeps the Mac awake.
@@ -138,7 +151,7 @@ The keeper did everything on its own: fixings every 5 min in the window, the BTC
   - Live end-to-end on testnet: see "Protection agent (Phase 5)" below.
 - Decisions taken alone: `docs/DECISIONS.md`.
 
-## Operating the services (pm2, this Mac)
+## Operating the services (pm2, this Mac — superseded by Aiven since 2026-12-18; see docs/DEPLOY.md)
 ```bash
 pm2 ls                                  # status of keeper / indexer / agent / quoter (reference) / quoter-mistral / quoter-sirocco
 pm2 logs keeper --lines 50              # live logs (JSON lines); files in keeper/logs/
@@ -270,12 +283,13 @@ Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by t
 See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
-- Aiven Runtime access confirmation (limited availability) before deploying services. Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
+- Approve the in-place testnet upgrade of market + oracle_guard (S1–S3 fixes): `scripts/deploy.sh`.
+- Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next
 1. Front-end (designed separately) on `docs/api.md`: trade (RFQ via the quoter), protect (agent `/intent` → passkey installs rules → activate), dashboard (indexer `/stats`, `/settlements`, quoter `/book`).
-2. Hosting on Aiven: Runtime for keeper / indexer / quoter / agent, PostgreSQL for the indexer (`INDEXER_STORE=postgres` is not implemented yet).
+2. ~~Hosting on Aiven~~: done 2026-12-18 (see the top of this file).
 3. ~~BTC settlement with `submit_pyth`~~: done live on 2026-12-17 (rule `pyth_preferred`).
 4. Third-party makers: share `docs/MAKERS.md`; registration stays admin-gated until the bond design (roadmap).
-5. Watch the first days of automatic settlement: `curl -s localhost:8782/settlements`.
+5. Watch the daily settlements: `curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements`.
 6. Optional: a passkey (WebAuthn verifier) owner for the demo account, created from the front with Smart Account Kit.
