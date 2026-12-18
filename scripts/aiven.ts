@@ -5,7 +5,10 @@
 //   node scripts/aiven.ts env <app…|all>           (re)write env vars, secrets as kind "secret"
 //   node scripts/aiven.ts deploy <sha|HEAD> <app…|all>   pin a commit (no deploy-on-push); rollback = an older sha
 //   node scripts/aiven.ts power <on|off> <app…>    start/stop an app (keeper/agent cutover and rollback)
-//   node scripts/aiven.ts set <app> KEY=VALUE…     change plain variables of one app (e.g. HEDGE_ENABLED=1)
+//
+// Variables come from the spec below (Aiven redacts values read back, so every
+// update rewrites the whole list). Switches live in .env.aiven:
+//   REFERENCE_HEDGE=1   the reference maker hedges on Noether (only one instance may)
 //
 // Reads AIVEN_TOKEN, AIVEN_PROJECT, AIVEN_ORG_ID from .env and never prints them.
 // Secret values come from the stellar CLI keystore (identities) or .env, are sent
@@ -57,7 +60,7 @@ export const APPS: App[] = [
   { name: "ombrelle-indexer", containerfile: "containers/indexer.Containerfile", plan: "startup-10-256", pg: true, vars: () => ({ INDEXER_STORE: "postgres" }), secrets: {} },
   {
     name: "ombrelle-mm-reference", containerfile: "containers/maker-reference.Containerfile", plan: "startup-20-512", pg: true,
-    vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], HEDGE_ENABLED: "0" }),
+    vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], HEDGE_ENABLED: env.REFERENCE_HEDGE === "1" ? "1" : "0" }),
     secrets: { MM_SIGNER_SECRET: { cli: "ombrelle-mm-signer" }, HEDGE_SECRET: { cli: "ombrelle-hedge" } },
   },
   { name: "ombrelle-mm-mistral", containerfile: "containers/maker-mistral.Containerfile", plan: "startup-20-512", pg: false, vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"] }), secrets: { MAKER_SIGNER_SECRET: { cli: "ombrelle-mistral-signer" } } },
@@ -112,8 +115,7 @@ function secretValue(s: Secret): string {
 /** Public base URL of an app (https, no trailing slash), from its HTTP port's route. */
 function publicUrl(s: any): string | null {
   const c = (s?.components ?? []).find((x: any) => x.route === "public" && x.host) ?? (s?.components ?? []).find((x: any) => x.host);
-  if (c) return `https://${c.host}`;
-  return s?.service_uri ? String(s.service_uri).replace(/\/$/, "") : null;
+  return c ? `https://${c.host}` : null;
 }
 async function urls(): Promise<Record<string, string>> {
   const out: Record<string, string> = {};
@@ -153,8 +155,8 @@ async function appConfig(a: App, extra: { commit?: string | null; env?: any[] } 
     application: {
       source,
       ports: [{ name: "http", port: 8080, protocol: "HTTP" }],
-      // secrets read back are redacted: always re-send them from their sources
-      environment_variables: extra.env ?? (cur.environment_variables ?? []).map((x: any) => (x.kind === "secret" && a.secrets[x.key] ? { ...x, value: secretValue(a.secrets[x.key]) } : x)),
+      // values read back are redacted (variables too): always rebuild the list from the spec
+      environment_variables: extra.env ?? (await envList(a, await urls())),
       restart_policy: { condition: "any" },
     },
   };
@@ -214,20 +216,6 @@ if (cmd === "status") {
     await update(a, { env: await envList(a, u) });
     console.log(`${a.name}: env written (${Object.keys(a.vars(u)).length} variables, ${Object.keys(a.secrets).length} secrets)`);
   }
-} else if (cmd === "set") {
-  const [name, ...kv] = rest;
-  const a = pick([name])[0];
-  const s = await svc(a.name);
-  const list: any[] = s.user_config.application.environment_variables ?? [];
-  for (const p of kv) {
-    const [k, ...v] = p.split("=");
-    const i = list.findIndex((x) => x.key === k);
-    if (i >= 0 && list[i].kind === "secret") throw new Error(`${k} is a secret: use env`);
-    if (i >= 0) list[i] = { key: k, value: v.join("="), kind: "variable" };
-    else list.push({ key: k, value: v.join("="), kind: "variable" });
-  }
-  await update(a, { env: list.map((x) => (x.kind === "secret" && a.secrets[x.key] ? { ...x, value: secretValue(a.secrets[x.key]) } : x)) });
-  console.log(`${a.name}: ${kv.map((p) => p.split("=")[0]).join(", ")} set`);
 } else if (cmd === "deploy") {
   const [sha, ...names] = rest;
   const full = sha === "HEAD" ? headSha() : sha;
@@ -243,5 +231,5 @@ if (cmd === "status") {
     console.log(`${a.name}: powered ${state}`);
   }
 } else {
-  console.log("usage: node scripts/aiven.ts status | create <app…|all> | env <app…|all> | deploy <sha|HEAD> <app…|all> | power <on|off> <app…> | set <app> K=V…");
+  console.log("usage: node scripts/aiven.ts status | create <app…|all> | env <app…|all> | deploy <sha|HEAD> <app…|all> | power <on|off> <app…>");
 }
