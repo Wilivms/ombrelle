@@ -5,6 +5,7 @@
 //   GET  /api/makers                     registry + live health of each maker
 //   GET  /api/makers/:id/<health|book|model|surface>
 //   POST /api/rfq                        ask every maker, verify every quote against its on-chain key, rank
+//   GET  /api/calibration[?full=1]       pricing calibration report (docs/calibration.md), refreshed every 6 h
 //   GET  /api/rfqs[?since=&limit=]       every RFQ the gateway ran and each maker's answer (takers pseudonymised)
 //   POST /api/fill/prepare               build fill_rfq for a verified quote, return the auth entries to sign
 //   POST /api/relay                      submit a user-signed market / smart-account call (Channels, gasless)
@@ -63,6 +64,8 @@ export interface Deps {
   submitTx?(tx: Transaction): Promise<any>;
   faucet?: Faucet;
   rfqLog?: RfqLog;
+  /** latest calibration report (null while the first computation runs) */
+  calibration?(): { full: any; compact: any } | null;
   trustlineXdr?(address: string): Promise<string>;
   now(): number;
   log(event: string, fields: Record<string, unknown>): void;
@@ -203,6 +206,11 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       limit("read", ip);
       if (area === "status") return { status: 200, body: await status() };
       if (area === "indexer" && INDEXER_PATHS.has(rest[0] ?? "")) return upstream(cfg.indexerUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search);
+      if (area === "calibration" && rest.length === 0) {
+        const c = deps.calibration?.();
+        if (!c) return { status: 200, body: { pending: true, note: "first computation running (every 6 h)" } };
+        return { status: 200, body: url.searchParams.get("full") === "1" ? c.full : c.compact };
+      }
       if (area === "rfqs" && rest.length === 0) {
         if (!deps.rfqLog) throw new HttpError(404, { error: "not_found" });
         const since = Number(url.searchParams.get("since") ?? 0);

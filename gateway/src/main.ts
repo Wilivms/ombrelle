@@ -17,6 +17,8 @@ import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, needsUsdcSwap,
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
+import { compact as compactCalibration, computeCalibration, gatherCalibration, noetherHedge, type Asset, type Calibration, type Candle } from "../../shared/src/calibration.ts";
+import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { DEFAULT_FAUCET, Faucet, MemoryFaucetStore, PgFaucetStore, type FaucetConfig } from "./faucet.ts";
 import { prepareWalletTx, submitWalletTx, swapXlmToUsdc, treasuryChain, trustlineXdr, USDC_ASSET_ID } from "./treasury.ts";
 import { Horizon } from "@stellar/stellar-sdk";
@@ -105,6 +107,40 @@ async function refreshRunway() {
   }
 }
 
+// ------------------------------------------------------------------ calibration (every 6 h; candle history kept in Postgres)
+const calKv = db ? await Kv.open(db, "calibration") : null;
+let memCandles: Record<Asset, Candle[]> | undefined;
+let calibration: { full: Calibration; compact: ReturnType<typeof compactCalibration> } | null = null;
+async function refreshCalibration() {
+  try {
+    const inputs = await gatherCalibration({
+      indexer: indexerUrl,
+      agent: { base: agentUrl, headers: internalToken ? { "x-ombrelle-internal": internalToken } : undefined },
+      gatewayRfqs: () => rfqLog.since(0, 5000),
+      referenceModel: makerUrls.reference ? `${makerUrls.reference.replace(/\/$/, "")}/model` : undefined,
+      candleCache: {
+        get: async () => (calKv ? await calKv.get<Record<Asset, Candle[]>>("candles") : memCandles),
+        set: async (v) => (calKv ? calKv.set("candles", v) : void (memCandles = v)),
+      },
+      hedge: accounts.noether
+        ? () =>
+            noetherHedge({
+              address: accounts.noether!.address, asset: { code: "USDC", issuer: "GCKIUOTK3NWD33ONH7TQERCSLECXLWQMA377HSJR4E2MV7KPQFAQLOLN" },
+              market: "CBHHWFAYLB3SXJCE232DC6WNSK74IBEOROAGCI2AFBA2H5NQOH2KYKNN", maker: "reference",
+              read: async (c, fn, args) => scValToNative(await simulateRaw(c, fn, args, feePayerAddress)),
+              toAddressArg: (a) => new Address(a).toScVal(),
+              toU64Arg: (n) => nativeToScVal(BigInt(n), { type: "u64" }),
+            })
+        : undefined,
+    });
+    const full = computeCalibration(inputs);
+    calibration = { full, compact: compactCalibration(full) };
+    log("info", "calibration refreshed", { fills: full.fills.length, rfqs: full.rfq.rfqs });
+  } catch (e: any) {
+    log("warn", "calibration refresh failed", { error: String(e?.message ?? e).slice(0, 300) });
+  }
+}
+
 // ------------------------------------------------------------------ chain-facing deps
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 
@@ -122,6 +158,7 @@ const handler = createGateway(
     runway: () => runway ?? { pending: true, note: "first computation running" },
     faucet,
     rfqLog,
+    calibration: () => calibration,
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
     prepareTx: prepareWalletTx,
     submitTx: submitWalletTx,
@@ -170,3 +207,5 @@ const handler = createGateway(
 createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory", faucet: faucet ? treasuryAddress : "disabled (no TREASURY_SECRET)" }));
 await refreshRunway();
 setInterval(() => void refreshRunway(), 6 * 3600 * 1000);
+void refreshCalibration();
+setInterval(() => void refreshCalibration(), 6 * 3600 * 1000);

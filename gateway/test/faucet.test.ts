@@ -301,3 +301,19 @@ test("RFQ log: every /api/rfq is recorded with each maker's answer, takers pseud
     assert.equal((await (await fetch(`${base}/api/rfqs?since=${T0 + 10}`)).json()).rfqs.length, 0);
   }
 });
+
+test("GET /api/calibration: pending until the first computation, then compact or full", async () => {
+  let c: any = null;
+  const h = createGateway(
+    { indexerUrl: "http://127.0.0.1:9", agentUrl: "http://127.0.0.1:9", makerUrls: {}, market: MARKET, maxBody: 4096, trustProxy: true, accountFns: [], marketFns: DEFAULT_MARKET_FNS },
+    { fetch, now: () => Date.now(), log: () => {}, rfq: async () => ({}), prepareFill: async () => ({}), relay: async () => ({}), makers: async () => [], runway: () => ({}), calibration: () => c },
+  );
+  const s = createServer(h);
+  servers.push(s);
+  await new Promise<void>((r) => s.listen(0, "127.0.0.1", () => r()));
+  const base = `http://127.0.0.1:${(s.address() as any).port}`;
+  assert.equal((await (await fetch(`${base}/api/calibration`)).json()).pending, true);
+  c = { full: { fills: [1, 2] }, compact: { vol: [] } };
+  assert.deepEqual(await (await fetch(`${base}/api/calibration`)).json(), { vol: [] });
+  assert.deepEqual(await (await fetch(`${base}/api/calibration?full=1`)).json(), { fills: [1, 2] });
+});
