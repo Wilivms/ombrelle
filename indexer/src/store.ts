@@ -1,9 +1,13 @@
-// Storage behind an interface. Applying an event is idempotent: the raw event
-// row (primary key = RPC event id) is inserted first, and derived tables are
-// only touched when that insert actually happened, in the same transaction.
+// Storage behind an interface: SQLite (local dev, node:sqlite) or Postgres
+// (Aiven, INDEXER_STORE=postgres + DATABASE_URL). Applying an event is
+// idempotent: the raw event row (primary key = RPC event id) is inserted
+// first, and derived tables are only touched when that insert actually
+// happened, in the same transaction. SQL is shared: `?` placeholders, and
+// CAST(... AS BIGINT), which both engines accept.
 import { DatabaseSync } from "node:sqlite";
 import type { OmbrelleEvent, RawEvent } from "./decode.ts";
 import { muxedStrkey } from "../../shared/src/muxed.ts";
+import { connectPg, migrate, type Db, type Param } from "../../shared/src/db.ts";
 
 export interface Meta {
   market: string;
@@ -13,14 +17,19 @@ export interface Meta {
 }
 
 export interface Store {
-  meta(): Meta | null;
-  setMeta(m: Meta): void;
-  /** returns false when the event was already applied */
-  apply(raw: RawEvent, ev: OmbrelleEvent | null): boolean;
-  all<T = any>(sql: string, ...params: (string | number | bigint | null)[]): T[];
-  get<T = any>(sql: string, ...params: (string | number | bigint | null)[]): T | undefined;
-  close(): void;
+  readonly kind: "sqlite" | "postgres";
+  meta(): Promise<Meta | null>;
+  setMeta(m: Meta): Promise<void>;
+  /** resolves false when the event was already applied */
+  apply(raw: RawEvent, ev: OmbrelleEvent | null): Promise<boolean>;
+  all<T = any>(sql: string, ...params: Param[]): Promise<T[]>;
+  get<T = any>(sql: string, ...params: Param[]): Promise<T | undefined>;
+  /** row counts per table (migration checks, rebuild comparisons) */
+  counts(): Promise<Record<string, number>>;
+  close(): Promise<void>;
 }
+
+export const TABLES = ["events", "series", "positions", "settlements", "fixings", "payouts", "makers", "maker_balances"] as const;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -57,46 +66,66 @@ CREATE TABLE IF NOT EXISTS makers (maker TEXT PRIMARY KEY, pubkey TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS maker_balances (maker TEXT NOT NULL, token TEXT NOT NULL, balance TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (maker, token));
 `;
 
+/** The same schema for Postgres: unix times, ledgers and ids as BIGINT; amounts stay TEXT (i128 as decimal strings). */
+export const PG_MIGRATIONS = [{ name: "001_schema", sql: SCHEMA.replace(/ INTEGER/g, " BIGINT") }];
+
 const j = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
+interface Exec {
+  run(sql: string, ...p: Param[]): Promise<number>;
+  get<T>(sql: string, ...p: Param[]): Promise<T | undefined>;
+}
+
+function metaFrom(rows: { k: string; v: string }[]): Meta | null {
+  if (rows.length === 0) return null;
+  const m = Object.fromEntries(rows.map((r) => [r.k, r.v]));
+  return { market: m.market, oracle_guard: m.oracle_guard, cursor: m.cursor || null, last_ledger: Number(m.last_ledger ?? 0) };
+}
+const META_UPSERT = "INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v";
+const EVENT_INSERT = "INSERT INTO events (id, ledger, closed_at, tx_hash, contract, kind, body) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING";
+const eventParams = (raw: RawEvent, ev: OmbrelleEvent | null): Param[] => [raw.id, raw.ledger, raw.closedAt, raw.txHash, raw.contractId, ev?.kind ?? "unknown", j(ev)];
+
 export class SqliteStore implements Store {
+  readonly kind = "sqlite" as const;
   db: DatabaseSync;
   constructor(path: string) {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
   }
-  meta(): Meta | null {
-    const rows = this.all<{ k: string; v: string }>("SELECT k, v FROM meta");
-    if (rows.length === 0) return null;
-    const m = Object.fromEntries(rows.map((r) => [r.k, r.v]));
-    return { market: m.market, oracle_guard: m.oracle_guard, cursor: m.cursor || null, last_ledger: Number(m.last_ledger ?? 0) };
+  private x: Exec = {
+    run: async (sql, ...p) => Number(this.db.prepare(sql).run(...(p as any[])).changes),
+    get: async (sql, ...p) => this.db.prepare(sql).get(...(p as any[])) as any,
+  };
+  async meta() {
+    return metaFrom(await this.all("SELECT k, v FROM meta"));
   }
-  setMeta(m: Meta) {
-    const st = this.db.prepare("INSERT INTO meta (k, v) VALUES (?, ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v");
+  async setMeta(m: Meta) {
+    const st = this.db.prepare(META_UPSERT);
     for (const [k, v] of Object.entries(m)) st.run(k, String(v ?? ""));
   }
-  all<T>(sql: string, ...params: any[]): T[] {
-    return this.db.prepare(sql).all(...params) as T[];
+  async all<T>(sql: string, ...params: Param[]): Promise<T[]> {
+    return this.db.prepare(sql).all(...(params as any[])) as T[];
   }
-  get<T>(sql: string, ...params: any[]): T | undefined {
-    return this.db.prepare(sql).get(...params) as T | undefined;
+  async get<T>(sql: string, ...params: Param[]): Promise<T | undefined> {
+    return this.db.prepare(sql).get(...(params as any[])) as T | undefined;
   }
-  close() {
+  async counts() {
+    return countsOf((sql) => this.get<{ n: number }>(sql));
+  }
+  async close() {
     this.db.close();
   }
-
-  apply(raw: RawEvent, ev: OmbrelleEvent | null): boolean {
+  async apply(raw: RawEvent, ev: OmbrelleEvent | null): Promise<boolean> {
+    // node:sqlite is synchronous: nothing else runs on this connection between BEGIN and COMMIT
     this.db.exec("BEGIN");
     try {
-      const ins = this.db
-        .prepare("INSERT INTO events (id, ledger, closed_at, tx_hash, contract, kind, body) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING")
-        .run(raw.id, raw.ledger, raw.closedAt, raw.txHash, raw.contractId, ev?.kind ?? "unknown", j(ev));
+      const ins = this.db.prepare(EVENT_INSERT).run(...(eventParams(raw, ev) as any[]));
       if (ins.changes === 0) {
         this.db.exec("ROLLBACK");
         return false;
       }
-      if (ev) this.derive(raw, ev);
+      if (ev) await derive(this.x, raw, ev);
       this.db.exec("COMMIT");
       return true;
     } catch (e) {
@@ -104,85 +133,136 @@ export class SqliteStore implements Store {
       throw e;
     }
   }
+}
 
-  private run(sql: string, ...p: any[]) {
-    this.db.prepare(sql).run(...p);
+export class PgStore implements Store {
+  readonly kind = "postgres" as const;
+  readonly db: Db;
+  private constructor(db: Db) {
+    this.db = db;
   }
-
-  private derive(raw: RawEvent, ev: OmbrelleEvent) {
-    switch (ev.kind) {
-      case "series":
-        this.run(
-          "INSERT INTO series (id, underlying, kind, strike, expiry, test, listed_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
-          ev.id, ev.underlying, ev.optionKind, ev.strike.toString(), ev.expiry, ev.test ? 1 : 0, raw.closedAt, raw.txHash,
-        );
-        break;
-      case "fill": {
-        const s = this.get<{ underlying: number; expiry: number; test: number }>("SELECT underlying, expiry, test FROM series WHERE id = ?", ev.instrument.legs[0]);
-        const takerBuys = ev.side === 0;
-        this.run(
-          `INSERT INTO positions (id, idn, maker, taker, holder, writer, instrument, leg1, leg2, side, size, premium, collateral_token,
-             collateral, nonce, underlying, expiry, test, opened_at, open_tx) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING`,
-          ev.positionId.toString(), Number(ev.positionId), ev.maker, ev.taker,
-          takerBuys ? ev.taker : ev.maker, takerBuys ? ev.maker : ev.taker,
-          ev.instrument.type, ev.instrument.legs[0], ev.instrument.legs[1] ?? null, ev.side,
-          ev.size.toString(), ev.premium.toString(), ev.collateralToken, ev.collateral.toString(), ev.nonce.toString(),
-          s?.underlying ?? null, s?.expiry ?? null, s?.test ?? 0, raw.closedAt, raw.txHash,
-        );
-        break;
-      }
-      case "claim":
-        this.run(
-          "UPDATE positions SET status = 'claimed', holder_payout = ?, writer_payout = ?, claimed_at = ?, claim_tx = ? WHERE id = ?",
-          ev.holderPayout.toString(), ev.writerPayout.toString(), raw.closedAt, raw.txHash, ev.positionId.toString(),
-        );
-        break;
-      case "settled":
-        this.run(
-          `INSERT INTO settlements (underlying, expiry, price_14, rule, used, rejected, settled_at, tx_hash) VALUES (?,?,?,?,?,?,?,?)
-           ON CONFLICT (underlying, expiry) DO UPDATE SET price_14 = excluded.price_14, rule = excluded.rule, used = excluded.used,
-             rejected = excluded.rejected, settled_at = excluded.settled_at, tx_hash = excluded.tx_hash`,
-          ev.underlying, ev.expiry, ev.price.toString(), ev.rule, j(ev.used), j(ev.rejected), raw.closedAt, raw.txHash,
-        );
-        break;
-      case "settle":
-        // market copy; normally in the same tx as the oracle_guard "settled" event (which comes first)
-        this.run(
-          `INSERT INTO settlements (underlying, expiry, price_14, rule, used, rejected, settled_at, tx_hash, market_price, market_tx)
-           VALUES (?,?,?,?,'[]','[]',?,?,?,?) ON CONFLICT (underlying, expiry) DO UPDATE SET market_price = excluded.market_price, market_tx = excluded.market_tx`,
-          ev.underlying, ev.expiry, (ev.price * 10_000_000n).toString(), ev.rule, raw.closedAt, raw.txHash, ev.price.toString(), raw.txHash,
-        );
-        break;
-      case "fixing":
-        this.run(
-          "INSERT INTO fixings (event_id, underlying, expiry, source, price_14, ts, recorded_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-          raw.id, ev.underlying, ev.expiry, ev.source, ev.price.toString(), ev.ts, raw.closedAt, raw.txHash,
-        );
-        break;
-      case "muxed_payout":
-        this.run(
-          "INSERT INTO payouts (position_id, owner, muxed_id, payout_to, amount, token, paid_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
-          ev.positionId.toString(), ev.owner, ev.muxedId === null ? null : ev.muxedId.toString(),
-          ev.muxedId === null ? ev.owner : muxedStrkey(ev.owner, ev.muxedId), ev.amount.toString(), ev.token, raw.closedAt, raw.txHash,
-        );
-        break;
-      case "maker":
-        this.run(
-          "INSERT INTO makers (maker, pubkey, active, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker) DO UPDATE SET pubkey = excluded.pubkey, active = excluded.active, updated_at = excluded.updated_at",
-          ev.maker, ev.pubkey, ev.active ? 1 : 0, raw.closedAt,
-        );
-        break;
-      case "maker_funds":
-        this.run(
-          "INSERT INTO maker_balances (maker, token, balance, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker, token) DO UPDATE SET balance = excluded.balance, updated_at = excluded.updated_at",
-          ev.maker, ev.token, ev.balance.toString(), raw.closedAt,
-        );
-        break;
-    }
+  /** Opens (and migrates) the store on an existing Db, e.g. a pool confined to this market's schema. */
+  static async open(db: Db): Promise<PgStore> {
+    await migrate(db, "indexer", PG_MIGRATIONS);
+    return new PgStore(db);
+  }
+  async meta() {
+    return metaFrom(await this.all("SELECT k, v FROM meta"));
+  }
+  async setMeta(m: Meta) {
+    await this.db.tx(async (t) => {
+      for (const [k, v] of Object.entries(m)) await t.run(META_UPSERT, [k, String(v ?? "")]);
+    });
+  }
+  all<T>(sql: string, ...params: Param[]): Promise<T[]> {
+    return this.db.query<T>(sql, params);
+  }
+  async get<T>(sql: string, ...params: Param[]): Promise<T | undefined> {
+    return (await this.db.query<T>(sql, params))[0];
+  }
+  async counts() {
+    return countsOf((sql) => this.get<{ n: number }>(sql));
+  }
+  close() {
+    return this.db.close();
+  }
+  apply(raw: RawEvent, ev: OmbrelleEvent | null): Promise<boolean> {
+    return this.db.tx(async (t) => {
+      if ((await t.run(EVENT_INSERT, eventParams(raw, ev))) === 0) return false;
+      if (ev) await derive({ run: (sql, ...p) => t.run(sql, p), get: async (sql, ...p) => (await t.query<any>(sql, p))[0] }, raw, ev);
+      return true;
+    });
   }
 }
 
-export function openStore(kind = process.env.INDEXER_STORE ?? "sqlite", path: string): Store {
-  if (kind === "sqlite") return new SqliteStore(path);
-  throw new Error(`INDEXER_STORE=${kind} is not implemented yet (the Store interface is ready for a Postgres implementation on Aiven)`);
+async function countsOf(get: (sql: string) => Promise<{ n: number } | undefined>) {
+  const out: Record<string, number> = {};
+  for (const t of TABLES) out[t] = Number((await get(`SELECT COUNT(*) AS n FROM ${t}`))?.n ?? 0);
+  return out;
+}
+
+async function derive(x: Exec, raw: RawEvent, ev: OmbrelleEvent): Promise<void> {
+  switch (ev.kind) {
+    case "series":
+      await x.run(
+        "INSERT INTO series (id, underlying, kind, strike, expiry, test, listed_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING",
+        ev.id, ev.underlying, ev.optionKind, ev.strike.toString(), ev.expiry, ev.test ? 1 : 0, raw.closedAt, raw.txHash,
+      );
+      break;
+    case "fill": {
+      const s = await x.get<{ underlying: number; expiry: number; test: number }>("SELECT underlying, expiry, test FROM series WHERE id = ?", ev.instrument.legs[0]);
+      const takerBuys = ev.side === 0;
+      await x.run(
+        `INSERT INTO positions (id, idn, maker, taker, holder, writer, instrument, leg1, leg2, side, size, premium, collateral_token,
+           collateral, nonce, underlying, expiry, test, opened_at, open_tx) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (id) DO NOTHING`,
+        ev.positionId.toString(), Number(ev.positionId), ev.maker, ev.taker,
+        takerBuys ? ev.taker : ev.maker, takerBuys ? ev.maker : ev.taker,
+        ev.instrument.type, ev.instrument.legs[0], ev.instrument.legs[1] ?? null, ev.side,
+        ev.size.toString(), ev.premium.toString(), ev.collateralToken, ev.collateral.toString(), ev.nonce.toString(),
+        s?.underlying ?? null, s?.expiry ?? null, s?.test ?? 0, raw.closedAt, raw.txHash,
+      );
+      break;
+    }
+    case "claim":
+      await x.run(
+        "UPDATE positions SET status = 'claimed', holder_payout = ?, writer_payout = ?, claimed_at = ?, claim_tx = ? WHERE id = ?",
+        ev.holderPayout.toString(), ev.writerPayout.toString(), raw.closedAt, raw.txHash, ev.positionId.toString(),
+      );
+      break;
+    case "settled":
+      await x.run(
+        `INSERT INTO settlements (underlying, expiry, price_14, rule, used, rejected, settled_at, tx_hash) VALUES (?,?,?,?,?,?,?,?)
+         ON CONFLICT (underlying, expiry) DO UPDATE SET price_14 = excluded.price_14, rule = excluded.rule, used = excluded.used,
+           rejected = excluded.rejected, settled_at = excluded.settled_at, tx_hash = excluded.tx_hash`,
+        ev.underlying, ev.expiry, ev.price.toString(), ev.rule, j(ev.used), j(ev.rejected), raw.closedAt, raw.txHash,
+      );
+      break;
+    case "settle":
+      // market copy; normally in the same tx as the oracle_guard "settled" event (which comes first)
+      await x.run(
+        `INSERT INTO settlements (underlying, expiry, price_14, rule, used, rejected, settled_at, tx_hash, market_price, market_tx)
+         VALUES (?,?,?,?,'[]','[]',?,?,?,?) ON CONFLICT (underlying, expiry) DO UPDATE SET market_price = excluded.market_price, market_tx = excluded.market_tx`,
+        ev.underlying, ev.expiry, (ev.price * 10_000_000n).toString(), ev.rule, raw.closedAt, raw.txHash, ev.price.toString(), raw.txHash,
+      );
+      break;
+    case "fixing":
+      await x.run(
+        "INSERT INTO fixings (event_id, underlying, expiry, source, price_14, ts, recorded_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+        raw.id, ev.underlying, ev.expiry, ev.source, ev.price.toString(), ev.ts, raw.closedAt, raw.txHash,
+      );
+      break;
+    case "muxed_payout":
+      await x.run(
+        "INSERT INTO payouts (position_id, owner, muxed_id, payout_to, amount, token, paid_at, tx_hash) VALUES (?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING",
+        ev.positionId.toString(), ev.owner, ev.muxedId === null ? null : ev.muxedId.toString(),
+        ev.muxedId === null ? ev.owner : muxedStrkey(ev.owner, ev.muxedId), ev.amount.toString(), ev.token, raw.closedAt, raw.txHash,
+      );
+      break;
+    case "maker":
+      await x.run(
+        "INSERT INTO makers (maker, pubkey, active, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker) DO UPDATE SET pubkey = excluded.pubkey, active = excluded.active, updated_at = excluded.updated_at",
+        ev.maker, ev.pubkey, ev.active ? 1 : 0, raw.closedAt,
+      );
+      break;
+    case "maker_funds":
+      await x.run(
+        "INSERT INTO maker_balances (maker, token, balance, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker, token) DO UPDATE SET balance = excluded.balance, updated_at = excluded.updated_at",
+        ev.maker, ev.token, ev.balance.toString(), raw.closedAt,
+      );
+      break;
+  }
+}
+
+/** Postgres schema name for one market deployment (a testnet reset starts a clean history, as with one SQLite file per market). */
+export const schemaFor = (market: string) => `idx_${market.slice(0, 12).toLowerCase()}`;
+
+/** INDEXER_STORE=postgres (DATABASE_URL) on Aiven; SQLite at `sqlitePath` otherwise. */
+export async function openStore(kind: string, market: string, sqlitePath: string): Promise<Store> {
+  if (kind === "sqlite") return new SqliteStore(sqlitePath);
+  if (kind === "postgres") {
+    const url = process.env.DATABASE_URL;
+    if (!url) throw new Error("INDEXER_STORE=postgres needs DATABASE_URL");
+    return PgStore.open(await connectPg(url, { schema: schemaFor(market) }));
+  }
+  throw new Error(`INDEXER_STORE=${kind}: use sqlite or postgres`);
 }

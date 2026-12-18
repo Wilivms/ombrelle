@@ -1,10 +1,13 @@
 // Indexer: decode -> idempotent store -> API shapes, from synthetic XDR events
-// built exactly like the contracts emit them.
+// built exactly like the contracts emit them. Every store test runs twice:
+// SQLite (local dev) and Postgres (PGlite, the same engine Aiven runs).
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair, nativeToScVal, xdr, StrKey } from "@stellar/stellar-sdk";
 import { decode, type RawEvent } from "../src/decode.ts";
-import { SqliteStore } from "../src/store.ts";
+import { PgStore, SqliteStore, type Store } from "../src/store.ts";
+import { PGlite } from "@electric-sql/pglite";
+import { fromPglite } from "../../shared/src/db.ts";
 import { dec, handle, type Ctx } from "../src/api.ts";
 import { cursorLedger } from "../src/ingest.ts";
 import { muxedStrkey } from "../../shared/src/muxed.ts";
@@ -81,13 +84,27 @@ const EVENTS: RawEvent[] = [
   ev(MARKET, [sym("claim"), u64(4)], map({ holder: addr(ALICE), holder_payout: i128(2_204_400n), writer: addr(MAKER), writer_payout: i128(112_995_600n), token: addr(USDC) })),
 ];
 
-function load() {
-  const store = new SqliteStore(":memory:");
-  for (const e of EVENTS) assert.ok(store.apply(e, decode(e)));
+const BACKENDS = ["sqlite", "postgres"] as const;
+type Backend = (typeof BACKENDS)[number];
+
+export async function emptyStore(kind: Backend): Promise<Store> {
+  if (kind === "sqlite") return new SqliteStore(":memory:");
+  const lite = new PGlite({ parsers: { 20: (v: string) => Number(v) } });
+  return PgStore.open(await fromPglite(lite, "idx_test"));
+}
+
+async function load(kind: Backend) {
+  const store = await emptyStore(kind);
+  for (const e of EVENTS) assert.ok(await await store.apply(e, decode(e)));
   const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }) };
   const get = (path: string) => handle(ctx, new URL(path, "http://x"));
   return { store, get };
 }
+
+/** one test per backend */
+const both = (name: string, fn: (kind: Backend) => Promise<void>) => {
+  for (const kind of BACKENDS) test(`${name} [${kind}]`, () => fn(kind));
+};
 
 test("decodes every event kind", () => {
   const kinds = EVENTS.map((e) => decode(e)?.kind);
@@ -97,15 +114,15 @@ test("decodes every event kind", () => {
   assert.equal(decode(ev(MARKET, [sym("other")], vec([]))), null);
 });
 
-test("apply is idempotent", () => {
-  const { store, get } = load();
-  for (const e of EVENTS) assert.equal(store.apply(e, decode(e)), false);
-  assert.equal((get("/positions?include_test=1").body as any).positions.length, 4);
-  assert.equal(store.get<any>("SELECT COUNT(*) n FROM events")!.n, EVENTS.length);
+both("apply is idempotent", async (kind) => {
+  const { store, get } = await load(kind);
+  for (const e of EVENTS) assert.equal(await store.apply(e, decode(e)), false);
+  assert.equal(((await get("/positions?include_test=1")).body as any).positions.length, 4);
+  assert.equal((await store.get<any>("SELECT COUNT(*) n FROM events"))!.n, EVENTS.length);
 });
 
-test("stats exclude test mode and count open interest + locked collateral", () => {
-  const s: any = load().get("/stats").body;
+both("stats exclude test mode and count open interest + locked collateral", async (kind) => {
+  const s: any = (await (await load(kind)).get("/stats")).body;
   assert.equal(s.fills, 3);
   assert.equal(s.open_positions, 3);
   assert.equal(s.open_interest.XLM, "2500.0000000");
@@ -116,27 +133,27 @@ test("stats exclude test mode and count open interest + locked collateral", () =
   assert.equal(s.traders, 2);
 });
 
-test("positions: holder/writer from side, legs joined, filters", () => {
-  const { get } = load();
-  const p3: any = get("/positions/3").body;
+both("positions: holder/writer from side, legs joined, filters", async (kind) => {
+  const { get } = await load(kind);
+  const p3: any = (await get("/positions/3")).body;
   assert.equal(p3.holder, MAKER);
   assert.equal(p3.writer, BOB);
   assert.equal(p3.taker_side, "sell");
   assert.equal(p3.collateral_token, "XLM");
   assert.equal(p3.legs[0].strike, "0.1150000");
-  assert.equal((get(`/positions?account=${BOB}`).body as any).positions.length, 1);
-  assert.equal((get(`/positions?account=${ALICE}`).body as any).positions.length, 2, "test position hidden");
-  const p4: any = get("/positions/4").body;
+  assert.equal(((await get(`/positions?account=${BOB}`)).body as any).positions.length, 1);
+  assert.equal(((await get(`/positions?account=${ALICE}`)).body as any).positions.length, 2, "test position hidden");
+  const p4: any = (await get("/positions/4")).body;
   assert.equal(p4.status, "claimed");
   assert.equal(p4.holder_payout, "0.2204400");
   assert.equal(p4.test, true);
-  assert.equal(get("/positions/99").status, 404);
+  assert.equal((await get("/positions/99")).status, 404);
 });
 
-test("settlements carry sources, rule, rejected values, and the test flag", () => {
-  const { get } = load();
-  assert.equal((get("/settlements").body as any).settlements.length, 0);
-  const all: any = get("/settlements?include_test=1").body;
+both("settlements carry sources, rule, rejected values, and the test flag", async (kind) => {
+  const { get } = await load(kind);
+  assert.equal(((await get("/settlements")).body as any).settlements.length, 0);
+  const all: any = (await get("/settlements?include_test=1")).body;
   assert.equal(all.settlements.length, 1);
   const s = all.settlements[0];
   assert.equal(s.rule, "median");
@@ -145,13 +162,13 @@ test("settlements carry sources, rule, rejected values, and the test flag", () =
   assert.equal(s.rejected[0].source, "redstone");
   assert.equal(s.test, true);
   assert.ok(s.market_tx);
-  const one: any = get(`/settlements/XLM/${TEST_EXP}`).body;
+  const one: any = (await get(`/settlements/XLM/${TEST_EXP}`)).body;
   assert.equal(one.fixings.length, 1);
   assert.equal(one.settlement.expiry, TEST_EXP);
 });
 
-test("quoter inventory: vault, locked, net exposure by series", () => {
-  const inv: any = load().get("/quoter/inventory").body;
+both("quoter inventory: vault, locked, net exposure by series", async (kind) => {
+  const inv: any = (await (await load(kind)).get("/quoter/inventory")).body;
   assert.deepEqual(inv.vault.map((v: any) => [v.token, v.balance]), [["USDC", "9892.0000000"]]);
   const net = Object.fromEntries(inv.net.map((n: any) => [n.series.id, n.net_size]));
   // short 1000 put(1); call spread sold: short 1000 call(2), long 1000 call(3); covered call bought: long 500 call(2)
@@ -159,29 +176,29 @@ test("quoter inventory: vault, locked, net exposure by series", () => {
   assert.deepEqual(inv.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
 });
 
-test("makers: config joined with the on-chain registry, vault, fills (test mode excluded)", () => {
-  const { store } = load();
+both("makers: config joined with the on-chain registry, vault, fills (test mode excluded)", async (kind) => {
+  const { store } = await load(kind);
   const GHOST = "GDGHOSTXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
   const cfg = [
     { id: "ref", name: "Reference", operator: "us", address: MAKER, rfq_url: "http://r", strategy: { summary: "s" } },
     { id: "ghost", name: "Ghost", operator: "us", address: GHOST, rfq_url: "http://g", strategy: { summary: "s" } },
   ];
   const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, makersConfig: () => cfg, explorer: "x", status: () => ({ ok: true }) };
-  const body: any = handle(ctx, new URL("/makers", "http://x")).body;
+  const body: any = (await handle(ctx, new URL("/makers", "http://x"))).body;
   assert.deepEqual(body.makers.map((m: any) => [m.id, m.verified, m.on_chain.registered]), [["ref", true, true], ["ghost", false, false]]);
   const ref = body.makers[0];
-  const expected = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0", MAKER)!.n;
+  const expected = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0", MAKER))!.n;
   assert.ok(expected > 0);
   assert.equal(ref.fills, expected);
   assert.equal(ref.on_chain.pubkey, "09".repeat(32));
   assert.deepEqual(ref.vault.map((v: any) => [v.token, v.balance]), [["USDC", "9892.0000000"]]);
   assert.deepEqual(ref.locked_as_writer, [{ token: "USDC", amount: "120.0000000" }]);
-  assert.equal((handle(ctx, new URL("/makers/ref", "http://x")).body as any).address, MAKER);
-  assert.equal(handle(ctx, new URL("/makers/nobody", "http://x")).status, 404);
+  assert.equal(((await handle(ctx, new URL("/makers/ref", "http://x"))).body as any).address, MAKER);
+  assert.equal((await handle(ctx, new URL("/makers/nobody", "http://x"))).status, 404);
 });
 
-test("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians/:address/payouts", () => {
-  const { store } = load();
+both("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians/:address/payouts", async (kind) => {
+  const { store } = await load(kind);
   const CUST = StrKey.encodeContract(Buffer.alloc(32, 7)); // a custodial smart account
   const MAX = 0xffff_ffff_ffff_ffffn;
   const mux = (pos: number, id: bigint | null, amount: bigint) =>
@@ -199,45 +216,45 @@ test("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians
     mux(12, MAX, 0n), claim(12, 0n, 11n * S),
     mux(13, null, S), claim(13, S, 10n * S),
   ];
-  for (const e of extra) assert.ok(store.apply(e, decode(e)));
+  for (const e of extra) assert.ok(await store.apply(e, decode(e)));
   assert.equal(decode(extra[5])!.kind, "muxed_payout");
   const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }) };
-  const get = (path: string) => handle(ctx, new URL(path, "http://x")).body as any;
+  const get = async (path: string) => (await handle(ctx, new URL(path, "http://x"))).body as any;
   const W1 = muxedStrkey(CUST, 1n);
 
-  const p10 = get("/positions/10");
+  const p10 = await get("/positions/10");
   assert.equal(p10.payout_to, W1);
   assert.equal(p10.muxed_id, "1");
   assert.equal(p10.muxed_payouts[0].amount, "2.0000000");
-  assert.equal(get("/positions/12").muxed_id, MAX.toString(), "u64::MAX survives (stored as text)");
-  assert.equal(get("/positions/13").payout_to, CUST, "plain address: no id");
-  assert.equal(get("/positions/1").payout_to, null, "a plain claim has no muxed payout");
+  assert.equal((await get("/positions/12")).muxed_id, MAX.toString(), "u64::MAX survives (stored as text)");
+  assert.equal((await get("/positions/13")).payout_to, CUST, "plain address: no id");
+  assert.equal((await get("/positions/1")).payout_to, null, "a plain claim has no muxed payout");
 
-  const det = get(`/settlements/XLM/${TEST_EXP}`);
+  const det = await get(`/settlements/XLM/${TEST_EXP}`);
   assert.deepEqual(det.payouts.map((x: any) => [x.position, x.muxed_id]), [["10", "1"], ["11", "1"], ["12", MAX.toString()]]);
 
   // per-id totals; test mode only with include_test=1
-  const all = get(`/custodians/${CUST}/payouts?include_test=1`);
+  const all = await get(`/custodians/${CUST}/payouts?include_test=1`);
   assert.deepEqual(all.clients.map((c: any) => [c.muxed_id, c.payouts, c.totals.USDC]), [["1", 2, "5.0000000"], [MAX.toString(), 1, "0.0000000"], [null, 1, "1.0000000"]]);
   assert.equal(all.clients[0].payout_to, W1);
   assert.equal(all.totals.USDC, "6.0000000");
-  const live = get(`/custodians/${CUST}/payouts`);
+  const live = await get(`/custodians/${CUST}/payouts`);
   assert.deepEqual(live.clients.map((c: any) => c.muxed_id), [null]);
   assert.equal(live.excludes_test_mode, true);
-  assert.equal(handle(ctx, new URL(`/custodians/${CUST}`, "http://x")).status, 404);
+  assert.equal((await handle(ctx, new URL(`/custodians/${CUST}`, "http://x"))).status, 404);
 
   // idempotent
-  for (const e of extra) assert.equal(store.apply(e, decode(e)), false);
-  assert.equal(get(`/custodians/${CUST}/payouts?include_test=1`).totals.USDC, "6.0000000");
+  for (const e of extra) assert.equal(await store.apply(e, decode(e)), false);
+  assert.equal((await get(`/custodians/${CUST}/payouts?include_test=1`)).totals.USDC, "6.0000000");
 });
 
-test("series and expiries endpoints", () => {
-  const { get } = load();
-  assert.equal((get("/series?asset=XLM&status=live").body as any).series.length, 3);
-  assert.equal((get("/series?include_test=1").body as any).series.length, 4);
-  assert.equal((get("/series?kind=call").body as any).series.length, 2);
-  assert.deepEqual((get("/expiries").body as any).expiries, [{ asset: "XLM", expiry: EXP, expiry_iso: new Date(EXP * 1000).toISOString(), series: 3 }]);
-  assert.equal(get("/nope").status, 404);
+both("series and expiries endpoints", async (kind) => {
+  const { get } = await load(kind);
+  assert.equal(((await get("/series?asset=XLM&status=live")).body as any).series.length, 3);
+  assert.equal(((await get("/series?include_test=1")).body as any).series.length, 4);
+  assert.equal(((await get("/series?kind=call")).body as any).series.length, 2);
+  assert.deepEqual(((await get("/expiries")).body as any).expiries, [{ asset: "XLM", expiry: EXP, expiry_iso: new Date(EXP * 1000).toISOString(), series: 3 }]);
+  assert.equal((await get("/nope")).status, 404);
 });
 
 test("decimal formatting and cursor ledger", () => {

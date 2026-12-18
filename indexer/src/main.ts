@@ -1,7 +1,8 @@
-// Ombrelle indexer: ingests market + oracle_guard events into SQLite and
-// serves the read API (docs/api.md).
+// Ombrelle indexer: ingests market + oracle_guard events into SQLite (local)
+// or Postgres (INDEXER_STORE=postgres + DATABASE_URL, Aiven) and serves the
+// read API (docs/api.md).
 //
-//   node indexer/src/main.ts        # pm2: ecosystem.config.cjs
+//   node indexer/src/main.ts        # pm2: ecosystem.config.cjs; Aiven: indexer/Containerfile
 import { createServer } from "node:http";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -12,23 +13,24 @@ import { ingestOnce } from "./ingest.ts";
 import { openStore, type Store } from "./store.ts";
 
 loadEnv();
-const PORT = Number(process.env.INDEXER_PORT ?? 8782);
+const PORT = Number(process.env.PORT ?? process.env.INDEXER_PORT ?? 8782);
+const STORE_KIND = process.env.INDEXER_STORE ?? "sqlite";
 const POLL_MS = Number(process.env.INDEXER_POLL_SECS ?? 5) * 1000;
 const DATA = join(ROOT, "indexer", "data");
-mkdirSync(DATA, { recursive: true });
+if (STORE_KIND === "sqlite") mkdirSync(DATA, { recursive: true });
 
 let d = loadDeployment();
 let store: Store;
 const status = { started_at: new Date().toISOString(), last_ingest: 0, latest_ledger: 0, events_applied: 0, errors: 0, last_error: "" };
 
 /** One database per market deployment, so a testnet reset starts a clean history. */
-function open() {
-  store?.close();
-  store = openStore(undefined, join(DATA, `indexer-${d.market}.sqlite`));
-  if (!store.meta()) store.setMeta({ market: d.market, oracle_guard: d.oracle_guard, cursor: null, last_ledger: 0 });
-  log("info", "store opened", { market: d.market, oracle_guard: d.oracle_guard });
+async function open() {
+  await store?.close();
+  store = await openStore(STORE_KIND, d.market, join(DATA, `indexer-${d.market}.sqlite`));
+  if (!(await store.meta())) await store.setMeta({ market: d.market, oracle_guard: d.oracle_guard, cursor: null, last_ledger: 0 });
+  log("info", "store opened", { kind: store.kind, market: d.market, oracle_guard: d.oracle_guard });
 }
-open();
+await open();
 
 const server = rpcServer();
 async function poll() {
@@ -36,7 +38,7 @@ async function poll() {
     const fresh = loadDeployment();
     if (fresh.market !== d.market || fresh.oracle_guard !== d.oracle_guard) {
       d = fresh;
-      open();
+      await open();
     }
     for (;;) {
       const r = await ingestOnce(server, store, [d.market, d.oracle_guard]);
@@ -77,17 +79,19 @@ const ctx: Ctx = {
     };
   })(),
   explorer: EXPLORER,
-  status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, market: d.market, oracle_guard: d.oracle_guard, ...status }),
+  status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, store: store.kind, market: d.market, oracle_guard: d.oracle_guard, ...status }),
 };
 
-createServer((req, res) => {
+createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://localhost");
   let out;
   try {
-    out = req.method === "GET" ? handle(ctx, url) : { status: 405, body: { error: "GET only" } };
+    out = req.method === "GET" ? await handle(ctx, url) : { status: 405, body: { error: "GET only" } };
   } catch (e: any) {
-    out = { status: 500, body: { error: String(e?.message ?? e) } };
+    out = { status: 500, body: { error: String(e?.message ?? e).slice(0, 300) } };
   }
+  // health answers 503 when ingestion is stale, so the platform's health check restarts the container
+  if (url.pathname === "/health" && out.status === 200 && !(out.body as any).ok) out = { ...out, status: 503 };
   res.writeHead(out.status, { "content-type": "application/json", "access-control-allow-origin": "*" });
   res.end(JSON.stringify(out.body, (_k, v) => (typeof v === "bigint" ? v.toString() : v), 1));
 }).listen(PORT, () => log("info", "indexer api", { url: `http://localhost:${PORT}` }));

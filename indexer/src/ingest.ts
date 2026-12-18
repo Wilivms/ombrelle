@@ -15,7 +15,7 @@ export interface IngestResult {
 export const cursorLedger = (cursor: string | null | undefined) => (cursor ? Number(BigInt(cursor.split("-")[0]) >> 32n) : 0);
 
 export async function ingestOnce(server: rpc.Server, store: Store, contracts: string[]): Promise<IngestResult> {
-  const meta = store.meta()!;
+  const meta = (await store.meta())!;
   const filters = [{ type: "contract" as const, contractIds: contracts }];
   let req: any;
   if (meta.cursor) {
@@ -32,7 +32,7 @@ export async function ingestOnce(server: rpc.Server, store: Store, contracts: st
     // cursor older than retention: restart from the oldest ledger (apply is idempotent)
     if (meta.cursor && /cursor|range|ledger/i.test(String(e?.message))) {
       log("warn", "cursor out of range, restarting from oldest ledger", { error: String(e?.message).slice(0, 200) });
-      store.setMeta({ ...meta, cursor: null });
+      await store.setMeta({ ...meta, cursor: null });
       return { applied: 0, seen: 0, latestLedger: meta.last_ledger, cursorLedger: 0 };
     }
     throw e;
@@ -54,8 +54,8 @@ export async function ingestOnce(server: rpc.Server, store: Store, contracts: st
     } catch (err: any) {
       log("warn", "undecodable event", { id: e.id, error: String(err?.message).slice(0, 200) });
     }
-    if (store.apply(raw, ev)) applied++;
+    if (await store.apply(raw, ev)) applied++;
   }
-  store.setMeta({ ...meta, cursor: res.cursor ?? meta.cursor, last_ledger: res.latestLedger });
+  await store.setMeta({ ...meta, cursor: res.cursor ?? meta.cursor, last_ledger: res.latestLedger });
   return { applied, seen: res.events.length, latestLedger: res.latestLedger, cursorLedger: cursorLedger(res.cursor) };
 }

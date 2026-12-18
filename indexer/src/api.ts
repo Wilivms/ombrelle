@@ -55,7 +55,7 @@ function seriesOut(s: any) {
   };
 }
 
-function positionOut(ctx: Ctx, p: any, series: Map<number, any>) {
+function positionOut(ctx: Ctx, p: any, series: Map<number, any>, payouts: Map<string, any[]>) {
   const legs = [p.leg1, p.leg2].filter((x) => x !== null).map((id: number) => (series.has(id) ? seriesOut(series.get(id)) : { id }));
   return {
     id: p.id,
@@ -82,14 +82,19 @@ function positionOut(ctx: Ctx, p: any, series: Map<number, any>) {
     open_tx: p.open_tx,
     claimed_at: p.claimed_at,
     claim_tx: p.claim_tx,
-    ...payoutFields(ctx, p.id),
+    ...payoutFields(payouts.get(p.id) ?? []),
     test: !!p.test,
   };
 }
 
-/** claim_to (CAP-84) payouts of a position: the owner's payout sent to its own (muxed) address. */
-function payoutRows(ctx: Ctx, positionId: string) {
-  return ctx.store.all<any>("SELECT * FROM payouts WHERE position_id = ? ORDER BY owner", positionId).map((r) => payoutOut(ctx, r));
+/** claim_to (CAP-84) payouts of some positions, in one query: the owner's payout sent to its own (muxed) address. */
+async function payoutsOf(ctx: Ctx, positionIds: string[]): Promise<Map<string, any[]>> {
+  const m = new Map<string, any[]>();
+  const uniq = [...new Set(positionIds)];
+  if (uniq.length === 0) return m;
+  const rows = await ctx.store.all<any>(`SELECT * FROM payouts WHERE position_id IN (${uniq.map(() => "?").join(",")}) ORDER BY position_id, owner`, ...uniq);
+  for (const r of rows) m.set(r.position_id, [...(m.get(r.position_id) ?? []), payoutOut(ctx, r)]);
+  return m;
 }
 function payoutOut(ctx: Ctx, r: any) {
   return {
@@ -103,8 +108,7 @@ function payoutOut(ctx: Ctx, r: any) {
     tx_hash: r.tx_hash,
   };
 }
-function payoutFields(ctx: Ctx, positionId: string) {
-  const rows = payoutRows(ctx, positionId);
+function payoutFields(rows: any[]) {
   // one claim_to per position (only the caller's side is redirected)
   return { payout_to: rows[0]?.payout_to ?? null, muxed_id: rows[0]?.muxed_id ?? null, muxed_payouts: rows };
 }
@@ -128,26 +132,29 @@ function settlementOut(s: any, test: boolean) {
 }
 
 /** expiries that only have test series */
-function testExpiries(store: Store): Set<string> {
-  const rows = store.all<{ underlying: number; expiry: number }>("SELECT underlying, expiry FROM series GROUP BY underlying, expiry HAVING MIN(test) = 1");
+async function testExpiries(store: Store): Promise<Set<string>> {
+  const rows = await store.all<{ underlying: number; expiry: number }>("SELECT underlying, expiry FROM series GROUP BY underlying, expiry HAVING MIN(test) = 1");
   return new Set(rows.map((r) => `${r.underlying}:${r.expiry}`));
 }
 
-function seriesMap(store: Store, ids: number[]): Map<number, any> {
+async function seriesMap(store: Store, ids: number[]): Promise<Map<number, any>> {
   const m = new Map<number, any>();
   if (ids.length === 0) return m;
   const uniq = [...new Set(ids)];
-  for (const s of store.all(`SELECT * FROM series WHERE id IN (${uniq.map(() => "?").join(",")})`, ...uniq)) m.set((s as any).id, s);
+  for (const s of await store.all<any>(`SELECT * FROM series WHERE id IN (${uniq.map(() => "?").join(",")})`, ...uniq)) m.set(s.id, s);
   return m;
 }
 
-export function handle(ctx: Ctx, url: URL): Response {
+/** Number from a COUNT/SUM cell (SQLite gives numbers, Postgres bigint/numeric may come as strings). */
+const num = (v: unknown) => Number(v ?? 0);
+
+export async function handle(ctx: Ctx, url: URL): Promise<Response> {
   const { store } = ctx;
   const q = url.searchParams;
   const includeTest = q.get("include_test") === "1";
   const testClause = includeTest ? "" : " AND test = 0";
   const parts = url.pathname.split("/").filter(Boolean);
-  const limit = Math.min(Number(q.get("limit") ?? 200), 1000);
+  const limit = Math.min(Number(q.get("limit") ?? 200) || 200, 1000);
 
   switch (parts[0]) {
     case "health":
@@ -155,34 +162,36 @@ export function handle(ctx: Ctx, url: URL): Response {
 
     case "series": {
       if (parts[1]) {
-        const s = store.get("SELECT * FROM series WHERE id = ?", Number(parts[1]));
+        const id = Number(parts[1]);
+        if (!Number.isSafeInteger(id)) return { status: 400, body: { error: "bad series id" } };
+        const s = await store.get("SELECT * FROM series WHERE id = ?", id);
         return s ? { status: 200, body: seriesOut(s) } : { status: 404, body: { error: "unknown series" } };
       }
       let sql = "SELECT * FROM series WHERE 1=1" + testClause;
       const p: any[] = [];
       const a = assetIdx(q.get("asset"));
       if (a !== null) (sql += " AND underlying = ?"), p.push(a);
-      if (q.get("expiry")) (sql += " AND expiry = ?"), p.push(Number(q.get("expiry")));
+      if (q.get("expiry")) (sql += " AND expiry = ?"), p.push(Number(q.get("expiry")) || 0);
       if (q.get("kind")) (sql += " AND kind = ?"), p.push(KIND.indexOf(q.get("kind") as any));
       if (q.get("status") === "live") (sql += " AND expiry > ?"), p.push(ctx.now());
       if (q.get("status") === "expired") (sql += " AND expiry <= ?"), p.push(ctx.now());
-      sql += " ORDER BY expiry, underlying, kind, CAST(strike AS INTEGER) LIMIT ?";
+      sql += " ORDER BY expiry, underlying, kind, CAST(strike AS BIGINT) LIMIT ?";
       p.push(limit);
-      return { status: 200, body: { series: store.all(sql, ...p).map(seriesOut) } };
+      return { status: 200, body: { series: (await store.all(sql, ...p)).map(seriesOut) } };
     }
 
     case "expiries": {
-      const rows = store.all<any>(
+      const rows = await store.all<any>(
         `SELECT underlying, expiry, COUNT(*) AS n FROM series WHERE expiry > ?${testClause} GROUP BY underlying, expiry ORDER BY expiry, underlying`,
         ctx.now(),
       );
-      return { status: 200, body: { expiries: rows.map((r) => ({ asset: ASSET[r.underlying], expiry: r.expiry, expiry_iso: iso(r.expiry), series: r.n })) } };
+      return { status: 200, body: { expiries: rows.map((r) => ({ asset: ASSET[r.underlying], expiry: r.expiry, expiry_iso: iso(r.expiry), series: num(r.n) })) } };
     }
 
     case "positions": {
       let rows: any[];
       if (parts[1]) {
-        rows = store.all("SELECT * FROM positions WHERE id = ?", parts[1]);
+        rows = await store.all("SELECT * FROM positions WHERE id = ?", parts[1]);
         if (rows.length === 0) return { status: 404, body: { error: "unknown position" } };
       } else {
         let sql = "SELECT * FROM positions WHERE 1=1" + testClause;
@@ -194,42 +203,45 @@ export function handle(ctx: Ctx, url: URL): Response {
         if (a !== null) (sql += " AND underlying = ?"), p.push(a);
         sql += " ORDER BY idn DESC LIMIT ?";
         p.push(limit);
-        rows = store.all(sql, ...p);
+        rows = await store.all(sql, ...p);
       }
-      const sm = seriesMap(store, rows.flatMap((r) => [r.leg1, r.leg2].filter((x) => x !== null)));
-      const out = rows.map((r) => positionOut(ctx, r, sm));
+      const sm = await seriesMap(store, rows.flatMap((r) => [r.leg1, r.leg2].filter((x) => x !== null)));
+      const pm = await payoutsOf(ctx, rows.map((r) => r.id));
+      const out = rows.map((r) => positionOut(ctx, r, sm, pm));
       return { status: 200, body: parts[1] ? out[0] : { positions: out } };
     }
 
     case "settlements": {
-      const tests = testExpiries(store);
+      const tests = await testExpiries(store);
       if (parts[1] && parts[2]) {
         const a = assetIdx(parts[1]);
-        const s = store.get<any>("SELECT * FROM settlements WHERE underlying = ? AND expiry = ?", a, Number(parts[2]));
-        const fixings = store
-          .all<any>("SELECT * FROM fixings WHERE underlying = ? AND expiry = ? ORDER BY recorded_at, source", a, Number(parts[2]))
-          .map((f) => ({ source: SOURCES[f.source], price: dec(f.price_14, 14), price_14: f.price_14, ts: f.ts, recorded_at: f.recorded_at, tx_hash: f.tx_hash }));
+        const exp = Number(parts[2]);
+        if (a === null || a < 0 || !Number.isSafeInteger(exp)) return { status: 400, body: { error: "use /settlements/:asset/:expiry" } };
+        const s = await store.get<any>("SELECT * FROM settlements WHERE underlying = ? AND expiry = ?", a, exp);
+        const fixings = (await store.all<any>("SELECT * FROM fixings WHERE underlying = ? AND expiry = ? ORDER BY recorded_at, source", a, exp)).map((f) => ({
+          source: SOURCES[f.source], price: dec(f.price_14, 14), price_14: f.price_14, ts: f.ts, recorded_at: f.recorded_at, tx_hash: f.tx_hash,
+        }));
         if (!s && fixings.length === 0) return { status: 404, body: { error: "no settlement or fixings" } };
-        const payouts = store
-          .all<any>("SELECT p.* FROM payouts p JOIN positions x ON x.id = p.position_id WHERE x.underlying = ? AND x.expiry = ? ORDER BY CAST(p.position_id AS INTEGER)", a, Number(parts[2]))
-          .map((r) => payoutOut(ctx, r));
-        return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${parts[2]}`)) : null, fixings, payouts } };
+        const payouts = (
+          await store.all<any>(
+            "SELECT p.* FROM payouts p JOIN positions x ON x.id = p.position_id WHERE x.underlying = ? AND x.expiry = ? ORDER BY CAST(p.position_id AS BIGINT)", a, exp)
+        ).map((r) => payoutOut(ctx, r));
+        return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${exp}`)) : null, fixings, payouts } };
       }
       let sql = "SELECT * FROM settlements WHERE 1=1";
       const p: any[] = [];
       const a = assetIdx(q.get("asset"));
       if (a !== null) (sql += " AND underlying = ?"), p.push(a);
-      sql += " ORDER BY expiry DESC LIMIT ?";
+      sql += " ORDER BY expiry DESC, underlying LIMIT ?";
       p.push(limit);
-      const out = store
-        .all<any>(sql, ...p)
+      const out = (await store.all<any>(sql, ...p))
         .map((s) => settlementOut(s, tests.has(`${s.underlying}:${s.expiry}`)))
         .filter((s) => includeTest || !s.test);
       return { status: 200, body: { settlements: out } };
     }
 
     case "stats": {
-      const open = store.all<any>("SELECT * FROM positions WHERE status = 'open' AND test = 0");
+      const open = await store.all<any>("SELECT * FROM positions WHERE status = 'open' AND test = 0");
       const oi: Record<string, bigint> = { XLM: 0n, BTC: 0n };
       const locked: Record<string, bigint> = {};
       for (const p of open) {
@@ -237,21 +249,22 @@ export function handle(ctx: Ctx, url: URL): Response {
         const t = tokenName(ctx, p.collateral_token);
         locked[t] = (locked[t] ?? 0n) + BigInt(p.collateral);
       }
-      const all = store.get<any>("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS INTEGER)), 0) AS prem FROM positions WHERE test = 0")!;
-      const settled = store.all<any>("SELECT underlying, expiry FROM settlements");
-      const tests = testExpiries(store);
-      const traders = store.get<any>("SELECT COUNT(DISTINCT taker) AS n FROM positions WHERE test = 0")!;
+      const all = (await store.get<any>("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem FROM positions WHERE test = 0"))!;
+      const settled = await store.all<any>("SELECT underlying, expiry FROM settlements");
+      const tests = await testExpiries(store);
+      const traders = (await store.get<any>("SELECT COUNT(DISTINCT taker) AS n FROM positions WHERE test = 0"))!;
+      const live = (await store.get<any>("SELECT COUNT(*) AS n FROM series WHERE test = 0 AND expiry > ?", ctx.now()))!;
       return {
         status: 200,
         body: {
           open_interest: Object.fromEntries(Object.entries(oi).map(([k, v]) => [k, dec(v)])),
           open_positions: open.length,
           locked_collateral: Object.fromEntries(Object.entries(locked).map(([k, v]) => [k, dec(v)])),
-          fills: all.n,
+          fills: num(all.n),
           premium_volume_usdc: dec(BigInt(all.prem)),
-          traders: traders.n,
+          traders: num(traders.n),
           settled_expiries: settled.filter((s) => !tests.has(`${s.underlying}:${s.expiry}`)).length,
-          live_series: store.get<any>("SELECT COUNT(*) AS n FROM series WHERE test = 0 AND expiry > ?", ctx.now())!.n,
+          live_series: num(live.n),
           excludes_test_mode: true,
         },
       };
@@ -261,8 +274,8 @@ export function handle(ctx: Ctx, url: URL): Response {
       // GET /custodians/:address/payouts: claim_to payouts received by one address, totals per client id
       if (!parts[1] || parts[2] !== "payouts") break;
       const addr = parts[1];
-      const rows = store.all<any>(
-        `SELECT p.*, x.test AS test FROM payouts p JOIN positions x ON x.id = p.position_id WHERE p.owner = ?${includeTest ? "" : " AND x.test = 0"} ORDER BY p.paid_at, CAST(p.position_id AS INTEGER)`,
+      const rows = await store.all<any>(
+        `SELECT p.*, x.test AS test FROM payouts p JOIN positions x ON x.id = p.position_id WHERE p.owner = ?${includeTest ? "" : " AND x.test = 0"} ORDER BY p.paid_at, CAST(p.position_id AS BIGINT)`,
         addr,
       );
       const clients = new Map<string, { muxed_id: string | null; payout_to: string; positions: string[]; totals: Record<string, bigint> }>();
@@ -293,19 +306,19 @@ export function handle(ctx: Ctx, url: URL): Response {
     case "makers": {
       // on-chain registry (maker events) joined with the off-chain config; a
       // configured maker is "verified" only if the contract holds an active key for it
-      const chainRows = new Map(store.all<any>("SELECT * FROM makers").map((r) => [r.maker, r]));
+      const chainRows = new Map((await store.all<any>("SELECT * FROM makers")).map((r) => [r.maker, r]));
       const cfg = ctx.makersConfig?.() ?? [];
       const addrs = [...new Set([...cfg.map((c) => c.address), ...chainRows.keys()])];
-      const one = (addr: string) => {
+      const one = async (addr: string) => {
         const c = cfg.find((x) => x.address === addr);
         const onchain = chainRows.get(addr);
-        const vault = store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
-        const f = store.get<any>(
-          `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS INTEGER)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr)!;
-        const open = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0 AND status = 'open'", addr)!;
-        const tests = store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 1", addr)!;
-        const locked = store.all<any>(
-          "SELECT collateral_token, SUM(CAST(collateral AS INTEGER)) AS c FROM positions WHERE status = 'open' AND writer = ? GROUP BY collateral_token", addr);
+        const vault = await store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
+        const f = (await store.get<any>(
+          `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr))!;
+        const open = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0 AND status = 'open'", addr))!;
+        const tests = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 1", addr))!;
+        const locked = await store.all<any>(
+          "SELECT collateral_token, SUM(CAST(collateral AS BIGINT)) AS c FROM positions WHERE status = 'open' AND writer = ? GROUP BY collateral_token ORDER BY collateral_token", addr);
         return {
           id: c?.id ?? null,
           name: c?.name ?? null,
@@ -318,28 +331,30 @@ export function handle(ctx: Ctx, url: URL): Response {
           verified: !!onchain?.active && !!c,
           vault: vault.map((b) => ({ token: tokenName(ctx, b.token), balance: dec(b.balance), updated_at: b.updated_at })),
           locked_as_writer: locked.map((r) => ({ token: tokenName(ctx, r.collateral_token), amount: dec(BigInt(r.c)) })),
-          fills: f.n,
-          open_positions: open.n,
+          fills: num(f.n),
+          open_positions: num(open.n),
           premium_volume_usdc: dec(BigInt(f.prem)),
           last_fill_at: f.last ?? null,
-          test_fills_excluded: tests.n,
+          test_fills_excluded: num(tests.n),
         };
       };
       if (parts[1]) {
         if (!addrs.includes(parts[1]) && !cfg.some((c) => c.id === parts[1])) return { status: 404, body: { error: "unknown maker" } };
-        return { status: 200, body: one(cfg.find((c) => c.id === parts[1])?.address ?? parts[1]) };
+        return { status: 200, body: await one(cfg.find((c) => c.id === parts[1])?.address ?? parts[1]) };
       }
       const order = (a: string) => { const i = cfg.findIndex((c) => c.address === a); return i < 0 ? 1e9 : i; };
-      return { status: 200, body: { makers: addrs.sort((a, b) => order(a) - order(b)).map(one), excludes_test_mode: true } };
+      const makers = [];
+      for (const a of addrs.sort((x, y) => order(x) - order(y))) makers.push(await one(a));
+      return { status: 200, body: { makers, excludes_test_mode: true } };
     }
 
     case "quoter": {
       if (parts[1] !== "inventory") break;
       const maker = q.get("maker") ?? ctx.maker;
-      const balances = store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ?", maker);
+      const balances = await store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", maker);
       // net exposure per series from the maker's open positions (+ long, - short), test mode included
       // only on request since the quoter must also respect test-series risk
-      const rows = store.all<any>(`SELECT * FROM positions WHERE status = 'open' AND (maker = ?)${testClause}`, maker);
+      const rows = await store.all<any>(`SELECT * FROM positions WHERE status = 'open' AND (maker = ?)${testClause} ORDER BY idn`, maker);
       const net = new Map<number, bigint>();
       const add = (id: number, v: bigint) => net.set(id, (net.get(id) ?? 0n) + v);
       for (const p of rows) {
@@ -349,8 +364,9 @@ export function handle(ctx: Ctx, url: URL): Response {
         else if (p.instrument === "CallSpread") add(p.leg1, sign * size), add(p.leg2, -sign * size); // long K1 call, short K2 call
         else if (p.instrument === "PutSpread") add(p.leg2, sign * size), add(p.leg1, -sign * size); // long K2 put, short K1 put
       }
-      const sm = seriesMap(store, [...net.keys()]);
-      const lockedRows = store.all<any>(`SELECT collateral_token, SUM(CAST(collateral AS INTEGER)) AS c FROM positions WHERE status = 'open' AND writer = ?${testClause} GROUP BY collateral_token`, maker);
+      const sm = await seriesMap(store, [...net.keys()]);
+      const lockedRows = await store.all<any>(
+        `SELECT collateral_token, SUM(CAST(collateral AS BIGINT)) AS c FROM positions WHERE status = 'open' AND writer = ?${testClause} GROUP BY collateral_token ORDER BY collateral_token`, maker);
       return {
         status: 200,
         body: {
