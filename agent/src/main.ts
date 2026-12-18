@@ -9,14 +9,22 @@ import { serve, type Ctx } from "./api.ts";
 import { LiveChain } from "./chainio.ts";
 import { runAll } from "./executor.ts";
 import { ClaudeIntentModel } from "./llm.ts";
-import { Store } from "./store.ts";
+import { PgBackend, Store } from "./store.ts";
+import { connectPg, databaseUrl } from "../../shared/src/db.ts";
+import { holdLease } from "../../shared/src/lease.ts";
 
 loadEnv();
-const PORT = Number(process.env.AGENT_PORT ?? 8784);
+const PORT = Number(process.env.PORT ?? process.env.AGENT_PORT ?? 8784);
+// containers listen on every interface; locally only on loopback
+const HOST = process.env.HOST ?? "127.0.0.1";
 const EVERY = Number(process.env.AGENT_INTERVAL_SECS ?? 300) * 1000;
 const agentDep = JSON.parse(readFileSync(join(ROOT, "deployments", "testnet-agent.json"), "utf8"));
 const chain = new LiveChain();
-const store = new Store(join(ROOT, "agent", "data"));
+const url = databaseUrl();
+const db = url ? await connectPg(url) : null;
+// one agent at a time: a second one (e.g. an overlapping redeploy) waits here instead of double-filling
+if (db && !process.argv.includes("--once")) await holdLease(url!, "agent", (m, f) => console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: m, ...f })));
+const store = await Store.open(db ? await PgBackend.open(db) : join(ROOT, "agent", "data"));
 let lastCycle: string | null = null;
 
 const cycle = async () => {
@@ -26,6 +34,7 @@ const cycle = async () => {
 
 if (process.argv.includes("--once")) {
   await cycle();
+  await store.flush();
   process.exit(0);
 }
 
@@ -34,8 +43,8 @@ const ctx: Ctx = {
   defaults: { account: agentDep.smart_account, rules: { market: agentDep.rules.A_market, usdc: agentDep.rules.B_usdc, xlm: agentDep.rules.C_xlm } },
   startedAt: new Date().toISOString(), lastCycle: () => lastCycle,
 };
-createServer((req, res) => void serve(ctx, req, res)).listen(PORT, "127.0.0.1", () =>
-  console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "started", port: PORT, interval_s: EVERY / 1000 })),
+createServer((req, res) => void serve(ctx, req, res)).listen(PORT, HOST, () =>
+  console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "started", port: PORT, interval_s: EVERY / 1000, store: store.backend.kind })),
 );
 let running = false;
 const tick = async () => {

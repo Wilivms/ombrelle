@@ -180,8 +180,8 @@ class FakeChain implements Chain {
 }
 
 const RULES = { market: 1, usdc: 2, xlm: 3 };
-function freshStore() {
-  return new Store(mkdtempSync(join(tmpdir(), "agent-")));
+async function freshStore() {
+  return Store.open(mkdtempSync(join(tmpdir(), "agent-")));
 }
 function activeRecord(store: Store, pol: Policy) {
   const r = store.create({ account: "CACCOUNT", rules: RULES, sentence: "s", message: "m", model: "fixture", draft: {} as any, policy: pol });
@@ -190,7 +190,7 @@ function activeRecord(store: Store, pol: Policy) {
 
 test("executor: requests every candidate, fills the best affordable quote, logs reasons", async () => {
   const chain = new FakeChain();
-  const store = freshStore();
+  const store = await freshStore();
   const rec = activeRecord(store, policy({ size: 1000, maxPremiumPerWeek: 10 }));
   const ds = await runPolicy(chain, store, rec);
   const fill = ds.find((d) => d.kind === "fill")!;
@@ -213,14 +213,14 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
 test("executor: weekly budget and on-chain rejection", async () => {
   const chain = new FakeChain();
   chain.premiumPerUnit = 0.01; // 1000 XLM ~ 15+ USDC: over the 5 USDC budget
-  const store = freshStore();
+  const store = await freshStore();
   const ds = await runPolicy(chain, store, activeRecord(store, policy({ maxPremiumPerWeek: 5 })));
   assert.equal(chain.fills.length, 0);
   assert.match(ds.find((d) => d.kind === "no_quote")!.reason, /over budget/);
 
   const c2 = new FakeChain();
   c2.failWith = new SimulationError("HostError: Error(Contract, #11)", []);
-  const s2 = freshStore();
+  const s2 = await freshStore();
   const d2 = await runPolicy(c2, s2, activeRecord(s2, policy()));
   assert.equal(d2.find((d) => d.kind === "rejected")!.kind, "rejected");
 });
@@ -229,7 +229,8 @@ test("executor: weekly budget and on-chain rejection", async () => {
 function req(body?: unknown): IncomingMessage {
   return Readable.from(body ? [JSON.stringify(body)] : []) as unknown as IncomingMessage;
 }
-function apiCtx(chain = new FakeChain(), store = freshStore()): Ctx {
+async function apiCtx(chain = new FakeChain()): Promise<Ctx> {
+  const store = await freshStore();
   // the API resolves "today" from the chain clock: pin it to the recording date
   chain.now = () => T0;
   return { chain, store, model, defaults: { account: "CACCOUNT", rules: RULES }, startedAt: "", lastCycle: () => null };
@@ -237,7 +238,7 @@ function apiCtx(chain = new FakeChain(), store = freshStore()): Ctx {
 const call = (ctx: Ctx, method: string, path: string, body?: unknown) => handle(ctx, method, new URL(path, "http://x"), req(body));
 
 test("API: intent -> draft policy -> activate; clarify/refuse pass through", async () => {
-  const ctx = apiCtx();
+  const ctx = await apiCtx();
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
   assert.equal(r.decision, "policy");
   assert.equal(r.policy.status, "draft");
@@ -257,8 +258,44 @@ test("API: intent -> draft policy -> activate; clarify/refuse pass through", asy
 test("API: activation refused when the on-chain rule does not cover the policy", async () => {
   const chain = new FakeChain();
   chain.installedLimits = { ...INSTALLED, allowedTrades: 1 }; // buy_put only
-  const ctx = apiCtx(chain);
+  const ctx = await apiCtx(chain);
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.collar_two_weeks })).body;
   assert.match(r.coverage_problems.join(), /sell_covered_call/);
   await assert.rejects(call(ctx, "POST", `/policies/${r.policy.id}/activate`), (e: HttpError) => e.status === 409);
+});
+
+test("store: the Postgres backend round-trips policies and decisions (PGlite)", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { fromPglite } = await import("../../shared/src/db.ts");
+  const { PgBackend } = await import("../src/store.ts");
+  const db = await fromPglite(new PGlite({ parsers: { 20: (v: string) => Number(v) } }));
+  const store = await Store.open(await PgBackend.open(db));
+  const rec = activeRecord(store, policy({ size: 1000, maxPremiumPerWeek: 10 }));
+  store.log({ ts: 1, policy: rec.id, kind: "skip", reason: "first" });
+  store.log({ ts: 2, policy: rec.id, kind: "fill", reason: "second", tx: "ab".repeat(32) });
+  store.update(rec.id, { status: "paused" });
+  await store.flush();
+  assert.equal(store.errors, 0);
+  // a fresh process (new Store on the same database) sees the same state, in order
+  const again = await Store.open(await PgBackend.open(db));
+  assert.equal(again.get(rec.id)?.status, "paused");
+  assert.deepEqual(again.decisions(rec.id).map((d) => d.reason), ["second", "first"]);
+  assert.equal(again.list("CACCOUNT").length, 1);
+});
+
+test("API: with INTERNAL_TOKEN set, writes need the gateway's header; reads stay open", async () => {
+  const ctx = await apiCtx();
+  const withHeader = (h: Record<string, string>, body?: unknown) => Object.assign(req(body), { headers: h });
+  const prev = process.env.INTERNAL_TOKEN;
+  process.env.INTERNAL_TOKEN = "s3cret-token";
+  try {
+    await assert.rejects(handle(ctx, "POST", new URL("/intent", "http://x"), withHeader({}, { sentence: "x" })), (e: HttpError) => e.status === 403);
+    await assert.rejects(handle(ctx, "POST", new URL("/intent", "http://x"), withHeader({ "x-ombrelle-internal": "wrong-token!" }, { sentence: "x" })), (e: HttpError) => e.status === 403);
+    const ok: any = await handle(ctx, "POST", new URL("/intent", "http://x"), withHeader({ "x-ombrelle-internal": "s3cret-token" }, { sentence: SENTENCES.vague }));
+    assert.equal(ok.body.decision, "clarify");
+    assert.equal((await handle(ctx, "GET", new URL("/health", "http://x"), withHeader({}))).status, 200);
+  } finally {
+    if (prev === undefined) delete process.env.INTERNAL_TOKEN;
+    else process.env.INTERNAL_TOKEN = prev;
+  }
 });

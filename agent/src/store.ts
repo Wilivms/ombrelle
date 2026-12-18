@@ -1,7 +1,11 @@
-// Policies (JSON file) and the decision log (JSON lines), under agent/data/.
+// Policies and the decision log. Backends: JSON files under agent/data/
+// (local dev) or Postgres (DATABASE_URL, Aiven). The Store keeps everything
+// in memory (one agent runs at a time, enforced by a Postgres lease) and
+// writes through to the backend in order; `flush()` waits for the writes.
 import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
+import { migrate, type Db } from "../../shared/src/db.ts";
 import type { DraftPolicy, Policy } from "./policy.ts";
 import type { Rules } from "./chainio.ts";
 
@@ -39,25 +43,117 @@ export interface Decision {
   status?: string;
 }
 
-export class Store {
-  readonly dir: string;
-  private policies: Map<string, PolicyRecord>;
+export interface Backend {
+  readonly kind: "file" | "postgres";
+  load(): Promise<{ policies: PolicyRecord[]; decisions: Decision[] }>;
+  savePolicy(p: PolicyRecord, all: PolicyRecord[]): Promise<void>;
+  appendDecision(d: Decision): Promise<void>;
+}
 
+export class FileBackend implements Backend {
+  readonly kind = "file" as const;
+  readonly dir: string;
   constructor(dir: string) {
     this.dir = dir;
     mkdirSync(dir, { recursive: true });
-    const f = join(dir, "policies.json");
-    this.policies = new Map(existsSync(f) ? (JSON.parse(readFileSync(f, "utf8")) as PolicyRecord[]).map((p) => [p.id, p]) : []);
+  }
+  async load() {
+    const pf = join(this.dir, "policies.json");
+    const df = join(this.dir, "decisions.jsonl");
+    return {
+      policies: existsSync(pf) ? (JSON.parse(readFileSync(pf, "utf8")) as PolicyRecord[]) : [],
+      decisions: existsSync(df) ? readFileSync(df, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Decision) : [],
+    };
+  }
+  async savePolicy(_p: PolicyRecord, all: PolicyRecord[]) {
+    writeFileSync(join(this.dir, "policies.json"), JSON.stringify(all, null, 2));
+  }
+  async appendDecision(d: Decision) {
+    appendFileSync(join(this.dir, "decisions.jsonl"), JSON.stringify(d) + "\n");
+  }
+}
+
+export const AGENT_MIGRATIONS = [
+  {
+    name: "001_agent",
+    sql: `CREATE TABLE IF NOT EXISTS agent_policies (id TEXT PRIMARY KEY, account TEXT NOT NULL, status TEXT NOT NULL, created_at TEXT NOT NULL, doc JSONB NOT NULL);
+CREATE TABLE IF NOT EXISTS agent_decisions (seq BIGSERIAL PRIMARY KEY, policy TEXT NOT NULL, ts BIGINT NOT NULL, kind TEXT NOT NULL, doc JSONB NOT NULL);
+CREATE INDEX IF NOT EXISTS agent_decisions_policy ON agent_decisions (policy, seq);`,
+  },
+];
+
+export class PgBackend implements Backend {
+  readonly kind = "postgres" as const;
+  readonly db: Db;
+  private constructor(db: Db) {
+    this.db = db;
+  }
+  static async open(db: Db) {
+    await migrate(db, "agent", AGENT_MIGRATIONS);
+    return new PgBackend(db);
+  }
+  async load() {
+    const policies = (await this.db.query<{ doc: PolicyRecord }>("SELECT doc FROM agent_policies ORDER BY created_at")).map((r) => r.doc);
+    const decisions = (await this.db.query<{ doc: Decision }>("SELECT doc FROM agent_decisions ORDER BY seq")).map((r) => r.doc);
+    return { policies, decisions };
+  }
+  async savePolicy(p: PolicyRecord) {
+    await this.db.run(
+      `INSERT INTO agent_policies (id, account, status, created_at, doc) VALUES (?, ?, ?, ?, ?::jsonb)
+       ON CONFLICT (id) DO UPDATE SET account = excluded.account, status = excluded.status, doc = excluded.doc`,
+      [p.id, p.account, p.status, p.created_at, JSON.stringify(p)],
+    );
+  }
+  async appendDecision(d: Decision) {
+    await this.db.run("INSERT INTO agent_decisions (policy, ts, kind, doc) VALUES (?, ?, ?, ?::jsonb)", [d.policy, d.ts, d.kind, JSON.stringify(d)]);
+  }
+}
+
+export class Store {
+  readonly backend: Backend;
+  private policies = new Map<string, PolicyRecord>();
+  private log_: Decision[] = [];
+  private pending: Promise<void> = Promise.resolve();
+  private writeErrors = 0;
+
+  private constructor(backend: Backend) {
+    this.backend = backend;
   }
 
-  private save() {
-    writeFileSync(join(this.dir, "policies.json"), JSON.stringify([...this.policies.values()], null, 2));
+  /** Load everything from the backend (a directory path means the file backend). */
+  static async open(backend: Backend | string): Promise<Store> {
+    const b = typeof backend === "string" ? new FileBackend(backend) : backend;
+    const s = new Store(b);
+    const { policies, decisions } = await b.load();
+    for (const p of policies) s.policies.set(p.id, p);
+    s.log_ = decisions;
+    return s;
+  }
+
+  /** Writes are queued in order; a failed write is logged and counted (health reports it), never silently dropped. */
+  private write(fn: () => Promise<void>) {
+    this.pending = this.pending.then(fn).catch((e) => {
+      this.writeErrors++;
+      console.error(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "store_write_failed", error: String((e as Error)?.message ?? e).slice(0, 300) }));
+    });
+  }
+  flush(): Promise<void> {
+    return this.pending;
+  }
+  get errors() {
+    return this.writeErrors;
+  }
+
+  private save(p: PolicyRecord) {
+    const snapshot = structuredClone(p);
+    const all = [...this.policies.values()].map((x) => structuredClone(x));
+    this.write(() => this.backend.savePolicy(snapshot, all));
   }
 
   create(p: Omit<PolicyRecord, "id" | "status" | "created_at" | "activated_at" | "last_run_at">): PolicyRecord {
     const rec: PolicyRecord = { ...p, id: randomUUID(), status: "draft", created_at: new Date().toISOString(), activated_at: null, last_run_at: null };
     this.policies.set(rec.id, rec);
-    this.save();
+    this.save(rec);
     return rec;
   }
 
@@ -73,19 +169,17 @@ export class Store {
     const p = this.policies.get(id);
     if (!p) throw new Error(`no policy ${id}`);
     Object.assign(p, patch);
-    this.save();
+    this.save(p);
     return p;
   }
 
   log(d: Decision) {
-    appendFileSync(join(this.dir, "decisions.jsonl"), JSON.stringify(d) + "\n");
+    this.log_.push(d);
+    this.write(() => this.backend.appendDecision(d));
     console.log(JSON.stringify({ time: new Date(d.ts * 1000).toISOString(), svc: "agent", ...d }));
   }
 
   decisions(policy?: string, limit = 200): Decision[] {
-    const f = join(this.dir, "decisions.jsonl");
-    if (!existsSync(f)) return [];
-    const all = readFileSync(f, "utf8").trim().split("\n").filter(Boolean).map((l) => JSON.parse(l) as Decision);
-    return all.filter((d) => !policy || d.policy === policy).slice(-limit).reverse();
+    return this.log_.filter((d) => !policy || d.policy === policy).slice(-limit).reverse();
   }
 }

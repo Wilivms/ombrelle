@@ -117,6 +117,14 @@ export const emptyState = (): KeeperState => ({
   failures: {},
 });
 
+/** JSON (file or Postgres kv) → KeeperState: strikes are bigints. */
+export function reviveState(raw: any): KeeperState {
+  if (!raw) return emptyState();
+  const s = structuredClone(raw);
+  for (const v of Object.values<any>(s.series ?? {})) v.strike = BigInt(v.strike);
+  return { ...emptyState(), ...s };
+}
+
 const key = (u: number, t: number) => `${u}:${t}`;
 
 export class Keeper {

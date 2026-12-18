@@ -28,13 +28,26 @@ export interface Maker extends MakerConfig {
 
 export const MAKERS_FILE = process.env.MAKERS_FILE ?? join(ROOT, "deployments", "makers.json");
 
-export function loadMakerConfig(path = MAKERS_FILE): MakerConfig[] {
+/**
+ * Per-deployment endpoint overrides: MAKER_URLS='{"reference":"https://...","mistral":"https://..."}'.
+ * makers.json keeps the local (pm2) URLs; hosted services set their public ones. Only URLs can be
+ * overridden here, never addresses or keys.
+ */
+export function makerUrlOverrides(env = process.env.MAKER_URLS): Record<string, string> {
+  if (!env) return {};
+  const o = JSON.parse(env);
+  for (const [id, url] of Object.entries(o)) if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw new Error(`MAKER_URLS: bad URL for ${id}`);
+  return o as Record<string, string>;
+}
+
+export function loadMakerConfig(path = MAKERS_FILE, overrides = makerUrlOverrides()): MakerConfig[] {
   const j = JSON.parse(readFileSync(path, "utf8"));
   const seen = new Set<string>();
   for (const m of j.makers as MakerConfig[]) {
     if (!m.id || !m.address || !m.rfq_url) throw new Error(`makers.json: entry ${JSON.stringify(m).slice(0, 80)} needs id, address, rfq_url`);
     if (seen.has(m.id) || seen.has(m.address)) throw new Error(`makers.json: duplicate maker ${m.id}`);
     seen.add(m.id).add(m.address);
+    if (overrides[m.id]) m.rfq_url = overrides[m.id].replace(/\/+$/, "");
   }
   return j.makers;
 }

@@ -144,3 +144,21 @@ test("a failing step is logged, counted, and escalated after 5 failures", async 
   assert.ok(logs.some((l) => l.level === "alert" && l.msg === "listing failed"));
   void quiet;
 });
+
+test("state: round-trips through the Postgres kv store (PGlite) with bigint strikes", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { fromPglite, Kv } = await import("../../shared/src/db.ts");
+  const { reviveState, emptyState } = await import("../src/core.ts");
+  const kv = await Kv.open(await fromPglite(new PGlite({ parsers: { 20: (v: string) => Number(v) } })), "keeper");
+  assert.deepEqual(reviveState(await kv.get("state")), emptyState(), "no state yet → empty");
+  const s = emptyState();
+  s.nextSeriesId = 42;
+  s.series["7"] = { underlying: 0, kind: 1, strike: 1_100_000n, expiry: 1_798_012_800 } as any;
+  s.settled["0:1798012800"] = true;
+  await kv.set("state", s);
+  await kv.set("state", { ...s, nextSeriesId: 43 }); // upsert
+  const back = reviveState(await kv.get("state"));
+  assert.equal(back.nextSeriesId, 43);
+  assert.equal((back.series["7"] as any).strike, 1_100_000n);
+  assert.deepEqual(back.settled, { "0:1798012800": true });
+});

@@ -20,6 +20,7 @@ import httpx
 from stellar_sdk import Address, Keypair, scval
 
 from . import chain
+from .kvstore import JsonState
 
 
 @dataclass(frozen=True)
@@ -72,17 +73,17 @@ class NoetherVenue(HedgeVenue):
     LEVERAGE = 2
     SLIPPAGE = 0.01
 
-    def __init__(self, kp: Keypair, state_file: Path):
+    def __init__(self, kp: Keypair, state_file: Path, state: JsonState | None = None):
         self.kp = kp
-        self.state_file = state_file
+        # Noether position ids we opened: a file locally, Postgres kv on Aiven
+        self.state = state or JsonState("noether", "positions", state_file)
         self.http = httpx.Client(timeout=15.0, headers={"User-Agent": "ombrelle-quoter"})
         self.market = ""
         self.usdc = ""
-        self._ids: list[int] = json.loads(state_file.read_text()) if state_file.exists() else []
+        self._ids: list[int] = list(self.state.get([]))
 
     def _save(self) -> None:
-        self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.state_file.write_text(json.dumps(self._ids))
+        self.state.set(self._ids)
 
     def _contracts(self) -> None:
         h = self.http.get(f"{self.GATEWAY}/v1/health").json()

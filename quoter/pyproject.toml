@@ -7,6 +7,7 @@ dependencies = [
     "fastapi>=0.168.1",
     "httpx>=0.29.0",
     "numpy>=2.5.5",
+    "psycopg[binary]>=3.2",
     "pydantic>=2.14.4",
     "scipy>=1.18.1",
     "stellar-sdk>=17.0.2",

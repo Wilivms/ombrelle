@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Keypair } from "@stellar/stellar-sdk";
 import { signQuote, type Quote } from "../src/quote.ts";
 import { RfqAggregator, RfqRejected, rankQuotes, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
-import { loadRegistry, type Maker } from "../src/makers.ts";
+import { loadMakerConfig, loadRegistry, makerUrlOverrides, type Maker } from "../src/makers.ts";
 
 const MARKET = "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P";
 const NOW = Date.now();
@@ -184,3 +184,15 @@ test("registry: makers whose on-chain key is missing are unverified, the key com
 });
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+test("MAKER_URLS overrides endpoints per maker id (hosted deployments), never addresses", () => {
+  const base = loadMakerConfig(undefined, {});
+  const ref = base.find((m) => m.id === "reference")!;
+  assert.match(ref.rfq_url, /^http:\/\/localhost:/);
+  const o = loadMakerConfig(undefined, makerUrlOverrides('{"reference":"https://ref.example.app/","nobody":"https://x.example"}'));
+  const r2 = o.find((m) => m.id === "reference")!;
+  assert.equal(r2.rfq_url, "https://ref.example.app");
+  assert.equal(r2.address, ref.address);
+  assert.equal(o.find((m) => m.id === "mistral")!.rfq_url, base.find((m) => m.id === "mistral")!.rfq_url);
+  assert.throws(() => makerUrlOverrides('{"reference":"ftp://x"}'), /bad URL/);
+});

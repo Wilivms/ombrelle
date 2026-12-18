@@ -23,6 +23,7 @@ from . import chain, marketdata
 from .black76 import YEAR_SECS
 from .engine import Book, Engine, QuoteRejected, Series, scaled_params, to_stroops, validate
 from .hedge import Hedger, NoetherVenue
+from .kvstore import state_for
 from .quote import Quote, digest, sign
 from .vol import BtcSurface, XlmSurface
 
@@ -45,7 +46,8 @@ def maker_profile(maker_id: str = MAKER_ID) -> dict:
 
 
 def port_of(profile: dict) -> int:
-    return int(os.environ.get("QUOTER_PORT") or profile["rfq_url"].rsplit(":", 1)[1].split("/")[0])
+    # PORT (containers) > QUOTER_PORT > the port in the registry URL (local pm2)
+    return int(os.environ.get("PORT") or os.environ.get("QUOTER_PORT") or profile["rfq_url"].rsplit(":", 1)[1].split("/")[0])
 
 
 class State:
@@ -75,7 +77,8 @@ class State:
         self.hedge_wanted = bool(strat.get("hedge", False)) and os.environ.get("HEDGE_ENABLED", "1") == "1"
         venues = []
         if self.hedge_wanted:
-            venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json"))
+            state = state_for(f"maker:{self.profile['id']}", "noether_positions", DATA / "noether-positions.json")
+            venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json", state))
         self.hedger = Hedger(venues)
         self.hedge_at = 0.0
 
@@ -323,7 +326,8 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
 def run() -> None:
     st = State()
     chain.log("maker_start", maker=st.profile["id"], name=st.name, address=st.maker, port=port_of(st.profile), hedge=st.hedge_wanted)
-    uvicorn.run(create_app(st), host="127.0.0.1", port=port_of(st.profile), log_level="warning")
+    # containers listen on every interface (HOST=0.0.0.0); locally only on loopback
+    uvicorn.run(create_app(st), host=os.environ.get("HOST", "127.0.0.1"), port=port_of(st.profile), log_level="warning")
 
 
 if __name__ == "__main__":

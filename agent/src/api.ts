@@ -1,5 +1,6 @@
 // Agent HTTP API (shapes documented in docs/api.md).
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
 import { runPolicy } from "./executor.ts";
 import type { IntentModel } from "./llm.ts";
@@ -34,9 +35,20 @@ const view = (p: PolicyRecord) => ({
   rules: p.rules, created_at: p.created_at, activated_at: p.activated_at, last_run_at: p.last_run_at,
 });
 
+/** Shared secret between the gateway and this service (constant-time compare). No token configured = local dev. */
+export function internalOk(req: IncomingMessage, token = process.env.INTERNAL_TOKEN): boolean {
+  if (!token) return true;
+  const got = Buffer.from(String(req.headers["x-ombrelle-internal"] ?? ""));
+  const want = Buffer.from(token);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
 async function readBody(req: IncomingMessage): Promise<any> {
   let s = "";
-  for await (const c of req) s += c;
+  for await (const c of req) {
+    s += c;
+    if (s.length > 16_384) throw new HttpError(413, { error: "body_too_large" });
+  }
   if (!s) return {};
   try {
     return JSON.parse(s);
@@ -51,8 +63,15 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
 
   if (method === "GET" && path === "/health") {
     const active = ctx.store.list().filter((p) => p.status === "active").length;
-    return { status: 200, body: { ok: true, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account } };
+    const ok = ctx.store.errors === 0;
+    return {
+      status: ok ? 200 : 503,
+      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors },
+    };
   }
+  // writes (and the LLM call behind /intent) only from the gateway when INTERNAL_TOKEN is set:
+  // the gateway applies rate limits, request size limits and CORS for the public
+  if (method !== "GET" && !internalOk(req)) throw new HttpError(403, { error: "forbidden", detail: "write endpoints are served through the gateway (/api/agent/...)" });
 
   if (method === "POST" && path === "/intent") {
     const b = await readBody(req);
