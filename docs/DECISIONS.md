@@ -268,3 +268,96 @@ Numbering continues after the quoter's B1–B7, so these are B8 onwards.
   - Excluded: the 3 contract entries (DeFi protocols; Horizon has no account balance for them).
   - Nothing is added from other sources.
 - **Why:** "no estimates". The figure is a sum anyone can recompute with `node scripts/exchange-xlm.ts`. The document says plainly that it is a lower bound limited to tagged accounts: Coinbase's main custody, for example, is not tagged.
+
+## Aiven Runtime migration and hardening (2026-12-18)
+
+Numbered D1… as asked for this run. They are not Wiliams' D1–D6 in CLAUDE.md; cite them as "Aiven D1".
+
+### D1. One Runtime application per service, one shared Postgres
+- **Choice:**
+  - 7 apps: indexer, gateway, keeper and agent on `startup-10-256`; the three makers on `startup-20-512`, because calibration needs more memory than the Node services.
+  - One `pg:hobbyist` service, integrated into every app that keeps state (it injects `DATABASE_URL`).
+  - Total ≈ $0.114/h.
+- **Why:** Runtime deploys one container per application. The pm2 processes measured 19–47 MB, so the smallest plans fit, with room to grow.
+- **Alternatives:** one app running every service under a supervisor (one restart domain for everything, and it fights the platform's health checks), or larger plans (unneeded).
+
+### D2. Deploy through `scripts/aiven.ts` (REST API), pinned to a commit
+- **Choice:**
+  - Apps are created and updated from a spec in code. Each deploy pins `application.source.commit_sha`, and there is no deploy-on-push.
+  - Every update rewrites the full env list from the spec.
+  - Secrets come from the stellar CLI keystore or `.env` and are sent as kind `secret` in request bodies.
+- **Why:**
+  - The API redacts values read back, variables as well as secrets. A read-modify-write would write `<redacted>` into them.
+  - Secrets never appear on a command line or in a file in the repo.
+  - The compose scan is Console-only.
+- **Alternative:** the Console compose scan. `compose.yaml` is kept for local runs and as documentation.
+
+### D3. Services reach each other over their public HTTPS URLs
+- **Choice:**
+  - Indexer and maker read endpoints are public (they hold nothing secret).
+  - The agent's write endpoints require the gateway's `INTERNAL_TOKEN` (constant-time compare).
+  - The keeper exposes `/health` only.
+- **Why:** a Runtime app cannot be integrated with another Runtime app, and no private network between apps is documented.
+- **Alternative:** OIDC on each port (Aiven supports it). That adds a token dance for little gain on testnet.
+
+### D4. `avnadmin` password reset for the one-shot migration
+- **Choice:** reset `avnadmin` to a value generated locally, kept only in a 0600 scratch file, then run `migrate-to-postgres.ts` against Aiven PG.
+- **Why:**
+  - The API returns `<redacted>` for the password.
+  - A separate user would own the tables it creates, but the apps connect as `avnadmin` through the integration.
+  - Running apps kept their sessions, and apps deployed afterwards received the new credential.
+- **Alternative:** temporarily granting the API token the secret-reveal permission (Console, owner action).
+
+### D5. The cutover moved the reference maker too
+- **Choice:** `pm2 stop keeper agent quoter`, migrate their state, then start keeper, agent and the reference maker's hedging (`REFERENCE_HEDGE=1`) on Aiven.
+  - The Mac's Mistral and Sirocco were stopped too: they are stateless, and the Aiven copies serve the gateway.
+  - The Mac indexer stays online, read-only, as a comparison.
+- **Why:** two reference makers would both hedge on Noether, which is the same double-submit risk as two keepers. The Aiven reference ran with hedging off until the Mac quoter was stopped.
+
+### D6. The Aiven indexer rebuilt itself from chain events
+- **Choice:** no SQLite copy. The indexer starts on an empty schema and ingests from the market's deploy ledger.
+- **Why:** it proves the index is derived data. Its `/stats` matched the Mac's on the first sync (7 open positions, 15 fills).
+- **Limit:** this only works while the first events are within the RPC's ~7-day retention. After that, `migrate-to-postgres.ts --only indexer` is the documented path.
+
+### D7. Gateway limits and relay scope
+- **Choice:**
+  - Per-IP token buckets: reads 120/min, RFQ 20/min, writes 10/min, relay 5/min, intent 3/min (burst 5). Bodies are capped at 32 KB.
+  - CORS allows claude.ai, *.claude.ai, *.claudeusercontent.com and localhost, plus `ALLOWED_ORIGINS`. A `POST` from any other origin gets `403`.
+  - The relay accepts only `market.fill_rfq/claim/claim_to` and smart-account rule management.
+  - Submission goes through OZ Channels, falling back to a new self-funded fee payer, `ombrelle-gateway` (10 000 XLM from friendbot).
+- **Why:**
+  - The gateway pays fees, so it must not relay arbitrary calls.
+  - The intent route costs an LLM call per request, so it gets the tightest limit.
+  - Channels has an unpublished per-key daily cap (risk 13).
+
+### D8. Fund runway method
+- **Choice:**
+  - Fee payers: the fees each paid over the last 72 h (Horizon `fee_charged`).
+  - Maker vaults: 7-day realised option P&L from the indexer.
+  - Agent smart accounts: the weekly premium caps of their active policies (the worst case).
+  - Noether collateral: the change between snapshots ≥ 20 h apart.
+  - A daily friendbot top-up for fee payers short of 2027-01-31 or under 1000 XLM. It funds a throwaway account with friendbot and merges it into the target, so no secret is needed.
+  - Anything else short is listed in `manual_refills`, naming the account.
+- **Why:** these are measured, not estimated. Friendbot only creates accounts, hence the merge.
+
+### D9. A local-only oracle fixture for the redeploy drill
+- **Choice:** `contracts/local_oracles` answers the Reflector, Chainlink and RedStone interfaces with prices the drill script pushes. `deploy.sh` uses it only through env overrides on `STELLAR_NETWORK=local`.
+- **Why:** a fresh local chain has no oracles and no Circle USDC, and the drill must not touch testnet. The fixture is not part of the product: testnet always reads the real providers, so the "no mock mode" rule holds.
+
+### D10. Security fixes S1–S3: delay rather than guess; small pages, compatible keys
+- **Choice:**
+  - S1: settlement waits for the TWAP (or a corroborated Pyth price) until T + 2 h.
+  - S2: keep only the first observation after T.
+  - S3: pages of 200 position ids, with page 0 on the old key, so existing positions need no migration.
+- **Why:** a delayed settlement is retried by the keeper, while a wrong settlement is permanent. 200 ids ≈ 2.4 KB per write.
+- **Status:** merged. The in-place testnet upgrade is pending Wiliams' approval (SECURITY.md).
+
+### D11. maker-min is not deployed
+- **Why:** it is `enabled: false` in the registry (M5), and the reference, Mistral and Sirocco already compete on every RFQ.
+
+### D12. Trail of Bits skills were read, not installed
+- **Choice:** `audit-context-building`, `entry-point-analyzer`, `fp-check` and `token-integration-analyzer` were read from the repository after checking their skills.sh audits (all pass). `sharp-edges` was skipped (Socket: warn).
+- **Why:** no third-party installer runs on this machine for read-only guidance.
+
+### D13. `MAKER_URLS` accepts `id=url,id=url`
+- **Why:** it is easier to type in an env-var UI than JSON. JSON is still accepted.
