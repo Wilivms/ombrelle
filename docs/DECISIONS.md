@@ -403,3 +403,12 @@ Decisions taken alone during this run. Cite them as "E1"…
   - The fee (~0.5 XLM per fill) comes from the 20 XLM the faucet gives.
   - Passkey smart accounts stay gasless through Channels, and agent policies stay on smart accounts.
 - **Why:** every wallet in Stellar Wallets Kit can sign a transaction. Signing Soroban auth entries is not universal (Lobstr and Albedo can't), and Channels only relays `{func, auth}`. A fee-bumped variant would need our fee payer to sponsor arbitrary wallets, which isn't needed for testnet.
+
+### E7. Calibration report: what it measures and from where
+- **Choice:**
+  - Spot and realised vol come from Kraken public 15-minute candles (XLM/USD, BTC/USD). They are cached in `docs/data/candles.json`, because Kraken only serves the last 720 candles and the report must stay rerunnable after that.
+  - Implied vol is one flat Black-76 vol backed out of each filled premium (forward = spot, r = 0). For spreads, the same vol prices both legs. A premium outside the vol range (0.5 %–500 %) gives no IV, and the reason is kept in the JSON.
+  - The reference maker's hedge P&L is its Noether equity (free balance + open position equity) minus the net deposits read from Horizon payments. Noether's hedge events are not reachable: Horizon has no result meta, and RPC keeps events ~7 days.
+  - RFQ competition comes from the gateway's own RFQ log (`rfq_log`, takers pseudonymised) plus the agent's RFQ records. It starts on 2026-12-18 for gateway RFQs.
+  - Settled payouts use the on-chain settlement price, never the Kraken price. TEST series are excluded.
+- **Why:** every input is public or on chain, so a judge can rerun `node scripts/calibration.ts` and get the same tables. No input is modelled or filled in.
