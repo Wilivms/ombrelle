@@ -412,3 +412,35 @@ Decisions taken alone during this run. Cite them as "E1"…
   - RFQ competition comes from the gateway's own RFQ log (`rfq_log`, takers pseudonymised) plus the agent's RFQ records. It starts on 2026-12-18 for gateway RFQs.
   - Settled payouts use the on-chain settlement price, never the Kraken price. TEST series are excluded.
 - **Why:** every input is public or on chain, so a judge can rerun `node scripts/calibration.ts` and get the same tables. No input is modelled or filled in.
+
+### E8. Option tokens use OZ `stellar-tokens` 0.8.0 in their own workspace
+- **Choice:**
+  - `contracts/option_token` is a SEP-41 token built from OZ `stellar-tokens` 0.8.0 (`FungibleToken` + `FungibleBurnable` + `TotalSupply`) and `stellar-access` ownable. It is pinned to soroban-sdk 28 in its own workspace, like the policies.
+  - The token has 7 decimals and its owner is the market. Only the owner can `mint`, `burn_by_owner` and `move_by_owner`. It cannot be upgraded and has no ownership transfer.
+  - The market deploys the token WASM by hash (`set_token_wasm`, admin). The SDK split does not matter, because the market only uses the token's contract interface.
+- **Why:**
+  - The token is the piece holders and other protocols will trust, so it should be the audited OZ implementation rather than a minimal SEP-41 of our own.
+  - The cost is a second workspace and a build step for the market's tests. `contracts/market/build.rs` builds the token WASM when it is missing or stale, so `cargo test` still works from a fresh clone.
+
+### E9. Token design: one pool per instrument, positions kept as records
+- **Choice:**
+  - **Tokens and pool:**
+    - Tokens exist per *instrument*, not per series: a spread is its own LONG/SHORT pair, because its payoff is not the sum of tradable legs here.
+    - Each instrument has a pool (collateral, supplies) in the market.
+    - Every payout is `left × amount / supply`, and the last unit takes the remainder, so rounding never pays out more than the pool holds.
+    - The first redemption after settlement fixes `long_pool = min(payoff(supply), collateral)`; SHORT gets the rest.
+  - **Positions:**
+    - Fills and migrations keep the `Position` record, with status `Tokenized`, for history (premium, maker, taker) and the paged expiry lists (S3).
+    - A tokenised position can no longer be claimed (`PositionTokenized`).
+    - `tokenize_position` is permissionless (not "owner or keeper"): it pays nothing and moves nothing away from the parties, and it lets the keeper migrate without a new role.
+  - **Moves by the market:**
+    - In secondary trades the market moves the taker's tokens as their owner (`move_by_owner`), and it burns tokens the same way on redemption.
+    - The holder only signs the market call. A smart-account policy therefore never has to allow transfers on tokens that are deployed on the fly.
+  - **Maker netting:** a maker holding both legs before settlement is netted automatically after each trade: pairs are burned and their collateral credited to its vault.
+  - **Redemption:**
+    - `redeem_for` is permissionless and pays the holder (the vault for a maker).
+    - `redeem_long`, `redeem_short` and `redeem_pair` need the holder's signature. They pay `to`, which may be muxed but must be the holder's own address (CAP-84).
+  - **Other rules:**
+    - Tokens a holder burns directly on the token contract forfeit their share; it is never paid to anyone else.
+    - No AMM or pool trades these tokens. The only exit before expiry is a maker's signed quote (`TakerSellsLong`, `TakerBuysBack`) or `redeem_pair`.
+- **Why:** these rules make transfers, early exits and migrations safe without changing the storage layout of existing positions or the quote digest. The migration test runs every instrument both ways (claims, and tokenise then redeem) and gets identical balances for every party.

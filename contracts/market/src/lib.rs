@@ -16,6 +16,9 @@
 #![no_std]
 
 mod payoff;
+mod tokens;
+
+pub use tokens::{Leg, TokenPool};
 
 #[cfg(test)]
 mod test;
@@ -72,6 +75,12 @@ pub enum Error {
     /// claim_to: the payout address is not the position's holder or writer,
     /// or it is the maker (maker payouts are credited to its vault).
     InvalidPayoutAddress = 25,
+    /// The instrument has no option tokens yet (secondary trade, redemption).
+    NotTokenized = 26,
+    /// The position was converted into tokens: redeem them instead of claiming.
+    PositionTokenized = 27,
+    /// Option tokens are not enabled (no token WASM set by the admin).
+    TokensDisabled = 28,
 }
 
 #[contracttype]
@@ -113,6 +122,11 @@ pub enum Side {
     TakerBuys = 0,
     /// Taker writes and locks collateral, maker is the holder.
     TakerSells = 1,
+    /// Secondary: the taker sells LONG tokens back to the maker for the premium.
+    TakerSellsLong = 2,
+    /// Secondary: the taker hands SHORT tokens to the maker, gets their
+    /// collateral back from the maker's vault and pays the premium.
+    TakerBuysBack = 3,
 }
 
 /// A firm quote signed by a market maker.
@@ -145,6 +159,8 @@ pub struct Quote {
 pub enum PositionStatus {
     Open = 0,
     Claimed = 1,
+    /// Held as LONG/SHORT tokens (`tokens.rs`): redeemed, never claimed.
+    Tokenized = 2,
 }
 
 #[contracttype]
@@ -232,6 +248,10 @@ enum DataKey {
     ExpiryPositionsPage(Underlying, u64, u32),
     /// Number of pages of an expiry's position ids (absent = 1).
     ExpiryPositionsPages(Underlying, u64),
+    /// Hash of the uploaded `option_token` WASM; set = new fills are tokenised.
+    TokenWasm,
+    /// The instrument's option tokens and collateral pool.
+    Tokens(Instrument),
 }
 
 fn positions_page_key(u: Underlying, expiry: u64, page: u32) -> DataKey {
@@ -536,6 +556,9 @@ fn claim_impl(
         .ok_or(Error::UnknownPosition)?;
     if pos.status == PositionStatus::Claimed {
         return Err(Error::AlreadyClaimed);
+    }
+    if pos.status == PositionStatus::Tokenized {
+        return Err(Error::PositionTokenized);
     }
     if let Some(to) = &to {
         let owner = to.address();
@@ -886,6 +909,12 @@ impl Market {
         let ttl = ((quote.valid_until - now) / LEDGER_SECS) as u32 + DAY_LEDGERS;
         env.storage().temporary().extend_ttl(&nonce_key, ttl, ttl);
 
+        if matches!(quote.side, Side::TakerSellsLong | Side::TakerBuysBack) {
+            tokens::secondary_fill(&env, &cfg, &taker, &quote)?;
+            bump_instance(&env);
+            return Ok(0);
+        }
+
         // instrument, caps, collateral
         let (payoff, token, s, legs) = resolve(&env, &cfg, &quote.instrument)?;
         if s.underlying != quote.underlying || s.expiry != quote.expiry {
@@ -935,6 +964,8 @@ impl Market {
                 }
                 (taker.clone(), quote.maker.clone())
             }
+            // secondary sides returned above
+            Side::TakerSellsLong | Side::TakerBuysBack => return Err(Error::InvalidInstrument),
             Side::TakerSells => {
                 let bal = add_balance(&env, &quote.maker, &cfg.usdc, -quote.premium)?;
                 if quote.premium > 0 {
@@ -965,7 +996,11 @@ impl Market {
             maker: quote.maker.clone(),
             collateral_token: token.clone(),
             collateral,
-            status: PositionStatus::Open,
+            status: if tokens::enabled(&env) {
+                PositionStatus::Tokenized
+            } else {
+                PositionStatus::Open
+            },
             holder_payout: 0,
             writer_payout: 0,
             opened_at: now,
@@ -1007,7 +1042,108 @@ impl Market {
             nonce: quote.nonce,
         }
         .publish(&env);
+        if pos.status == PositionStatus::Tokenized {
+            tokens::mint_position(&env, &cfg, &pos, false)?;
+        }
         Ok(id)
+    }
+
+    // --------------------------------------------------- option tokens
+
+    /// Enable option tokens: `wasm_hash` is the uploaded `option_token` WASM.
+    /// From then on every fill mints LONG/SHORT tokens (admin).
+    pub fn set_token_wasm(env: Env, wasm_hash: BytesN<32>) {
+        admin(&env).require_auth();
+        env.storage().instance().set(&DataKey::TokenWasm, &wasm_hash);
+        bump_instance(&env);
+    }
+
+    pub fn token_wasm(env: Env) -> Option<BytesN<32>> {
+        env.storage().instance().get(&DataKey::TokenWasm)
+    }
+
+    /// The instrument's tokens and collateral pool, if tokenised.
+    pub fn token_pool(env: Env, instrument: Instrument) -> Option<TokenPool> {
+        tokens::load_pool(&env, &instrument).ok()
+    }
+
+    /// Convert an open position into tokens: LONG to its holder, SHORT to its
+    /// writer, collateral into the instrument's pool. Permissionless (the
+    /// keeper migrates every open position once): value goes to the same
+    /// parties and the position can no longer be claimed, only redeemed.
+    pub fn tokenize_position(env: Env, position_id: u64) -> Result<(), Error> {
+        let key = DataKey::Position(position_id);
+        let mut pos: Position = env
+            .storage()
+            .persistent()
+            .get(&key)
+            .ok_or(Error::UnknownPosition)?;
+        match pos.status {
+            PositionStatus::Open => {}
+            PositionStatus::Claimed => return Err(Error::AlreadyClaimed),
+            PositionStatus::Tokenized => return Err(Error::PositionTokenized),
+        }
+        if env.ledger().timestamp() >= pos.expiry {
+            return Err(Error::SeriesClosed);
+        }
+        pos.status = PositionStatus::Tokenized;
+        env.storage().persistent().set(&key, &pos);
+        bump_until(&env, &key, pos.expiry);
+        tokens::mint_position(&env, &config(&env), &pos, true)
+    }
+
+    /// Redeem `amount` LONG after settlement; pays `to`, an address of the
+    /// holder's own (a muxed `M...`/`W...` address allowed, CAP-84).
+    pub fn redeem_long(
+        env: Env,
+        holder: Address,
+        instrument: Instrument,
+        amount: i128,
+        to: MuxedAddress,
+    ) -> Result<i128, Error> {
+        tokens::redeem(&env, &holder, &instrument, Leg::Long, amount, &to)
+    }
+
+    /// Redeem `amount` SHORT after settlement (collateral minus payoff).
+    pub fn redeem_short(
+        env: Env,
+        holder: Address,
+        instrument: Instrument,
+        amount: i128,
+        to: MuxedAddress,
+    ) -> Result<i128, Error> {
+        tokens::redeem(&env, &holder, &instrument, Leg::Short, amount, &to)
+    }
+
+    /// Burn `amount` LONG + `amount` SHORT and get their collateral back:
+    /// immediately before settlement, LONG + SHORT value after.
+    pub fn redeem_pair(
+        env: Env,
+        holder: Address,
+        instrument: Instrument,
+        amount: i128,
+        to: MuxedAddress,
+    ) -> Result<i128, Error> {
+        tokens::redeem(&env, &holder, &instrument, Leg::Pair, amount, &to)
+    }
+
+    /// After settlement, redeem all of `holder`'s LONG and SHORT of
+    /// `instrument`. Permissionless (keeper): pays the holder itself, or its
+    /// vault when the holder is a registered maker. Returns (long, short) payouts.
+    pub fn redeem_for(env: Env, holder: Address, instrument: Instrument) -> Result<(i128, i128), Error> {
+        tokens::redeem_for(&env, &holder, &instrument)
+    }
+
+    /// Keep tokenised instruments' pools and token contracts alive (keeper).
+    pub fn extend_token_ttl(env: Env, instruments: Vec<Instrument>) {
+        for ins in instruments.iter() {
+            if let Ok(pool) = tokens::load_pool(&env, &ins) {
+                let k = DataKey::Tokens(ins.clone());
+                bump_until(&env, &k, pool.expiry);
+                tokens::bump_tokens(&env, &pool);
+            }
+        }
+        bump_instance(&env);
     }
 
     // ------------------------------------------------------- settlement
