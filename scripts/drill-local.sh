@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# Redeploy drill: the full "testnet was reset" procedure, end to end, on a
+# private local network (stellar quickstart in Docker). Touches no public network.
+#
+#   scripts/drill-local.sh            # start quickstart, deploy, register makers, fund, list, fill, settle, claim
+#   KEEP=1 scripts/drill-local.sh     # leave the local network running afterwards
+#
+# What differs from testnet, and why:
+#  - Reflector, Chainlink, RedStone and Circle USDC don't exist on a fresh local
+#    chain. The drill deploys contracts/local_oracles (a fixture that speaks the
+#    three oracle interfaces, prices pushed by this script) and issues a local
+#    USDC asset. Pyth is disabled (feed 0), like XLM on testnet.
+#  - Everything else is the production path: scripts/deploy.sh, the same WASM,
+#    the same identities, the market's TEST MODE series and scripts/test-series.mjs
+#    (list → signed RFQ fill → record_fixing → settle_series → claim).
+# Needs: docker (colima works), stellar CLI ≥ 30, jq, node.
+set -euo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+export STELLAR_NETWORK=local
+N=(--network local)
+log() { printf '\033[1m[drill] %s\033[0m\n' "$*" >&2; }
+now() { date +%s; }
+
+if [ -z "${DOCKER_HOST:-}" ]; then
+  DOCKER_HOST=$(docker context inspect --format '{{.Endpoints.docker.Host}}' 2>/dev/null || true)
+  export DOCKER_HOST
+fi
+
+cleanup() {
+  [ -n "${PUSHER:-}" ] && kill "$PUSHER" 2>/dev/null || true
+  if [ "${KEEP:-0}" != 1 ]; then log "stopping the local network"; stellar container stop local >/dev/null 2>&1 || true; fi
+}
+trap cleanup EXIT
+
+T0=$(now)
+log "1/8 local network (stellar/quickstart, standalone)"
+stellar container stop local >/dev/null 2>&1 || true
+stellar container start local >/dev/null
+for i in $(seq 1 90); do
+  curl -sf -X POST localhost:8000/rpc -H 'content-type: application/json' -d '{"jsonrpc":"2.0","id":1,"method":"getHealth"}' | grep -q '"healthy"' &&
+    curl -sf "localhost:8000/friendbot?addr=GAAZI4TCR3TY5OJHCTJC2A4QSY6CJWJH5IAJTGKIN2ER7LBNVKOCCWN7" >/dev/null 2>&1 && break
+  sleep 5
+done
+
+log "2/8 identities (same keys as testnet, a different chain)"
+for id in ombrelle-admin ombrelle-mm ombrelle-keeper ombrelle-user1; do stellar keys fund "$id" "${N[@]}" >/dev/null; done
+ADMIN=$(stellar keys address ombrelle-admin)
+MM=$(stellar keys address ombrelle-mm)
+USER1=$(stellar keys address ombrelle-user1)
+
+log "3/8 tokens: native SAC + a local USDC"
+stellar contract asset deploy --asset native --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
+XLM_SAC=$(stellar contract id asset --asset native "${N[@]}")
+stellar contract asset deploy --asset "USDC:$ADMIN" --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
+USDC_SAC=$(stellar contract id asset --asset "USDC:$ADMIN" "${N[@]}")
+for id in ombrelle-mm ombrelle-user1; do
+  stellar tx new change-trust --source "$id" --line "USDC:$ADMIN" "${N[@]}" >/dev/null
+  stellar tx new payment --source ombrelle-admin --destination "$(stellar keys address $id)" --asset "USDC:$ADMIN" --amount 1000000000000 "${N[@]}" >/dev/null # 100 000 USDC
+done
+
+log "4/8 oracle fixture (contracts/local_oracles) + 35 min of price history"
+(cd "$ROOT" && stellar contract build --package local-oracles >/dev/null 2>&1)
+ORACLES=$(stellar contract deploy --wasm "$ROOT/target/wasm32v1-none/release/local_oracles.wasm" --source ombrelle-admin "${N[@]}" | tail -1)
+CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
+CL_BTC=01a0b4d920000332000000000000000000000000000000000000000000000000
+push() { # push <ts>
+  stellar contract invoke --id "$ORACLES" --source ombrelle-admin "${N[@]}" -- push --sym XLM --cl_feed $CL_XLM --rs_feed XLM --price_14 12000000000000 --ts "$1" >/dev/null
+  stellar contract invoke --id "$ORACLES" --source ombrelle-admin "${N[@]}" -- push --sym BTC --cl_feed $CL_BTC --rs_feed BTC --price_14 9000000000000000000 --ts "$1" >/dev/null
+}
+for k in 7 6 5 4 3 2 1 0; do push $(($(now) - k * 300)); done
+( while true; do sleep 60; push "$(now)" 2>/dev/null || true; done ) &
+PUSHER=$!
+
+log "5/8 scripts/deploy.sh (the testnet procedure, local addresses)"
+USDC_SAC=$USDC_SAC XLM_SAC=$XLM_SAC REFLECTOR_CEX=$ORACLES CHAINLINK=$ORACLES REDSTONE=$ORACLES PYTH=$ORACLES BTC_PYTH_FEED=0 \
+  "$ROOT/scripts/deploy.sh" >/dev/null
+D="$ROOT/deployments/local.json"
+MARKET=$(jq -r .market "$D")
+GUARD=$(jq -r .oracle_guard "$D")
+inv() { stellar contract invoke --id "$2" --source "$1" "${N[@]}" -- "${@:3}"; }
+log "   market $MARKET, oracle_guard $GUARD"
+for m in $(jq -r '.makers[].address' "$ROOT/deployments/makers.json"); do
+  log "   maker $m key: $(inv ombrelle-admin "$MARKET" maker_key --maker "$m" --send=no 2>/dev/null | tr -d '"' | cut -c1-16)…"
+done
+log "   guard spot XLM (14 dp): $(inv ombrelle-admin "$GUARD" spot --underlying 0 --send=no 2>/dev/null)"
+
+log "6/8 fund the reference maker's vault (10 000 USDC)"
+inv ombrelle-mm "$MARKET" maker_deposit --maker "$MM" --token "$USDC_SAC" --amount 100000000000 >/dev/null
+
+log "7/8 list a grid series the way the keeper does (permissionless list_series)"
+EXP=$(( ( $(now) / 86400 + 2 ) * 86400 + 28800 ))
+GRID=$(inv ombrelle-keeper "$MARKET" list_series --underlying 0 --kind 1 --strike 1200000 --expiry "$EXP")
+log "   grid series $GRID (XLM put 0.12, $(date -u -r "$EXP" +%FT%TZ))"
+
+log "8/8 TEST MODE cycle: list → RFQ fill → fixings → settle → claim (scripts/test-series.mjs)"
+node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'
+
+log "drill passed in $(( $(now) - T0 )) s"

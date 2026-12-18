@@ -7,6 +7,8 @@
 # calls (set_asset, set_params, register_maker) are re-applied every run.
 #
 #   scripts/deploy.sh            # testnet
+#   STELLAR_NETWORK=local USDC_SAC=… XLM_SAC=… REFLECTOR_CEX=… CHAINLINK=… REDSTONE=… PYTH=… BTC_PYTH_FEED=0 \
+#     scripts/deploy.sh          # a local quickstart network (scripts/drill-local.sh sets all of these)
 #
 # Needs: stellar CLI >= 30, jq, funded identities ombrelle-admin and
 # ombrelle-mm (after a reset: `stellar keys fund <identity> --network testnet`).
@@ -21,12 +23,17 @@ MM=ombrelle-mm
 SIGNER=ombrelle-mm-signer
 
 # --- external testnet contracts (see docs/research.md) ----------------------
-USDC_SAC=CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA   # Circle USDC
-XLM_SAC=CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC    # native
-REFLECTOR_CEX=CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63
-CHAINLINK=CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4
-REDSTONE=CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3
-PYTH=CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52
+# (testnet values; every one can be overridden from the environment for a local network)
+USDC_SAC=${USDC_SAC:-CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA}   # Circle USDC
+XLM_SAC=${XLM_SAC:-CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC}    # native
+REFLECTOR_CEX=${REFLECTOR_CEX:-CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63}
+CHAINLINK=${CHAINLINK:-CBUF6IADAWPWIDWRTHJNINKXHG2UTIQ6TU2F2HRAXWAI7OT3KJPKK6O4}
+REDSTONE=${REDSTONE:-CBIHT4HVRIT5OMVLSXZ44J2ZAXYBDDGOSCN3LTN2DOC6SWHDS5IP6BK3}
+PYTH=${PYTH:-CAYFT5JE3UQTKT4Q6ZOZK4FXVYVT6RE3MFC7STA4UB6WAEGBT65MRU52}
+BTC_PYTH_FEED=${BTC_PYTH_FEED:-1}
+if [ "$NETWORK" != testnet ] && [ "$USDC_SAC" = CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA ]; then
+  echo "network $NETWORK: set USDC_SAC, XLM_SAC and the oracle addresses (see scripts/drill-local.sh)"; exit 1
+fi
 CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
 CL_BTC=01a0b4d920000332000000000000000000000000000000000000000000000000
 
@@ -86,7 +93,7 @@ log "oracle_guard: assets"
 inv "$ADMIN" "$GUARD" set_asset --underlying 0 --asset "$(jq -cn --arg c "$CL_XLM" \
   '{reflector_symbol:"XLM", chainlink_feed:$c, redstone_feed:"XLM", pyth_feed:0, max_age_secs:28800}')" >/dev/null
 inv "$ADMIN" "$GUARD" set_asset --underlying 1 --asset "$(jq -cn --arg c "$CL_BTC" \
-  '{reflector_symbol:"BTC", chainlink_feed:$c, redstone_feed:"BTC", pyth_feed:1, max_age_secs:28800}')" >/dev/null
+  '{reflector_symbol:"BTC", chainlink_feed:$c, redstone_feed:"BTC", pyth_feed:'"$BTC_PYTH_FEED"', max_age_secs:28800}')" >/dev/null
 
 MARKET_CONFIG=$(jq -cn --arg u "$USDC_SAC" --arg x "$XLM_SAC" --arg g "$GUARD" '{
   usdc:$u, xlm:$x, oracle_guard:$g, max_quote_ttl_secs:600, min_time_to_expiry_secs:3600,

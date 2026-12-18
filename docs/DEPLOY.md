@@ -74,8 +74,19 @@ docker-compose --profile singletons up -d keeper agent # ⚠ only if no other ke
 ```
 Secrets come from your shell environment (the names are in the header of `compose.yaml`). The reference maker only hedges with `HEDGE_ENABLED=1`.
 
-## Redeploy drill on a local network
-See the "Testnet reset" section below (`scripts/drill-local.sh`).
+## Testnet reset: redeploy, and the drill that proves it works
+After a testnet reset, the procedure is:
+1. Re-fund the identities: `stellar keys fund <id> --network testnet` for admin, mm, keeper, agent, gateway, hedge, makers and user1.
+2. Run `scripts/deploy.sh`. It sees the contracts are gone, deploys them again, and re-applies the config and the maker registrations.
+3. Do the vault deposits (docs/MAKERS.md §4).
+4. Run `node scripts/aiven.ts deploy HEAD all`, so the services read the new `deployments/testnet.json`.
+
+The indexer then starts a new schema for the new market on its own.
+
+`scripts/drill-local.sh` runs that procedure end to end on a private quickstart network (`stellar container start local`), without touching testnet:
+local network → identities → native SAC + a local USDC → oracle fixture (`contracts/local_oracles`: Reflector/Chainlink/RedStone interfaces, prices pushed by the script, deployed only on local) → `scripts/deploy.sh` → maker vault deposit → permissionless `list_series` → TEST MODE cycle `scripts/test-series.mjs` (list, signed RFQ fill, `record_fixing`, `settle_series`, `claim`).
+
+Last run, **2026-12-18**: passed in 982 s. All 4 makers were registered. Settlement used the 3-source median at 0.12 (`rule` 1). The claim paid (holder, writer) = (0.24, 12) USDC. `KEEP=1` leaves the network up for inspection.
 
 ## Cost
 7 apps (4 × startup-10-256 at $0.010/h, 3 × startup-20-512 at $0.016/h) + PG hobbyist $0.026/h = **$0.114/h ≈ $82/month**, billed to the "Aiven for Startups Program" billing group.

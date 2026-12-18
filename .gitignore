@@ -42,3 +42,4 @@ indexer/data/
 agent/data/
 quoter/data/
 contracts/ombrelle_policy/target/
+deployments/local.json

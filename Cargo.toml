@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["contracts/common", "contracts/oracle_guard", "contracts/market"]
+members = ["contracts/common", "contracts/oracle_guard", "contracts/market", "contracts/local_oracles"]
 
 [workspace.package]
 version = "0.1.0"

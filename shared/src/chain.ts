@@ -11,8 +11,9 @@ import { fileURLToPath } from "node:url";
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const NETWORK = process.env.STELLAR_NETWORK ?? "testnet";
-export const RPC_URL = process.env.STELLAR_RPC_URL ?? "https://soroban-testnet.stellar.org";
-export const PASSPHRASE = NETWORK === "mainnet" ? Networks.PUBLIC : Networks.TESTNET;
+// "local" = `stellar container start local` (quickstart, standalone), used by the redeploy drill
+export const RPC_URL = process.env.STELLAR_RPC_URL ?? (NETWORK === "local" ? "http://localhost:8000/rpc" : "https://soroban-testnet.stellar.org");
+export const PASSPHRASE = NETWORK === "mainnet" ? Networks.PUBLIC : NETWORK === "local" ? Networks.STANDALONE : Networks.TESTNET;
 export const EXPLORER = `https://stellar.expert/explorer/${NETWORK}`;
 export const txUrl = (hash: string) => `${EXPLORER}/tx/${hash}`;
 
