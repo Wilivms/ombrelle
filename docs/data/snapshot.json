@@ -1,0 +1,1156 @@
+{
+ "about": "Ombrelle — options venue on Stellar testnet. Point-in-time export from the public gateway; every tx hash opens on stellar.expert.",
+ "exported_at": "2026-12-18T15:24:22.841Z",
+ "source": "https://merry-measured-bulldog.eur-1.aiven.app",
+ "explorer": "https://stellar.expert/explorer/testnet/tx/",
+ "network": "testnet",
+ "contracts": {
+  "market": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+  "oracle_guard": "CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ",
+  "policy_market_limits": "CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY",
+  "policy_transfer_to": "CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK",
+  "usdc": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+  "xlm": "CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC",
+  "custodian_smart_account": "CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3"
+ },
+ "status": {
+  "ok": true,
+  "services": {
+   "gateway": {
+    "ok": true
+   },
+   "indexer": {
+    "ok": true
+   },
+   "keeper": {
+    "ok": true
+   },
+   "agent": {
+    "ok": true
+   }
+  },
+  "makers_online": "3/3",
+  "next_expiry": {
+   "asset": "XLM",
+   "expiry": 1797667200,
+   "expiry_iso": "2026-12-19T08:00:00.000Z",
+   "series": 16
+  },
+  "runway": {
+   "target": "2027-01-31T23:59:59Z",
+   "ok": true,
+   "days_to_target": 44.4,
+   "manual_refills": []
+  }
+ },
+ "stats": {
+  "open_interest": {
+   "XLM": "3140.0000000",
+   "BTC": "0.0040000"
+  },
+  "open_positions": 10,
+  "locked_collateral": {
+   "XLM": "1000.0000000",
+   "USDC": "395.7000000"
+  },
+  "fills": 18,
+  "premium_volume_usdc": "11.3842154",
+  "traders": 4,
+  "settled_expiries": 3,
+  "live_series": 136,
+  "excludes_test_mode": true
+ },
+ "settlements": [
+  {
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "price": "0.11730903000000",
+   "rule": "median",
+   "sources": [
+    {
+     "source": "reflector_cex",
+     "price": "0.11744491898011",
+     "ts": 1797580800
+    },
+    {
+     "source": "chainlink",
+     "price": "0.11729767798351",
+     "ts": 1797575609
+    },
+    {
+     "source": "redstone",
+     "price": "0.11730903000000",
+     "ts": 1797577670
+    }
+   ],
+   "rejected": [],
+   "settled_at": "2026-12-18T08:38:50.000Z",
+   "tx_hash": "b6bfc26a6e6ba26701df6744ec79d1cfff1115398dfd87329f32a4b6c623d61c"
+  },
+  {
+   "asset": "XLM",
+   "expiry": "2026-12-17T08:00:00.000Z",
+   "price": "0.11804783130111",
+   "rule": "median",
+   "sources": [
+    {
+     "source": "reflector_cex",
+     "price": "0.11842742429232",
+     "ts": 1797494400
+    },
+    {
+     "source": "chainlink",
+     "price": "0.11804783130111",
+     "ts": 1797494294
+    },
+    {
+     "source": "redstone",
+     "price": "0.11800940000000",
+     "ts": 1797494360
+    }
+   ],
+   "rejected": [],
+   "settled_at": "2026-12-17T08:02:44.000Z",
+   "tx_hash": "139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931"
+  },
+  {
+   "asset": "BTC",
+   "expiry": "2026-12-17T08:00:00.000Z",
+   "price": "45169.97489989000000",
+   "rule": "pyth_preferred",
+   "sources": [
+    {
+     "source": "pyth_pro",
+     "price": "45169.97489989000000",
+     "ts": 1797494400
+    },
+    {
+     "source": "reflector_cex",
+     "price": "45201.14158821513969",
+     "ts": 1797494400
+    },
+    {
+     "source": "chainlink",
+     "price": "45268.12000000000000",
+     "ts": 1797492299
+    },
+    {
+     "source": "redstone",
+     "price": "45210.81000000000000",
+     "ts": 1797490300
+    }
+   ],
+   "rejected": [],
+   "settled_at": "2026-12-17T08:03:04.000Z",
+   "tx_hash": "a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60"
+  }
+ ],
+ "makers": [
+  {
+   "id": "reference",
+   "name": "Ombrelle Reference",
+   "address": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "enabled": true,
+   "strategy": "GARCH+SVI smile (XLM), Deribit SVI (BTC), Black-76; delta hedged on Noether",
+   "registered_on_chain": true,
+   "vault": [
+    {
+     "token": "USDC",
+     "balance": "10003.7340564",
+     "updated_at": "2026-12-18T15:22:15.000Z"
+    },
+    {
+     "token": "XLM",
+     "balance": "1000.0000000",
+     "updated_at": "2026-12-16T22:11:09.000Z"
+    }
+   ],
+   "fills": 8,
+   "premium_volume_usdc": "9.8979942",
+   "last_fill_at": "2026-12-17T00:47:29.000Z"
+  },
+  {
+   "id": "mistral",
+   "name": "Mistral",
+   "address": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "enabled": true,
+   "strategy": "Same model as the reference maker, 0.6x spread, 0.25x inventory caps, unhedged",
+   "registered_on_chain": true,
+   "vault": [
+    {
+     "token": "USDC",
+     "balance": "14783.7233397",
+     "updated_at": "2026-12-18T15:16:25.000Z"
+    },
+    {
+     "token": "XLM",
+     "balance": "500.0000000",
+     "updated_at": "2026-12-17T07:57:59.000Z"
+    }
+   ],
+   "fills": 7,
+   "premium_volume_usdc": "0.4233397",
+   "last_fill_at": "2026-12-18T15:16:25.000Z"
+  },
+  {
+   "id": "sirocco",
+   "name": "Sirocco",
+   "address": "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226",
+   "enabled": true,
+   "strategy": "BTC-focused: 0.5x spread on BTC, 2x spread on XLM, 0.5x caps, unhedged",
+   "registered_on_chain": true,
+   "vault": [
+    {
+     "token": "USDC",
+     "balance": "14833.0085983",
+     "updated_at": "2026-12-17T08:04:59.000Z"
+    },
+    {
+     "token": "XLM",
+     "balance": "500.0000000",
+     "updated_at": "2026-12-17T07:58:04.000Z"
+    }
+   ],
+   "fills": 2,
+   "premium_volume_usdc": "1.0085983",
+   "last_fill_at": "2026-12-17T08:04:59.000Z"
+  },
+  {
+   "id": "maker-min",
+   "name": "maker-min (example)",
+   "address": "GBPKSCWDA7PAXA65ISTAU34QBB2MT7YT7P3ZOQVBIPROXZMNJAWYDKOF",
+   "enabled": false,
+   "strategy": "Fixed spread around the oracle mid (intrinsic + time value floor); the ~50-line example in examples/maker-min",
+   "registered_on_chain": true,
+   "vault": [
+    {
+     "token": "USDC",
+     "balance": "1989.0462900",
+     "updated_at": "2026-12-18T15:22:30.000Z"
+    },
+    {
+     "token": "XLM",
+     "balance": "500.0000000",
+     "updated_at": "2026-12-17T07:58:14.000Z"
+    }
+   ],
+   "fills": 1,
+   "premium_volume_usdc": "0.0542832",
+   "last_fill_at": "2026-12-17T08:05:59.000Z"
+  }
+ ],
+ "fills": [
+  {
+   "position": "26",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 39,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "10.0000000",
+   "premium": "0.0024131",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "1.1000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-18T15:16:25.000Z",
+   "tx_hash": "b110a14e0fe5dc3eaf538890f66bd5183232162e8a82e62c33a686cc161936c2",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "25",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 39,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "10.0000000",
+   "premium": "0.0026412",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "1.1000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-18T15:00:50.000Z",
+   "tx_hash": "a25443f0c2b3b3e2ffa653d9065d1076c0405bfffdae379e6110a3873ba00030",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "20",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 37,
+     "kind": "put",
+     "strike": "0.1000000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "10.0000000",
+   "premium": "0.0004443",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "1.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-18T10:24:45.000Z",
+   "tx_hash": "48277eae46e1b2e80fce2d50a981e1c5c85aa29ef6e1dd8c1bd3e3e14d64b8f7",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "19",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 37,
+     "kind": "put",
+     "strike": "0.1000000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "10.0000000",
+   "premium": "0.0004390",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "1.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-18T09:51:20.000Z",
+   "tx_hash": "3d9a8a91ef542d51725f405819a9b5600afbd17160dc1b9a7e2c218ecb6f44a7",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "18",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 38,
+     "kind": "put",
+     "strike": "0.1050000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "1500.0000000",
+   "premium": "0.1349262",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "157.5000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-18T08:43:35.000Z",
+   "tx_hash": "0bc90d567eab44b0a19e872f74a1feb9249ad96ea4878ff92d178545e05edac3",
+   "rfq": {
+    "why": "Mistral won: lowest premium 0.1349 USDC of 3 valid quote(s) vs Ombrelle Reference 0.2575, Sirocco 0.2575",
+    "winner": {
+     "maker": "Mistral",
+     "premium": 0.1349262,
+     "series": 38,
+     "strike": 0.105,
+     "expiry": 1797667200
+    },
+    "candidates": [
+     {
+      "series": 38,
+      "strike": 0.105,
+      "expiry": 1797667200,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.1349262
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.2575039
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.2575438
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 52,
+      "strike": 0.105,
+      "expiry": 1797753600,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.4212769
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.5437718
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.5438853
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 66,
+      "strike": 0.105,
+      "expiry": 1797840000,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.7943203
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.9167461
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.9169209
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 137,
+      "strike": 0.105,
+      "expiry": 1797926400,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 1.2152025
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 1.3756037
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 1.3758966
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 175,
+      "strike": 0.105,
+      "expiry": 1798012800,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 1.6462658
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 1.8464702
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 1.8469
+       }
+      ],
+      "dropped": []
+     }
+    ],
+    "agent_reason": "protect 1500 of 1500 unprotected XLM (target 1500) below 90 % of spot 0.11678337241851; best of 5 series: lowest premium per day (0.1391 USDC/day, 0.1349262 USDC to 2026-12-19T08:00:00.000Z); maker: Mistral won: lowest premium 0.1349 USDC of 3 valid quote(s) vs Ombrelle Reference 0.2575, Sirocco 0.2575"
+   }
+  },
+  {
+   "position": "14",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 39,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "100.0000000",
+   "premium": "0.0542832",
+   "taker_side": "buy",
+   "maker": "GBPKSCWDA7PAXA65ISTAU34QBB2MT7YT7P3ZOQVBIPROXZMNJAWYDKOF",
+   "collateral": "11.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-17T08:05:59.000Z",
+   "tx_hash": "6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "13",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 107,
+     "kind": "put",
+     "strike": "40000.0000000"
+    }
+   ],
+   "asset": "BTC",
+   "expiry": "2026-12-20T08:00:00.000Z",
+   "size": "0.0020000",
+   "premium": "0.1856783",
+   "taker_side": "buy",
+   "maker": "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226",
+   "collateral": "80.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-17T08:04:59.000Z",
+   "tx_hash": "42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4",
+   "rfq": {
+    "why": "Sirocco won: lowest premium 0.1857 USDC of 3 valid quote(s) vs Mistral 0.1902, Ombrelle Reference 0.2083",
+    "winner": {
+     "maker": "Sirocco",
+     "premium": 0.1856783,
+     "series": 107,
+     "strike": 40000,
+     "expiry": 1797753600
+    },
+    "candidates": [
+     {
+      "series": 87,
+      "strike": 40000,
+      "expiry": 1797580800,
+      "quotes": [
+       {
+        "maker": "Sirocco",
+        "premium": 0.069337
+       },
+       {
+        "maker": "Mistral",
+        "premium": 0.0738559
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.0919359
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 97,
+      "strike": 40000,
+      "expiry": 1797667200,
+      "quotes": [
+       {
+        "maker": "Sirocco",
+        "premium": 0.1582904
+       },
+       {
+        "maker": "Mistral",
+        "premium": 0.162808
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.180888
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 107,
+      "strike": 40000,
+      "expiry": 1797753600,
+      "quotes": [
+       {
+        "maker": "Sirocco",
+        "premium": 0.1856783
+       },
+       {
+        "maker": "Mistral",
+        "premium": 0.1901956
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.2082756
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 117,
+      "strike": 40000,
+      "expiry": 1797840000,
+      "quotes": [
+       {
+        "maker": "Sirocco",
+        "premium": 0.2757562
+       },
+       {
+        "maker": "Mistral",
+        "premium": 0.2802726
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.2983526
+       }
+      ],
+      "dropped": []
+     }
+    ],
+    "agent_reason": "protect 0.002 of 0.002 unprotected BTC (target 0.002) below 90 % of spot 45200.03257097451; best of 4 series: lowest premium per day (0.0620 USDC/day, 0.1856783 USDC to 2026-12-20T08:00:00.000Z); maker: Sirocco won: lowest premium 0.1857 USDC of 3 valid quote(s) vs Mistral 0.1902, Ombrelle Reference 0.2083"
+   }
+  },
+  {
+   "position": "12",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 24,
+     "kind": "put",
+     "strike": "0.1050000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "size": "250.0000000",
+   "premium": "0.0153885",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "26.2500000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "26.2500000",
+    "token": "USDC",
+    "claim_tx": "30babad5f4386772f2297e3918741e02981dff526ac41a1e2ba3b0e0de4a5f37"
+   },
+   "opened_at": "2026-12-17T08:04:49.000Z",
+   "tx_hash": "9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e",
+   "rfq": {
+    "why": "Mistral won: lowest premium 0.0154 USDC of 3 valid quote(s) vs Ombrelle Reference 0.0213, Sirocco 0.0361",
+    "winner": {
+     "maker": "Mistral",
+     "premium": 0.0153885,
+     "series": 24,
+     "strike": 0.105,
+     "expiry": 1797580800
+    },
+    "candidates": [
+     {
+      "series": 24,
+      "strike": 0.105,
+      "expiry": 1797580800,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.0153885
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.0213012
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.0360737
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 38,
+      "strike": 0.105,
+      "expiry": 1797667200,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.0461983
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.0521176
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.0668821
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 52,
+      "strike": 0.105,
+      "expiry": 1797753600,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.0933264
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.0992523
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.1140088
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 66,
+      "strike": 0.105,
+      "expiry": 1797840000,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.1498665
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.1564059
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.1726673
+       }
+      ],
+      "dropped": []
+     },
+     {
+      "series": 137,
+      "strike": 0.105,
+      "expiry": 1797926400,
+      "quotes": [
+       {
+        "maker": "Mistral",
+        "premium": 0.2126043
+       },
+       {
+        "maker": "Ombrelle Reference",
+        "premium": 0.2210582
+       },
+       {
+        "maker": "Sirocco",
+        "premium": 0.2420553
+       }
+      ],
+      "dropped": []
+     }
+    ],
+    "agent_reason": "protect 250 of 250 unprotected XLM (target 1500) below 90 % of spot 0.11820397512281; best of 5 series: lowest premium per day (0.0154 USDC/day, 0.0153885 USDC to 2026-12-18T08:00:00.000Z); maker: Mistral won: lowest premium 0.0154 USDC of 3 valid quote(s) vs Ombrelle Reference 0.0213, Sirocco 0.0361"
+   }
+  },
+  {
+   "position": "11",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 99,
+     "kind": "put",
+     "strike": "44000.0000000"
+    }
+   ],
+   "asset": "BTC",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "0.0020000",
+   "premium": "0.8229200",
+   "taker_side": "buy",
+   "maker": "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226",
+   "collateral": "88.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-17T08:02:24.000Z",
+   "tx_hash": "a7078234e90ae26de986f74dfa343609153f37b7ae2ed3b98d500aed4f089b35",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "10",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 39,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-19T08:00:00.000Z",
+   "size": "500.0000000",
+   "premium": "0.2670874",
+   "taker_side": "buy",
+   "maker": "GCXNGYEWBLTPPF233BYQ55EPZBO2RUFWUMPZOYD4UAEQM3UA7NQKAHPC",
+   "collateral": "55.0000000 USDC",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-17T08:02:09.000Z",
+   "tx_hash": "ceb13d7aa4cb253aaa2aabb189c911aaa933229d0a71b92a00b0e9ac02e0b923",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "9",
+   "instrument": "CoveredCall",
+   "legs": [
+    {
+     "series": 62,
+     "kind": "call",
+     "strike": "0.1200000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-21T08:00:00.000Z",
+   "size": "1000.0000000",
+   "premium": "1.5500469",
+   "taker_side": "sell",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "1000.0000000 XLM",
+   "status": "open",
+   "payouts": null,
+   "opened_at": "2026-12-17T00:47:29.000Z",
+   "tx_hash": "e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9",
+   "rfq": {
+    "why": null,
+    "winner": {
+     "premium": 1.5500469,
+     "series": 62,
+     "strike": 0.12,
+     "expiry": 1797840000
+    },
+    "candidates": [
+     {
+      "series": 20,
+      "strike": 0.12,
+      "expiry": 1797580800
+     },
+     {
+      "series": 34,
+      "strike": 0.12,
+      "expiry": 1797667200
+     },
+     {
+      "series": 48,
+      "strike": 0.12,
+      "expiry": 1797753600
+     },
+     {
+      "series": 62,
+      "strike": 0.12,
+      "expiry": 1797840000
+     }
+    ],
+    "agent_reason": "sell a covered call on 1000 XLM at or above 105 % of spot 0.11345490750576, rolled at expiry; best of 4 quote(s): highest premium per day (0.3604 USDC/day, 1.5500469 USDC to 2026-12-21T08:00:00.000Z)"
+   }
+  },
+  {
+   "position": "8",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 23,
+     "kind": "put",
+     "strike": "0.1000000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "size": "750.0000000",
+   "premium": "0.0725023",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "75.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "75.0000000",
+    "token": "USDC",
+    "claim_tx": "09857c9299b79d28fad0435546e4b734eb5b0f9da15c76aa031c8264c5700846"
+   },
+   "opened_at": "2026-12-17T00:46:54.000Z",
+   "tx_hash": "6b518c797601790da083f4e1c52deec398f9b73c909ebad25bade3d745de355e",
+   "rfq": {
+    "why": null,
+    "winner": {
+     "premium": 0.0725023,
+     "series": 23,
+     "strike": 0.1,
+     "expiry": 1797580800
+    },
+    "candidates": [
+     {
+      "series": 23,
+      "strike": 0.1,
+      "expiry": 1797580800
+     },
+     {
+      "series": 37,
+      "strike": 0.1,
+      "expiry": 1797667200
+     },
+     {
+      "series": 51,
+      "strike": 0.1,
+      "expiry": 1797753600
+     },
+     {
+      "series": 65,
+      "strike": 0.1,
+      "expiry": 1797840000
+     }
+    ],
+    "agent_reason": "protect 750 of 750 unprotected XLM (target 1250) below 90 % of spot 0.11345490750576; best of 4 quote(s): lowest premium per day (0.0557 USDC/day, 0.0725023 USDC to 2026-12-18T08:00:00.000Z)"
+   }
+  },
+  {
+   "position": "7",
+   "instrument": "CoveredCall",
+   "legs": [
+    {
+     "series": 20,
+     "kind": "call",
+     "strike": "0.1200000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "size": "1000.0000000",
+   "premium": "0.2567470",
+   "taker_side": "sell",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "1000.0000000 XLM",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "1000.0000000",
+    "token": "XLM",
+    "claim_tx": "ce32474bb211c3c2b1b24be8ade8da54048e9c4e4eca20dcde75eaafcda3c944"
+   },
+   "opened_at": "2026-12-17T00:35:54.000Z",
+   "tx_hash": "39bbc6a358f7d16b534793b1f071e2d1b5a84d36d3907b6194837a6c18401a66",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "6",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 79,
+     "kind": "put",
+     "strike": "44000.0000000"
+    }
+   ],
+   "asset": "BTC",
+   "expiry": "2026-12-17T08:00:00.000Z",
+   "size": "0.0020000",
+   "premium": "0.5161787",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "88.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "88.0000000",
+    "token": "USDC",
+    "claim_tx": "b9a0696d2c423f0424bd64fa146119ea5bce41eda2dbca88992a5130ea07af95"
+   },
+   "opened_at": "2026-12-17T00:35:49.000Z",
+   "tx_hash": "c881dccda07cde3c27002d7ac7afa23c2efd0a634cc5a9cd64a1d4635604d5dd",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "5",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 25,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "size": "500.0000000",
+   "premium": "0.5025193",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "55.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "55.0000000",
+    "token": "USDC",
+    "claim_tx": "66a6cc0c56b3f6374ae2d931238ed07253aa22401baee04fda694799c6a6489f"
+   },
+   "opened_at": "2026-12-17T00:35:39.000Z",
+   "tx_hash": "5918f88ce4bd4a4343acc4c21691205c5bd3ab605d24a724a2c96fafb7991587",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "4",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 25,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-18T08:00:00.000Z",
+   "size": "500.0000000",
+   "premium": "2.0000000",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "55.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "55.0000000",
+    "token": "USDC",
+    "claim_tx": "0301437565f09ab31b9a2fb8278c0578d5fc753b8432dbe85d336088b5ef2952"
+   },
+   "opened_at": "2026-12-17T00:20:34.000Z",
+   "tx_hash": "2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "2",
+   "instrument": "CallSpread",
+   "legs": [
+    {
+     "series": 2,
+     "kind": "call",
+     "strike": "0.1150000"
+    },
+    {
+     "series": 3,
+     "kind": "call",
+     "strike": "0.1250000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-17T08:00:00.000Z",
+   "size": "1000.0000000",
+   "premium": "3.0000000",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "10.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "3.0478000",
+    "writer": "6.9522000",
+    "token": "USDC",
+    "claim_tx": "0a55a9d9384c4b52aa5b6c84daab17656f98c6481c7d80f5f3fad41f72b8bc90"
+   },
+   "opened_at": "2026-12-16T22:12:09.000Z",
+   "tx_hash": "077b14cf5c81b15cd3837903bad3e05a0572d751b2f1e6b3fb092f0767cb4671",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  },
+  {
+   "position": "1",
+   "instrument": "Put",
+   "legs": [
+    {
+     "series": 1,
+     "kind": "put",
+     "strike": "0.1100000"
+    }
+   ],
+   "asset": "XLM",
+   "expiry": "2026-12-17T08:00:00.000Z",
+   "size": "1000.0000000",
+   "premium": "2.0000000",
+   "taker_side": "buy",
+   "maker": "GBXDBMMABVGUF6BGCDHT4XY2N4XMUURTS3DRXAWNAS4S7LFS2GIB7XGA",
+   "collateral": "110.0000000 USDC",
+   "status": "claimed",
+   "payouts": {
+    "holder": "0.0000000",
+    "writer": "110.0000000",
+    "token": "USDC",
+    "claim_tx": "bc0f4e64b43a22193bb0fc1d0bad31f961f1eebe9ddde03f5841a292fb201424"
+   },
+   "opened_at": "2026-12-16T22:11:59.000Z",
+   "tx_hash": "4196295cf3437c07194b4e70c371b75b066dd410636b5a3f8802d10e27954125",
+   "rfq": {
+    "note": "direct fill: only the signed winning quote is on chain"
+   }
+  }
+ ],
+ "agent_policies": [
+  {
+   "account": "acct_062342ec07",
+   "strategy": "protective_put",
+   "asset": "BTC",
+   "size": "0.0020000",
+   "put_strike_pct": 0.9,
+   "call_strike_pct": null,
+   "from": "2026-12-17T08:04:36.000Z",
+   "until": "2027-01-10T23:59:59.000Z"
+  },
+  {
+   "account": "acct_062342ec07",
+   "strategy": "protective_put",
+   "asset": "XLM",
+   "size": "1500.0000000",
+   "put_strike_pct": 0.9,
+   "call_strike_pct": null,
+   "from": "2026-12-17T08:04:29.000Z",
+   "until": "2027-01-15T23:59:59.000Z"
+  },
+  {
+   "account": "acct_062342ec07",
+   "strategy": "covered_call_weekly",
+   "asset": "XLM",
+   "size": "1000.0000000",
+   "put_strike_pct": null,
+   "call_strike_pct": 1.05,
+   "from": "2026-12-17T00:47:20.541Z",
+   "until": "2027-01-14T23:59:59.000Z"
+  },
+  {
+   "account": "acct_062342ec07",
+   "strategy": "protective_put",
+   "asset": "XLM",
+   "size": "1250.0000000",
+   "put_strike_pct": 0.9,
+   "call_strike_pct": null,
+   "from": "2026-12-17T00:46:40.656Z",
+   "until": "2027-03-01T23:59:59.000Z"
+  }
+ ],
+ "custodian_payouts": {
+  "custodian": "CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3",
+  "clients": [],
+  "totals": {},
+  "payouts": [],
+  "excludes_test_mode": true
+ }
+}
