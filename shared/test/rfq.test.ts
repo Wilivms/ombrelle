@@ -196,3 +196,9 @@ test("MAKER_URLS overrides endpoints per maker id (hosted deployments), never ad
   assert.equal(o.find((m) => m.id === "mistral")!.rfq_url, base.find((m) => m.id === "mistral")!.rfq_url);
   assert.throws(() => makerUrlOverrides('{"reference":"ftp://x"}'), /bad URL/);
 });
+
+test("MAKER_URLS also accepts id=url,id=url", async () => {
+  const { makerUrlOverrides } = await import("../src/makers.ts");
+  assert.deepEqual(makerUrlOverrides("a=https://a.example, b=http://b:8080"), { a: "https://a.example", b: "http://b:8080" });
+  assert.throws(() => makerUrlOverrides("a=ftp://x"), /bad URL/);
+});

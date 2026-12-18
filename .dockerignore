@@ -1,0 +1,14 @@
+# never send secrets or local state into a build context
+.env
+.env.*
+!.env.example
+.stellar
+**/node_modules
+**/.venv
+target
+**/logs
+**/data
+indexer/*.db*
+keeper/state.json
+agent/state
+.git

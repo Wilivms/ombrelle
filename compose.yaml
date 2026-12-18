@@ -1,0 +1,129 @@
+# Ombrelle back end: one container per service + Postgres.
+#
+# Local:  docker compose up -d                  (read side: postgres, indexer, makers, gateway)
+#         docker compose --profile singletons up -d keeper agent
+#           ⚠ keeper and agent submit transactions: never run them while another
+#             keeper/agent (pm2 on the Mac, or Aiven) is running. They also hold a
+#             Postgres advisory lease, so two copies on the SAME database wait, but
+#             two copies on different databases would double-submit.
+# Aiven Runtime: each service with `build:` becomes an application; the postgres
+#         service is replaced by Aiven for PostgreSQL, which injects DATABASE_URL.
+#         Secrets are set as env vars of kind "secret" (docs/DEPLOY.md), never here.
+#
+# Secrets read from the shell environment (empty = not set): KEEPER_SECRET,
+# AGENT_SECRET, MM_SIGNER_SECRET, MAKER_SIGNER_SECRET_MISTRAL, MAKER_SIGNER_SECRET_SIROCCO,
+# HEDGE_SECRET, GATEWAY_FEE_SECRET, ANTHROPIC_API_KEY, PYTH_API_KEY, CHANNELS_API_KEY,
+# INTERNAL_TOKEN.
+
+x-health: &health
+  interval: 30s
+  timeout: 5s
+  retries: 3
+x-node-health: &node-health
+  <<: *health
+  start_period: 60s
+  test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+x-py-health: &py-health
+  <<: *health
+  start_period: 120s
+  test: ["CMD", "/app/quoter/.venv/bin/python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=4).status == 200 else 1)"]
+x-db: &db
+  DATABASE_URL: postgres://ombrelle:ombrelle@postgres:5432/ombrelle
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: ombrelle
+      POSTGRES_PASSWORD: ombrelle
+      POSTGRES_DB: ombrelle
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "pg_isready", "-U", "ombrelle"]
+
+  indexer:
+    build: { context: ., dockerfile: containers/indexer.Containerfile }
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      <<: *db
+      INDEXER_STORE: postgres
+    ports: ["18782:8080"]
+    healthcheck: *node-health
+
+  maker-reference:
+    build: { context: ., dockerfile: containers/maker-reference.Containerfile }
+    depends_on: { postgres: { condition: service_healthy }, indexer: { condition: service_started } }
+    environment:
+      <<: *db
+      INDEXER_URL: http://indexer:8080
+      MM_SIGNER_SECRET: ${MM_SIGNER_SECRET:-}
+      HEDGE_SECRET: ${HEDGE_SECRET:-}
+      # hedging places real Noether orders: only one reference maker may hedge
+      HEDGE_ENABLED: ${HEDGE_ENABLED:-0}
+    ports: ["18783:8080"]
+    healthcheck: *py-health
+
+  maker-mistral:
+    build: { context: ., dockerfile: containers/maker-mistral.Containerfile }
+    depends_on: { indexer: { condition: service_started } }
+    environment:
+      INDEXER_URL: http://indexer:8080
+      MAKER_SIGNER_SECRET: ${MAKER_SIGNER_SECRET_MISTRAL:-}
+    ports: ["18785:8080"]
+    healthcheck: *py-health
+
+  maker-sirocco:
+    build: { context: ., dockerfile: containers/maker-sirocco.Containerfile }
+    depends_on: { indexer: { condition: service_started } }
+    environment:
+      INDEXER_URL: http://indexer:8080
+      MAKER_SIGNER_SECRET: ${MAKER_SIGNER_SECRET_SIROCCO:-}
+    ports: ["18786:8080"]
+    healthcheck: *py-health
+
+  gateway:
+    build: { context: ., dockerfile: containers/gateway.Containerfile }
+    depends_on: { postgres: { condition: service_healthy }, indexer: { condition: service_started } }
+    environment:
+      <<: *db
+      INDEXER_URL: http://indexer:8080
+      KEEPER_URL: http://keeper:8080
+      AGENT_URL: http://agent:8080
+      MAKER_URLS: reference=http://maker-reference:8080,mistral=http://maker-mistral:8080,sirocco=http://maker-sirocco:8080
+      TRUST_PROXY: "0"
+      GATEWAY_FEE_SECRET: ${GATEWAY_FEE_SECRET:-}
+      CHANNELS_API_KEY: ${CHANNELS_API_KEY:-}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+      ALLOWED_ORIGINS: ${ALLOWED_ORIGINS:-}
+    ports: ["18790:8080"]
+    healthcheck: *node-health
+
+  keeper:
+    profiles: [singletons]
+    build: { context: ., dockerfile: containers/keeper.Containerfile }
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      <<: *db
+      KEEPER_SECRET: ${KEEPER_SECRET:-}
+      PYTH_API_KEY: ${PYTH_API_KEY:-}
+    ports: ["18781:8080"]
+    healthcheck: *node-health
+
+  agent:
+    profiles: [singletons]
+    build: { context: ., dockerfile: containers/agent.Containerfile }
+    depends_on: { postgres: { condition: service_healthy } }
+    environment:
+      <<: *db
+      INDEXER_URL: http://indexer:8080
+      MAKER_URLS: reference=http://maker-reference:8080,mistral=http://maker-mistral:8080,sirocco=http://maker-sirocco:8080
+      AGENT_SECRET: ${AGENT_SECRET:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      CHANNELS_API_KEY: ${CHANNELS_API_KEY:-}
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:-}
+    ports: ["18784:8080"]
+    healthcheck: *node-health
+
+volumes:
+  pgdata:

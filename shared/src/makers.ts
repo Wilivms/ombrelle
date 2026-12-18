@@ -35,7 +35,10 @@ export const MAKERS_FILE = process.env.MAKERS_FILE ?? join(ROOT, "deployments", 
  */
 export function makerUrlOverrides(env = process.env.MAKER_URLS): Record<string, string> {
   if (!env) return {};
-  const o = JSON.parse(env);
+  // JSON {"id":"url"} or the env-friendly form id=url,id2=url2
+  const o: Record<string, unknown> = env.trim().startsWith("{")
+    ? JSON.parse(env)
+    : Object.fromEntries(env.split(",").filter((x) => x.trim()).map((x) => [x.slice(0, x.indexOf("=")).trim(), x.slice(x.indexOf("=") + 1).trim()]));
   for (const [id, url] of Object.entries(o)) if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw new Error(`MAKER_URLS: bad URL for ${id}`);
   return o as Record<string, string>;
 }
