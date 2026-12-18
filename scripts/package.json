@@ -5,5 +5,8 @@
   "description": "Testnet operations: funding, signing quotes, filling, settlement",
   "dependencies": {
     "@stellar/stellar-sdk": "17.5.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.ts\" \"test/*.test.mjs\""
   }
 }
