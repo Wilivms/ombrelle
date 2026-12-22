@@ -16,6 +16,15 @@ const kit = new SmartAccountKit({
   relayerUrl: `${GATEWAY}/api/relay`,
   storage: new IndexedDBStorage(),
 });
+// The kit's own client adds X-Client-* headers, which the gateway's CORS policy doesn't allow. Same request, without them.
+if (kit.relayer)
+  kit.relayer.send = async (func, auth) => {
+    try {
+      return { success: true, hash: await relay({ func, auth }) };
+    } catch (e) {
+      return { success: false, error: (e as Error).message };
+    }
+  };
 
 /** The owner's own rule, created with the account: any call, signed by the passkey. */
 const OWNER_RULE = 0;
