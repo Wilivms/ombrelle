@@ -102,7 +102,8 @@ const POLICIES: Policy[] = [
   { strategy: "protective_put", asset: "BTC", size: 0.002, putStrikePct: 0.9, callStrikePct: null, start: START, end: START + 40 * DAY, maxPremiumPerWeek: 1, sentence: "hedge 0.002 BTC" },
 ];
 
-async function simulate(caps: ReturnType<typeof ruleCaps>, weeks = 4) {
+const END = Date.UTC(2027, 0, 31, 23, 59) / 1000;
+async function simulate(caps: ReturnType<typeof ruleCaps>, weeks?: number) {
   backoff.clear();
   const chain = new SimChain({
     allowedTrades: 1 | 8, assets: caps.assets.map((a) => ({ asset: a.asset, maxSizePerFill: a.maxSizePerFill, maxSizePerPeriod: a.maxSizePerPeriod })),
@@ -112,7 +113,8 @@ async function simulate(caps: ReturnType<typeof ruleCaps>, weeks = 4) {
   const recs = POLICIES.map((p) => store.update(store.create({ account: "CACCOUNT", rules: { market: 1, usdc: 2, xlm: 3 }, sentence: p.sentence, message: "", model: "test", draft: {} as any, policy: p }).id, { status: "active" }));
   const covered = POLICIES.map(() => 0);
   let steps = 0;
-  for (; chain.t < START + weeks * 7 * DAY; chain.t += STEP, steps++) {
+  const until = weeks ? START + weeks * 7 * DAY : END; // default: every day through 2027-01-31
+  for (; chain.t < until; chain.t += STEP, steps++) {
     // a policy is "covered" when its own fills give it full size at this instant
     for (const r of recs) await runPolicy(chain, store, r);
     POLICIES.forEach((p, i) => {
@@ -124,7 +126,7 @@ async function simulate(caps: ReturnType<typeof ruleCaps>, weeks = 4) {
   return { chain, store, recs, fills, coverage: covered.map((c) => c / steps) };
 }
 
-test("4 weeks of rolls on one account: caps sized from all policies, no #12, continuous protection", async () => {
+test("rolls from 2026-12-23 through 2027-01-31 (> 4 weeks) on one account: caps sized from all policies, no #12, continuous protection", async () => {
   const caps = ruleCaps(POLICIES);
   // XLM: (1500 + 1250 + 1000) x 2 rolls + 1500 headroom
   assert.deepEqual(caps.assets.find((a) => a.asset === "XLM"), { asset: "XLM", maxSizePerFill: 1500, maxSizePerPeriod: 9000 });
@@ -132,12 +134,13 @@ test("4 weeks of rolls on one account: caps sized from all policies, no #12, con
   assert.equal(chain.rejections, 0, "never rejected on-chain");
   assert.ok(chain.maxUsed <= 1);
   // every put roll is at least ROLL_MIN_TENOR long, so a policy has at most 2 fills in any 7-day window
-  for (const f of fills) {
-    for (const d of f) assert.ok(d.chosen!.expiry - d.ts >= ROLL_MIN_TENOR - 1, `tenor ${(d.chosen!.expiry - d.ts) / DAY} d`);
+  for (const [i, f] of fills.entries()) {
+    // (the last roll before a policy's end can be shorter: nothing longer is allowed)
+    for (const d of f) if (d.ts + ROLL_MIN_TENOR + DAY < POLICIES[i].end) assert.ok(d.chosen!.expiry - d.ts >= ROLL_MIN_TENOR - 1, `tenor ${(d.chosen!.expiry - d.ts) / DAY} d`);
     for (const d of f) assert.ok(f.filter((x) => x.ts > d.ts - 7 * DAY && x.ts <= d.ts).length <= 2, f.map((x) => `${new Date(x.ts * 1000).toISOString().slice(5, 16)} ${x.leg!.size}`).join(" | "));
   }
-  // ~6-8 rolls per policy in 4 weeks, and protection is in place except for the minutes between an expiry and the roll
-  for (const [i, f] of fills.entries()) assert.ok(f.length >= 5 && f.length <= 9, `policy ${i}: ${f.length} fills`);
+  // ~9-12 rolls per policy in 40 days, and protection is in place except for the minutes between an expiry and the roll
+  for (const [i, f] of fills.entries()) assert.ok(f.length >= 8 && f.length <= 13, `policy ${i}: ${f.length} fills`);
   for (const [i, c] of coverage.entries()) assert.ok(c > 0.97, `policy ${i} covered ${(c * 100).toFixed(1)} % of the time`);
 });
 

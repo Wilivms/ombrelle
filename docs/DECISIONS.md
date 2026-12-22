@@ -454,3 +454,55 @@ Decisions taken alone during this run. Cite them as "E1"…
   - **The policies don't need it.** "Protect until March" and "sell a covered call every week" are both hold-to-expiry strategies. An early close would only help when re-rolling a strike, and the agent rolls at expiry instead.
   - **It would cost safety.** A sell-back moves the user's own LONG tokens. Allowing it widens what an agent key can do, for a feature no policy needs.
 - **What users can do:** close early themselves, signing with their own owner key or passkey: request `/api/rfq` with side `sell_long` or `buy_back`, then submit through `/api/fill/prepare` and `/api/relay`. The agent's rule does not limit the owner signer.
+
+### E11. Agent rolls fit the account's shared on-chain size window
+- **Bug (live 2026-12-19 → 12-22):**
+  - Policies 777e5853 and a91109df were rejected with market_limits #12 `SizePerPeriodExceeded` every 5 minutes.
+  - The demo account's rule A was installed by `policy-e2e.ts` with a fixed 5,000 XLM per rolling 7 days. Every policy on the account shares that window: two XLM put policies (1,500 + 1,250) and a 1,000 XLM weekly covered call.
+  - The agent rolled 1-day puts, which needs ~19k XLM a week.
+  - A second bug: the planner counted every put on the account as covering the current policy, so two put policies masked each other.
+- **Choice:**
+  - **Tenor:** rolls use expiries ≥ 3.5 days out when one is listed (the keeper lists the next 5 daily expiries). A policy therefore fills at most `ROLLS_PER_PERIOD = 2` times in any 7-day window. Near a policy's end it makes one last roll to the last eligible expiry.
+  - **Cap sizing:** the rule's per-period size cap is `Σ sizes × 2 + largest size` (one roll of headroom). This is `ruleCaps`, applied by `scripts/agent-rule-caps.ts`.
+  - **Budget checks:** before quoting, the agent reads the rule's on-chain history (`state`).
+    - If the fill doesn't fit, it waits until the window frees up, re-read every cycle.
+    - It keeps only expiries whose next roll still fits.
+    - It checks the shared on-chain premium sum.
+    - After a #12/#14 rejection it backs off until the window frees up (1 h if unknown).
+  - **Attribution:** a policy counts only positions opened by its own fills, matched by tx hash.
+- **Reinstall:** the policy on rule 1 was swapped in place, so rule ids are unchanged. Rule A is closed for a few ledgers first, so it is never without limits.
+  - New caps: XLM 9,000 per period (1,500 per fill), BTC 0.006 (0.002 per fill). Max expiry 2027-03-02.
+  - Rules A, B and C are valid until 2027-02-03.
+- **Test:** `agent/test/rolls.test.ts` simulates 4 policies on one account every 15 min from 2026-12-23 through 2027-01-31, against a simulated chain that enforces the window like the contract. It checks:
+  - no #12;
+  - ≤ 2 fills per policy per window;
+  - each policy covered > 97 % of the time.
+  It also checks the old cap gives waits rather than rejections, and that a resized rule applies on the next cycle.
+
+### E12. Contract lifetime is the keeper's job, never a user's
+- **Cause:**
+  - On 2026-12-22 the testnet rent rate made a 58 KB WASM upload cost 9,516 XLM (90–130 XLM on 12-16…18), and a code extension ~350–1,500 XLM per day.
+  - Market and oracle_guard called `instance().extend_ttl(30 d, 60 d)` inside fill_rfq, maker_deposit, list_series, record_fixing, finalize and extend_ttl. That extends the instance **and the code**.
+  - After an upgrade (new code = 7 days of TTL), the next fill would have paid ~82,857 XLM. On the old code the same would have happened to every fill, fixing and settlement from ~2027-01-17.
+- **Choice:**
+  - **Contracts:** no contract call extends an instance or code entry. `bump_instance` is gone from both contracts, `bump_tokens` from the market, and `extend_token_ttl` now extends only the pools. Data entries (positions, series, fixings, balances) are still extended by the calls that write them; they are small.
+  - **Keeper (`keeper/src/lifetime.ts`):** a daily pass over every instance and code entry the product calls.
+    - Targets: market, guard, both policies, option-token code and live token instances, and the demo and custodian smart accounts.
+    - An entry with < 4 days left is extended to 7 days with an `ExtendFootprintTTL` operation (any account may send it, so no new contract function), never past `keepUntil` (2027-02-05) + 1 day.
+    - A step priced over `maxStepXlm` (25k) or above the keeper's balance is not paid; an alert is raised instead.
+    - Report: days left, next-step cost, rent per day, XLM to `keepUntil` and runway. It is in the keeper's `/health` and in the gateway's `/api/status.lifetime`.
+  - **Short steps** spread the rent over time and leave room to react to price changes. Total rent is the same as one long extension.
+- **Tests:**
+  - a fill, two fixings, a settlement, a claim and `extend_ttl` leave the market and guard instance live-until unchanged while under 30 days (the old code extended to 60);
+  - a source check that no contract contains an instance or code extension;
+  - a keeper simulation every 6 h through 2027-01-31: entries never drop under 3 days and are never extended past `keepUntil`;
+  - local drill step 10 runs real `ExtendFootprintTTL` steps.
+
+### E13. wasm-opt: measured, not used
+- `stellar contract build` already runs wasm-opt. Binaryen 134 `wasm-opt -Oz --converge` on top saves 54 bytes on the market (58,311 → 58,257, 0.09 %) and 15 bytes on the guard. `stellar contract optimize` saves 2 bytes.
+- Not worth a second artifact that differs from what the tests ran on. The deployed WASM stays the build output.
+
+### E14. Testnet XLM from friendbot for rent
+- Wiliams approved (2026-12-22) funding new friendbot accounts (testnet only) and merging them into the admin to pay rent.
+- Accounts are created as `ombrelle-fund-N` and merged with account-merge right after funding, a few seconds apart (friendbot rate limits).
+- Every payment is listed in STATUS with its tx hash and fee.

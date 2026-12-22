@@ -82,6 +82,24 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
     - Market and guard code are alive until ~2027-02-16, but their 30-day bump threshold is hit on **~2027-01-17**. From then on every fill, fixing and settlement would pay a ~30-day code extension (~30k XLM each). Extending both codes now to ≥ 2027-03-02 costs ~28k XLM.
   - The admin holds 5.2k XLM. See "Blocked on Wiliams".
 
+**2026-12-22 afternoon: rent funding, agent fix, lifetime (E11–E14)**
+- **Funding:** 3 friendbot accounts (`ombrelle-fund-1..3`) were merged into the admin, +30,000 XLM.
+- **Policy code extended through ~2027-02-03:**
+  - simulated at 27,300 XLM;
+  - charged 23,740 XLM: market_limits [4064f5e2…](https://stellar.expert/explorer/testnet/tx/4064f5e22e80c851e2da9b973d3f93af6f230ec4a9f998e2064c1b0cba646b6e) 13,287 XLM, transfer_to [0b54dd09…](https://stellar.expert/explorer/testnet/tx/0b54dd0942aa1b8de80bba92bad37799f2917f537fd50fed556f3eaf2a290642) 10,453 XLM;
+  - the current market and guard code were not extended (they are rollback targets until replaced).
+- **Agent #12 bug (E11):**
+  - Agent deployed at b355562, then e1a09aa.
+  - Demo rule A resized:
+    - close rule A [2332c7cf…](https://stellar.expert/explorer/testnet/tx/2332c7cf45f8fada955b668795882ea7c4f3a4e5ea04e154cef9c6e9b8b7993a);
+    - remove_policy [44626bea…](https://stellar.expert/explorer/testnet/tx/44626beaba9578c1c37acd4844bfb48fda692f5566547caad460fcb41d1f44de);
+    - add_policy [37b0631d…](https://stellar.expert/explorer/testnet/tx/37b0631d3cf6fa87e9a8d4ba350b944ed16658d16da821386f00999534c1486e);
+    - valid_until A/B/C [2a1cb901…](https://stellar.expert/explorer/testnet/tx/2a1cb901adc22e71dd18b567d8da98634dfd1b7c2475ca540cacbb30c889d0e1) [1972736e…](https://stellar.expert/explorer/testnet/tx/1972736e6216da50978e8bdf35922da6c8b19ab64ffd79ae4433d2ec00941882) [e747e530…](https://stellar.expert/explorer/testnet/tx/e747e530d47e24bf2f6c54918890347f2d1e4242296b787a6266559a70607078).
+  - First real fills since 12-18/19:
+    - a91109df 1,500 XLM puts to 12-26 [10cff0a8…](https://stellar.expert/explorer/testnet/tx/10cff0a80d07f0de6b18541b51f84a004ddb1129087c375b73f67a80bc14ac20);
+    - 777e5853 1,250 XLM puts to 12-26 [552b97b5…](https://stellar.expert/explorer/testnet/tx/552b97b5a85ea71274cde924fc3b8b67af042387f0e0eb5b27f626d3b59bc280).
+- **Lifetime (E12):** contract fix + keeper lifetime pass are in f988113, not yet on testnet (the upgrade is step 3). `node scripts/lifetime.ts` prints the current plan.
+
 ## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
 - **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
 - 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.

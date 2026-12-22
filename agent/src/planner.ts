@@ -66,7 +66,8 @@ function eligibleExpiries(inp: PlanInput): number[] {
   const all = [...new Set(inp.series.map((s) => s.expiry))].filter((e) => e >= inp.now + MIN_TENOR && e <= last).sort((a, b) => a - b);
   // rolls stay ROLL_MIN_TENOR apart when the grid allows it (the period budget is sized on that)
   const long = all.filter((e) => e >= inp.now + ROLL_MIN_TENOR);
-  return long.length ? long : all;
+  // near the policy end: one last roll to the last expiry, not daily ones
+  return long.length ? long : all.slice(-1);
 }
 
 /** Per expiry: the put with the highest strike <= spot * pct. */

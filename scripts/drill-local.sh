@@ -33,7 +33,7 @@ cleanup() {
 trap cleanup EXIT
 
 T0=$(now)
-log "1/9 local network (stellar/quickstart, standalone)"
+log "1/10 local network (stellar/quickstart, standalone)"
 stellar container stop local >/dev/null 2>&1 || true
 stellar container start local >/dev/null
 for i in $(seq 1 90); do
@@ -42,13 +42,13 @@ for i in $(seq 1 90); do
   sleep 5
 done
 
-log "2/9 identities (same keys as testnet, a different chain)"
+log "2/10 identities (same keys as testnet, a different chain)"
 for id in ombrelle-admin ombrelle-mm ombrelle-keeper ombrelle-user1; do stellar keys fund "$id" "${N[@]}" >/dev/null; done
 ADMIN=$(stellar keys address ombrelle-admin)
 MM=$(stellar keys address ombrelle-mm)
 USER1=$(stellar keys address ombrelle-user1)
 
-log "3/9 tokens: native SAC + a local USDC"
+log "3/10 tokens: native SAC + a local USDC"
 stellar contract asset deploy --asset native --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
 XLM_SAC=$(stellar contract id asset --asset native "${N[@]}")
 stellar contract asset deploy --asset "USDC:$ADMIN" --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
@@ -58,7 +58,7 @@ for id in ombrelle-mm ombrelle-user1; do
   stellar tx new payment --source ombrelle-admin --destination "$(stellar keys address $id)" --asset "USDC:$ADMIN" --amount 1000000000000 "${N[@]}" >/dev/null # 100 000 USDC
 done
 
-log "4/9 oracle fixture (contracts/local_oracles) + 35 min of price history"
+log "4/10 oracle fixture (contracts/local_oracles) + 35 min of price history"
 (cd "$ROOT" && stellar contract build --package local-oracles >/dev/null 2>&1)
 ORACLES=$(stellar contract deploy --wasm "$ROOT/target/wasm32v1-none/release/local_oracles.wasm" --source ombrelle-admin "${N[@]}" | tail -1)
 CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
@@ -71,7 +71,7 @@ for k in 7 6 5 4 3 2 1 0; do push $(($(now) - k * 300)); done
 ( while true; do sleep 60; push "$(now)" 2>/dev/null || true; done ) &
 PUSHER=$!
 
-log "5/9 scripts/deploy.sh (the testnet procedure, local addresses)"
+log "5/10 scripts/deploy.sh (the testnet procedure, local addresses)"
 USDC_SAC=$USDC_SAC XLM_SAC=$XLM_SAC REFLECTOR_CEX=$ORACLES CHAINLINK=$ORACLES REDSTONE=$ORACLES PYTH=$ORACLES BTC_PYTH_FEED=0 \
   "$ROOT/scripts/deploy.sh" >/dev/null
 D="$ROOT/deployments/local.json"
@@ -84,21 +84,28 @@ for m in $(jq -r '.makers[].address' "$ROOT/deployments/makers.json"); do
 done
 log "   guard spot XLM (14 dp): $(inv ombrelle-admin "$GUARD" spot --underlying 0 --send=no 2>/dev/null)"
 
-log "6/9 fund the reference maker's vault (10 000 USDC)"
+log "6/10 fund the reference maker's vault (10 000 USDC)"
 inv ombrelle-mm "$MARKET" maker_deposit --maker "$MM" --token "$USDC_SAC" --amount 100000000000 >/dev/null
 
-log "7/9 list a grid series the way the keeper does (permissionless list_series)"
+log "7/10 list a grid series the way the keeper does (permissionless list_series)"
 EXP=$(( ( $(now) / 86400 + 2 ) * 86400 + 28800 ))
 GRID=$(inv ombrelle-keeper "$MARKET" list_series --underlying 0 --kind 1 --strike 1200000 --expiry "$EXP")
 log "   grid series $GRID (XLM put 0.12, $(date -u -r "$EXP" +%FT%TZ))"
 
-log "8/9 TEST MODE cycle: list → RFQ fill → fixings → settle → redeem (scripts/test-series.mjs)"
+log "8/10 TEST MODE cycle: list → RFQ fill → fixings → settle → redeem (scripts/test-series.mjs)"
 node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'
 
-log "9/9 option tokens: buy → transfer → early exit both ways → redeem_pair → settle → redeem (scripts/token-series.mjs)"
+log "9/10 option tokens: buy → transfer → early exit both ways → redeem_pair → settle → redeem (scripts/token-series.mjs)"
 stellar keys address ombrelle-user2 >/dev/null 2>&1 || stellar keys generate ombrelle-user2 >/dev/null
 stellar keys fund ombrelle-user2 "${N[@]}" >/dev/null
 stellar tx new change-trust --source ombrelle-user2 --line "USDC:$ADMIN" "${N[@]}" >/dev/null
 node "$ROOT/scripts/token-series.mjs" 8 2>&1 | sed 's/^/   /'
+
+log "10/10 contract lifetime: the keeper's ExtendFootprintTTL steps on every code + instance entry (scripts/lifetime.ts)"
+KEEP_UNTIL=$(date -u -r $(( $(now) + 6 * 86400 )) +%FT%TZ)
+LT=$(node "$ROOT/scripts/lifetime.ts" --apply --keep-until "$KEEP_UNTIL" 2>/dev/null)
+echo "$LT" | jq -r '.targets[] | "   \(.label): \(.days_left) days left, last step \(.last_extension.tx // "-")"'
+echo "$LT" | jq -e '[.targets[] | select(.alert != null)] | length == 0' >/dev/null || { echo "lifetime alerts"; exit 1; }
+echo "$LT" | jq -e '[.targets[] | select(.days_left < 4)] | length == 0' >/dev/null || { echo "an entry was left under 4 days"; exit 1; }
 
 log "drill passed in $(( $(now) - T0 )) s"

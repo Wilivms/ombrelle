@@ -40,6 +40,8 @@ export interface LifetimeConfig {
   stepDays: number;
   maxStepXlm: number;
   everySecs: number;
+  /** price everything, pay nothing (scripts/lifetime.ts without --apply) */
+  dryRun?: boolean;
 }
 
 export const DEFAULT_LIFETIME: LifetimeConfig = {
@@ -111,7 +113,7 @@ export async function lifetimePass(
         continue;
       }
       // pay a step when under minDays (never past keepUntil + 1 day)
-      if (left < cfg.minDays * DAY_LEDGERS) {
+      if (left < cfg.minDays * DAY_LEDGERS && !cfg.dryRun) {
         const to = Math.min((cfg.minDays + cfg.stepDays) * DAY_LEDGERS, keepLedgers + DAY_LEDGERS);
         const cost = await chain.extendCost(t, to);
         if (cost > cfg.maxStepXlm) {
