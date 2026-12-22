@@ -139,18 +139,6 @@ fn save_pool(env: &Env, ins: &Instrument, pool: &TokenPool) {
 }
 
 /// Keep the two token contracts (instance + code) alive like the pool.
-pub(crate) fn bump_tokens(env: &Env, pool: &TokenPool) {
-    let now = env.ledger().timestamp();
-    let to_expiry = (pool.expiry.saturating_sub(now) / LEDGER_SECS).min(u32::MAX as u64) as u32;
-    let ttl = to_expiry
-        .saturating_add(RETENTION_AFTER_EXPIRY_LEDGERS)
-        .min(env.storage().max_ttl());
-    let d = env.deployer();
-    for t in [&pool.long, &pool.short] {
-        d.extend_ttl_for_contract_instance(t.clone(), ttl / 2, ttl);
-        d.extend_ttl_for_code(t.clone(), ttl / 2, ttl);
-    }
-}
 
 /// The instrument's pool, deploying its two tokens on first use.
 fn ensure_pool(env: &Env, cfg: &MarketConfig, ins: &Instrument) -> Result<TokenPool, Error> {
@@ -194,7 +182,6 @@ fn ensure_pool(env: &Env, cfg: &MarketConfig, ins: &Instrument) -> Result<TokenP
         short_pool: 0,
     };
     save_pool(env, ins, &pool);
-    bump_tokens(env, &pool);
     TokensCreated {
         instrument: ins.clone(),
         long,

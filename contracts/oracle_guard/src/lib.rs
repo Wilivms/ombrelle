@@ -38,8 +38,6 @@ const MAX_OBS: u32 = 24;
 const DAY_LEDGERS: u32 = 17_280;
 /// Persistent entries (fixings, settlements) are kept alive ~120 days on write.
 const PERSISTENT_TTL: u32 = 120 * DAY_LEDGERS;
-const INSTANCE_THRESHOLD: u32 = 30 * DAY_LEDGERS;
-const INSTANCE_TTL: u32 = 60 * DAY_LEDGERS;
 /// Reflector `history_retention_period()` is 86 400 s; keep a 5-min margin.
 const REFLECTOR_HISTORY_SECS: u64 = 86_100;
 
@@ -167,11 +165,9 @@ pub struct Finalized {
 #[contract]
 pub struct OracleGuard;
 
-fn bump_instance(env: &Env) {
-    env.storage()
-        .instance()
-        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_TTL);
-}
+// No call extends the guard's instance or code TTL (see the market: record_fixing
+// and finalize must never pay a code extension). The keeper keeps both alive
+// with ExtendFootprintTTL in short steps (DECISIONS E12).
 
 fn bump_persistent(env: &Env, key: &DataKey) {
     let ttl = PERSISTENT_TTL.min(env.storage().max_ttl());
@@ -350,7 +346,6 @@ impl OracleGuard {
         }
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Config, &config);
-        bump_instance(&env);
     }
 
     // ---------- admin ----------
@@ -359,7 +354,6 @@ impl OracleGuard {
         admin(&env).require_auth();
         validate(&config)?;
         env.storage().instance().set(&DataKey::Config, &config);
-        bump_instance(&env);
         Ok(())
     }
 
@@ -368,7 +362,6 @@ impl OracleGuard {
         env.storage()
             .instance()
             .set(&DataKey::Asset(underlying), &asset);
-        bump_instance(&env);
     }
 
     pub fn set_admin(env: Env, new_admin: Address) {
@@ -494,7 +487,6 @@ impl OracleGuard {
         }
         env.storage().persistent().set(&key, &data);
         bump_persistent(&env, &key);
-        bump_instance(&env);
         Ok(added)
     }
 
@@ -588,7 +580,6 @@ impl OracleGuard {
         let s = Self::run(&env, &cfg, &a, &data, underlying, expiry)?;
         env.storage().persistent().set(&final_key, &s);
         bump_persistent(&env, &final_key);
-        bump_instance(&env);
         Finalized {
             underlying,
             expiry,
@@ -613,7 +604,6 @@ impl OracleGuard {
                 }
             }
         }
-        bump_instance(&env);
     }
 }
 

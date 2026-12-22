@@ -1,6 +1,7 @@
 // Keeper core: one `tick(now)` does everything that is due. All chain access
 // goes through the `Chain` interface (real: chain.ts, tests: an in-memory
 // fake), and time is passed in, so the logic is tested over simulated days.
+import { lifetimePass, type LifetimeChain, type LifetimeConfig, type LifetimeReport, type Target } from "./lifetime.ts";
 import { DAY, DEFAULT_LADDERS, type Ladder, listableExpiries, strikeLadder, underlyingName, type UnderlyingName } from "../../shared/src/grid.ts";
 
 export interface Series {
@@ -133,6 +134,8 @@ export interface KeeperState {
   /** last token-redemption pass per expiry */
   lastRedeem: Record<string, number>;
   lastMigration: number;
+  /** last contract-lifetime pass (code + instance TTLs, rent, runway; DECISIONS E12) */
+  lifetime?: LifetimeReport;
 }
 
 export const emptyState = (): KeeperState => ({
@@ -167,6 +170,8 @@ export class Keeper {
   log: LogFn;
   lastTick = 0;
   healthy = true;
+  /** contract lifetime (code + instance TTL) maintenance; null = off */
+  lifetime: { chain: LifetimeChain; targets: () => Promise<Target[]>; cfg: LifetimeConfig } | null = null;
   constructor(chain: Chain, pyth: PythSource, cfg: KeeperConfig, state: KeeperState, log: LogFn) {
     this.chain = chain;
     this.pyth = pyth;
@@ -193,6 +198,12 @@ export class Keeper {
     }
     if (now - this.state.lastTtl >= this.cfg.ttlEverySecs) {
       await this.step("ttl", () => this.extendTtl(now));
+    }
+    const lt = this.lifetime;
+    if (lt && now - (this.state.lifetime?.checked_at ?? 0) >= lt.cfg.everySecs) {
+      await this.step("lifetime", async () => {
+        this.state.lifetime = await lifetimePass(lt.chain, await lt.targets(), lt.cfg, now, (level, msg, f) => this.log(level, msg, f), this.state.lifetime);
+      });
     }
     this.lastTick = now;
   }

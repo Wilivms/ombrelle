@@ -37,8 +37,6 @@ const LEDGER_SECS: u64 = 5;
 /// Records are kept alive this long after the expiry they relate to.
 const RETENTION_AFTER_EXPIRY_LEDGERS: u32 = 60 * DAY_LEDGERS;
 const BALANCE_TTL: u32 = 120 * DAY_LEDGERS;
-const INSTANCE_THRESHOLD: u32 = 30 * DAY_LEDGERS;
-const INSTANCE_TTL: u32 = 60 * DAY_LEDGERS;
 const QUOTE_DOMAIN: &[u8] = b"ombrelle.quote.v1";
 /// Position ids per storage page of an expiry's position list. Bounds the
 /// entry each fill rewrites (SECURITY.md S3).
@@ -359,11 +357,11 @@ pub struct MakerRegistered {
 
 // ----------------------------------------------------------------- helpers
 
-fn bump_instance(env: &Env) {
-    env.storage()
-        .instance()
-        .extend_ttl(INSTANCE_THRESHOLD, INSTANCE_TTL);
-}
+// No call extends the market's instance or code TTL. Since the 2026-12 testnet
+// rent spike a code extension can cost tens of thousands of XLM, and a bump
+// with a threshold would make whichever fill, claim or listing crosses it pay
+// for it. The keeper keeps the instance and code alive with ExtendFootprintTTL
+// in short steps (keeper `lifetime`, DECISIONS E12).
 
 /// Keep `key` alive until `expiry + retention` (capped by the network max).
 fn bump_until(env: &Env, key: &DataKey, expiry: u64) {
@@ -630,7 +628,6 @@ impl Market {
         }
         env.storage().instance().set(&DataKey::Admin, &admin);
         env.storage().instance().set(&DataKey::Config, &config);
-        bump_instance(&env);
     }
 
     // ------------------------------------------------------------- admin
@@ -639,7 +636,6 @@ impl Market {
         admin(&env).require_auth();
         validate_config(&config)?;
         env.storage().instance().set(&DataKey::Config, &config);
-        bump_instance(&env);
         Ok(())
     }
 
@@ -659,7 +655,6 @@ impl Market {
         env.storage()
             .instance()
             .set(&DataKey::Params(underlying), &params);
-        bump_instance(&env);
         Ok(())
     }
 
@@ -809,7 +804,6 @@ impl Market {
             balance: bal,
         }
         .publish(&env);
-        bump_instance(&env);
         Ok(bal)
     }
 
@@ -911,7 +905,6 @@ impl Market {
 
         if matches!(quote.side, Side::TakerSellsLong | Side::TakerBuysBack) {
             tokens::secondary_fill(&env, &cfg, &taker, &quote)?;
-            bump_instance(&env);
             return Ok(0);
         }
 
@@ -1027,7 +1020,6 @@ impl Market {
         list.push_back(id);
         env.storage().persistent().set(&list_key, &list);
         bump_until(&env, &list_key, s.expiry);
-        bump_instance(&env);
 
         Filled {
             position_id: id,
@@ -1055,7 +1047,6 @@ impl Market {
     pub fn set_token_wasm(env: Env, wasm_hash: BytesN<32>) {
         admin(&env).require_auth();
         env.storage().instance().set(&DataKey::TokenWasm, &wasm_hash);
-        bump_instance(&env);
     }
 
     pub fn token_wasm(env: Env) -> Option<BytesN<32>> {
@@ -1134,16 +1125,15 @@ impl Market {
         tokens::redeem_for(&env, &holder, &instrument)
     }
 
-    /// Keep tokenised instruments' pools and token contracts alive (keeper).
+    /// Keep tokenised instruments' pools alive (keeper). The token contracts'
+    /// instances and code are extended by the keeper with ExtendFootprintTTL.
     pub fn extend_token_ttl(env: Env, instruments: Vec<Instrument>) {
         for ins in instruments.iter() {
             if let Ok(pool) = tokens::load_pool(&env, &ins) {
                 let k = DataKey::Tokens(ins.clone());
                 bump_until(&env, &k, pool.expiry);
-                tokens::bump_tokens(&env, &pool);
             }
         }
-        bump_instance(&env);
     }
 
     // ------------------------------------------------------- settlement
@@ -1237,7 +1227,6 @@ impl Market {
                 bump_until(&env, &k, p.expiry);
             }
         }
-        bump_instance(&env);
     }
 
     // ------------------------------------------------------------ views
@@ -1343,7 +1332,6 @@ impl Market {
         for k in [DataKey::Series(id), idx, ek] {
             bump_until(env, &k, expiry);
         }
-        bump_instance(env);
         SeriesListed {
             id,
             underlying: u,

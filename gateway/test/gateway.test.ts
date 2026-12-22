@@ -35,7 +35,10 @@ let clock = 1_800_000_000_000;
 async function gateway(over: Partial<GatewayConfig> = {}, deps: Partial<Deps> = {}) {
   const indexer = await listen(echo("indexer", (p) => (p === "/settlements" ? { settlements: [{ asset: "XLM", expiry: 1 }] } : p === "/expiries" ? { expiries: [{ asset: "XLM", expiry: 2 }] } : {})));
   const agent = await listen(echo("agent", () => ({ active_policies: 1 })));
-  const keeper = await listen(echo("keeper"));
+  const keeper = await listen(echo("keeper", () => ({
+    lifetime: { checked_at: 1_800_000_000, keep_until: 1_801_008_000, balance_xlm: 30_000, rent_per_day_xlm: 1500, runway_days: 20, to_keep_until_xlm: 18_000,
+      targets: [{ label: "market code", id: "aa", days_left: 6.5, next_step_days: 3, next_step_cost_xlm: 4500, rent_per_day_xlm: 1500, done: false, last_extension: { tx: "ab", at: 1, fee_xlm: 1, to_ledger: 2 } }] },
+  })));
   const maker = await listen(echo("maker", () => ({ degraded: false })));
   const cfg: GatewayConfig = {
     indexerUrl: indexer, agentUrl: agent, keeperUrl: keeper, makerUrls: { ref: maker, down: "http://127.0.0.1:9" },
@@ -177,6 +180,9 @@ test("/api/status aggregates health, last settlement, next expiry, makers online
   assert.deepEqual(s.last_settlement, { asset: "XLM", expiry: 1 });
   assert.deepEqual(s.next_expiry, { asset: "XLM", expiry: 2 });
   assert.equal(s.runway.days_to_target, 44);
+  // contract lifetime from the keeper: days left, next step cost, runway (E12)
+  assert.deepEqual(s.lifetime.contracts[0], { label: "market code", id: "aa", days_left: 6.5, next_step_days: 3, next_step_cost_xlm: 4500, rent_per_day_xlm: 1500, done: false, last_extension_tx: "ab", alert: null });
+  assert.equal(s.lifetime.runway_days, 20);
   assert.equal(s.ok, true);
   const gw2 = await gateway({ keeperUrl: "http://127.0.0.1:9" }, { runway: () => ({ ok: false }) });
   const s2: any = await (await call(gw2, "/api/status")).json();

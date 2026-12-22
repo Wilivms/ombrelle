@@ -1164,3 +1164,45 @@ fn expiry_position_list_is_paged() {
 }
 
 mod tokens;
+
+// -------------------------------------------------------------- lifetime (E12)
+
+/// Live-until ledger of a contract's instance (instance().extend_ttl would also
+/// extend the code, so an unchanged instance means no code bump either).
+fn instance_live_until(env: &Env, c: &Address) -> u32 {
+    use soroban_sdk::testutils::Deployer as _;
+    env.ledger().sequence() + env.deployer().get_contract_instance_ttl(c)
+}
+
+#[test]
+fn fills_fixings_settlement_and_claims_never_extend_code_or_instance() {
+    // every instance starts at the 7-day minimum, far under the old 30-day
+    // bump threshold: the old code extended instance + code to 60 days here
+    let m = setup();
+    let id = m.put(1_100_000);
+    let (mk0, g0) = (instance_live_until(&m.env, &m.market.address), instance_live_until(&m.env, &m.guard.address));
+    assert!(mk0 - m.env.ledger().sequence() < 30 * 17_280);
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S));
+    let fill_rent = m.env.cost_estimate().resources().persistent_entry_rent_bumps;
+    let st = m.settle_at(10_000_000_000_000); // two record_fixing + settle
+    m.market.claim(&pos);
+    m.market.extend_ttl(&soroban_sdk::vec![&m.env, id], &soroban_sdk::vec![&m.env, pos]);
+    assert_eq!(st.price, 1_000_000);
+    assert_eq!(instance_live_until(&m.env, &m.market.address), mk0, "market instance/code untouched");
+    assert_eq!(instance_live_until(&m.env, &m.guard.address), g0, "guard instance/code untouched");
+    // the fill only extends its own data entries (position, nonce, balances, series lists)
+    assert!(fill_rent <= 12, "fill bumped {fill_rent} entries");
+}
+
+#[test]
+fn no_contract_source_extends_instance_or_code() {
+    for (name, src) in [
+        ("market", include_str!("lib.rs")),
+        ("tokens", include_str!("tokens.rs")),
+        ("oracle_guard", include_str!("../../oracle_guard/src/lib.rs")),
+    ] {
+        for pat in ["instance().extend_ttl", ".instance()\n        .extend_ttl", "extend_ttl_for_code", "extend_ttl_for_contract_instance"] {
+            assert!(!src.contains(pat), "{name} contains {pat:?}");
+        }
+    }
+}

@@ -601,6 +601,7 @@ fn pool_and_token_ttl_reach_past_expiry() {
         m.env.storage().persistent().get_ttl(&DataKey::Tokens(ins.clone()))
     });
     assert!(ttl >= want / 2, "pool ttl {ttl}");
+    // token instances and code are the keeper's (ExtendFootprintTTL, E12): the market never extends them
     let inst = m.env.as_contract(&pool.long, || m.env.storage().instance().get_ttl());
-    assert!(inst >= want / 2, "token instance ttl {inst}");
+    assert!(inst <= 120_960, "token instance ttl {inst}");
 }

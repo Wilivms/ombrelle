@@ -337,6 +337,22 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       }),
     );
   }
+  /** Contract code + instance TTLs as the keeper last measured them (DECISIONS E12). */
+  function lifetimeView(l: any) {
+    if (!l) return null;
+    return {
+      checked_at: new Date(l.checked_at * 1000).toISOString(),
+      keep_until: new Date(l.keep_until * 1000).toISOString(),
+      keeper_balance_xlm: l.balance_xlm,
+      rent_per_day_xlm: l.rent_per_day_xlm,
+      runway_days: l.runway_days,
+      to_keep_until_xlm: l.to_keep_until_xlm,
+      contracts: (l.targets ?? []).map((t: any) => ({
+        label: t.label, id: t.id, days_left: t.days_left, next_step_days: t.next_step_days, next_step_cost_xlm: t.next_step_cost_xlm,
+        rent_per_day_xlm: t.rent_per_day_xlm, done: t.done, last_extension_tx: t.last_extension?.tx ?? null, alert: t.alert ?? null,
+      })),
+    };
+  }
   async function status() {
     const now = deps.now();
     if (cache && now - cache.at < 15_000) return cache.body;
@@ -365,6 +381,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       last_settlement: (last?.body as any)?.settlements?.[0] ?? null,
       next_expiry: (exp?.body as any)?.expiries?.[0] ?? null,
       runway,
+      lifetime: lifetimeView((keeper.detail as any)?.lifetime),
       market: cfg.market,
     };
     cache = { at: now, body };

@@ -13,6 +13,9 @@ import { join } from "node:path";
 import { loadEnv, log, ROOT, signer } from "../../shared/src/chain.ts";
 import { DEFAULT_CONFIG, emptyState, Keeper, reviveState, type KeeperState } from "./core.ts";
 import { PythLazer, RpcChain } from "./chain.ts";
+import { DEFAULT_LIFETIME, deploymentTargets, RpcLifetime } from "./lifetime.ts";
+import { loadDeployment, PASSPHRASE, RPC_URL } from "../../shared/src/chain.ts";
+import { HORIZON } from "../../shared/src/runway.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { holdLease } from "../../shared/src/lease.ts";
 
@@ -64,6 +67,35 @@ const keeper = new Keeper(chain, new PythLazer(), { ...DEFAULT_CONFIG, selfClaim
   level === "alert" ? void alert(msg, fields) : log(level, msg, fields),
 );
 keeper.lastTick = Math.floor(Date.now() / 1000); // health counts from start
+
+// contract lifetime: instance + code TTLs of everything the product calls (E12)
+function extraInstances(): { label: string; contract: string }[] {
+  const out: { label: string; contract: string }[] = [];
+  const read = (f: string) => (existsSync(join(ROOT, "deployments", f)) ? JSON.parse(readFileSync(join(ROOT, "deployments", f), "utf8")) : {});
+  for (const a of read("testnet-accounts.json").agent_accounts ?? []) out.push({ label: `smart account ${a.id}`, contract: a.address });
+  const c = read("testnet-custodian.json").smart_account;
+  if (c) out.push({ label: "smart account custodian", contract: c });
+  return out;
+}
+async function liveTokens(): Promise<{ long: string; short: string; label: string }[]> {
+  const url = process.env.INDEXER_URL;
+  if (!url) return [];
+  const j: any = await fetch(`${url}/tokens?include_test=1&limit=1000`).then((r) => r.json()).catch(() => null);
+  const now = Math.floor(Date.now() / 1000);
+  // keep tokens alive until a few days after expiry (redemptions, custodian grace)
+  return (j?.tokens ?? []).filter((t: any) => Number(t.expiry) + 4 * 86_400 > now).map((t: any) => ({ long: t.long_token, short: t.short_token, label: t.instrument_key }));
+}
+if (process.env.LIFETIME !== "0") {
+  keeper.lifetime = {
+    chain: new RpcLifetime(RPC_URL, chain.kp, PASSPHRASE, HORIZON),
+    targets: async () => deploymentTargets(loadDeployment() as any, extraInstances(), await liveTokens()),
+    cfg: {
+      ...DEFAULT_LIFETIME,
+      keepUntil: process.env.LIFETIME_KEEP_UNTIL ? Date.parse(process.env.LIFETIME_KEEP_UNTIL) / 1000 : DEFAULT_LIFETIME.keepUntil,
+      maxStepXlm: Number(process.env.LIFETIME_MAX_STEP_XLM ?? DEFAULT_LIFETIME.maxStepXlm),
+    },
+  };
+}
 log("info", "keeper started", { keeper: chain.kp.publicKey(), market: chain.d.market, oracle_guard: chain.d.oracle_guard, pyth: new PythLazer().enabled(1), state: kv ? "postgres" : "file" });
 
 async function tick() {
@@ -88,7 +120,7 @@ if (process.argv.includes("--once")) {
     const age = Math.floor(Date.now() / 1000) - keeper.lastTick;
     const ok = keeper.healthy && age < (3 * TICK_MS) / 1000 + 600;
     res.writeHead(ok ? 200 : 503, { "content-type": "application/json" });
-    res.end(json({ ok, last_tick_age_s: age, healthy: keeper.healthy, series_known: Object.keys(keeper.state.series).length, failures: keeper.state.failures, market: chain.d.market }));
+    res.end(json({ ok, last_tick_age_s: age, healthy: keeper.healthy, series_known: Object.keys(keeper.state.series).length, failures: keeper.state.failures, market: chain.d.market, lifetime: keeper.state.lifetime ?? null }));
   }).listen(PORT, () => log("info", "health endpoint", { url: `http://localhost:${PORT}/health` }));
   // ticks never overlap: the next one is scheduled after the previous finishes
   const loop = async () => {
