@@ -106,6 +106,7 @@ export class Contract {
       contractId: id,
       networkPassphrase: PASSPHRASE,
       rpcUrl: RPC_URL,
+      allowHttp: RPC_URL.startsWith("http://"), // the local drill's quickstart RPC; testnet is https
       publicKey: typeof source === "string" ? source : source.publicKey(),
       ...(kp ? contract.basicNodeSigner(kp, PASSPHRASE) : {}),
     });
