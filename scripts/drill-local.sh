@@ -64,9 +64,13 @@ log "4/12 oracle fixture (contracts/local_oracles) + 35 min of price history"
 ORACLES=$(stellar contract deploy --wasm "$ROOT/target/wasm32v1-none/release/local_oracles.wasm" --source ombrelle-admin "${N[@]}" | tail -1)
 CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
 CL_BTC=01a0b4d920000332000000000000000000000000000000000000000000000000
+# the background pusher has its own account: sharing ombrelle-admin's sequence
+# number with the drill's own admin calls made one of them time out (runs 4 and 6)
+stellar keys address ombrelle-drill-pusher >/dev/null 2>&1 || stellar keys generate ombrelle-drill-pusher >/dev/null
+stellar keys fund ombrelle-drill-pusher "${N[@]}" >/dev/null
 push() { # push <ts>
-  stellar contract invoke --id "$ORACLES" --source ombrelle-admin "${N[@]}" -- push --sym XLM --cl_feed $CL_XLM --rs_feed XLM --price_14 12000000000000 --ts "$1" >/dev/null
-  stellar contract invoke --id "$ORACLES" --source ombrelle-admin "${N[@]}" -- push --sym BTC --cl_feed $CL_BTC --rs_feed BTC --price_14 9000000000000000000 --ts "$1" >/dev/null
+  stellar contract invoke --id "$ORACLES" --source ombrelle-drill-pusher "${N[@]}" -- push --sym XLM --cl_feed $CL_XLM --rs_feed XLM --price_14 12000000000000 --ts "$1" >/dev/null
+  stellar contract invoke --id "$ORACLES" --source ombrelle-drill-pusher "${N[@]}" -- push --sym BTC --cl_feed $CL_BTC --rs_feed BTC --price_14 9000000000000000000 --ts "$1" >/dev/null
 }
 for k in 7 6 5 4 3 2 1 0; do push $(($(now) - k * 300)); done
 ( while true; do sleep 60; push "$(now)" 2>/dev/null || true; done ) &
