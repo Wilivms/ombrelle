@@ -176,7 +176,11 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
   - The agent was powered off (~16:44–16:49 UTC) before any migration.
   - Another session's fix (ef6de35) plus a spread-key fix (f8ffc74) were deployed.
   - Decisions after restart: all 4 policies "already protected", no duplicate fill.
-- **Migration:** the keeper converts open positions of live expiries with `tokenize_position` (hourly, never near a fixing window). The txs are listed under "Migration" below once they land.
+- **Migration (done 17:19 UTC):**
+  - The keeper converted the 4 open positions of the demo account to tokens with `tokenize_position`: XLM puts 31/32 to 12-26, the BTC put 30 to 12-23, the covered call 29 to 12-25.
+  - Txs: [07ef0dcb…](https://stellar.expert/explorer/testnet/tx/07ef0dcb5b19ca4b86d2940eb18c85b942fc01f8fc80a38bf79c24f71e4d99c1) [82aba114…](https://stellar.expert/explorer/testnet/tx/82aba114046ef7b293d64d7319eb55bf638fb50094ff5ed88c143d7695a048c7) [04815b24…](https://stellar.expert/explorer/testnet/tx/04815b24ec1e4616007ff9d3e150f18bcab06ee7aa68f1afba90dce9144b976e) [485ba1df…](https://stellar.expert/explorer/testnet/tx/485ba1df9ce9e186c94ac570e7b5d0d4c50da3c944d94ee8ab6c179d3067dfff), 43–249 XLM each. A new instrument deploys its LONG/SHORT pair.
+  - The next agent cycle (17:19:3x) reports all 4 policies "already protected".
+  - Since 16:28 every new fill is tokenised at fill time (positions 36–41).
 - **Rent outlook (keeper `/health` → `/api/status.lifetime`, 16:30 UTC):**
   - 4,669 XLM/day;
   - ~116k XLM to keep everything alive to 2027-02-05.
