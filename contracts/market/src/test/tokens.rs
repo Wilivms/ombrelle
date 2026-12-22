@@ -596,7 +596,7 @@ fn pool_and_token_ttl_reach_past_expiry() {
     m.fill(&m.quote(ins.clone(), Side::TakerBuys, 100 * S, 0));
     let pool = m.pool(&ins);
     m.market.extend_token_ttl(&soroban_sdk::vec![&m.env, ins.clone()]);
-    let want = ((EXP - NOW) / 5) as u32 + 60 * 17_280;
+    let want = ((EXP - NOW) / 5) as u32 + 14 * 17_280;
     let ttl = m.env.as_contract(&m.market.address, || {
         m.env.storage().persistent().get_ttl(&DataKey::Tokens(ins.clone()))
     });

@@ -1,0 +1,361 @@
+//! Open maker registration (`join_as_maker` / `leave_as_maker`). A maker can
+//! only ever affect itself: not another maker's vault or key, not settlement,
+//! not anyone's claims.
+
+use super::*;
+
+const URL: &str = "https://maker.example/rfq";
+
+fn pk(m: &M, k: &SigningKey) -> BytesN<32> {
+    BytesN::from_array(&m.env, &k.verifying_key().to_bytes())
+}
+fn url(m: &M, u: &str) -> String {
+    String::from_str(&m.env, u)
+}
+fn fund(m: &M, a: &Address, usdc: i128) {
+    StellarAssetClient::new(&m.env, &m.usdc.address).mint(a, &usdc);
+    m.market.maker_deposit(a, &m.usdc.address, &usdc);
+}
+fn emitted<E: soroban_sdk::Event>(m: &M, ev: &E) -> bool {
+    m.env
+        .events()
+        .all()
+        .events()
+        .iter()
+        .any(|e| *e == ev.to_xdr(&m.env, &m.market.address))
+}
+
+#[test]
+fn join_needs_the_makers_signature_and_100_usdc_free() {
+    let m = setup();
+    let a = Address::generate(&m.env);
+    let k = SigningKey::from_bytes(&[9u8; 32]);
+    assert_eq!(
+        m.market.try_join_as_maker(&a, &pk(&m, &k), &url(&m, URL)),
+        Err(Ok(Error::MakerBondTooLow))
+    );
+    fund(&m, &a, MAKER_MIN_USDC - 1);
+    assert_eq!(
+        m.market.try_join_as_maker(&a, &pk(&m, &k), &url(&m, URL)),
+        Err(Ok(Error::MakerBondTooLow))
+    );
+    // XLM does not count
+    StellarAssetClient::new(&m.env, &m.xlm.address).mint(&a, &(10_000 * S));
+    m.market.maker_deposit(&a, &m.xlm.address, &(10_000 * S));
+    assert_eq!(
+        m.market.try_join_as_maker(&a, &pk(&m, &k), &url(&m, URL)),
+        Err(Ok(Error::MakerBondTooLow))
+    );
+    fund(&m, &a, 1);
+    m.market.join_as_maker(&a, &pk(&m, &k), &url(&m, URL));
+    let auths = m.env.auths();
+    assert_eq!(auths.len(), 1);
+    assert_eq!(auths[0].0, a, "signed by the maker, nobody else");
+    assert!(emitted(
+        &m,
+        &MakerJoined {
+            maker: a.clone(),
+            pubkey: pk(&m, &k),
+            rfq_url: url(&m, URL),
+        }
+    ));
+    assert!(emitted(
+        &m,
+        &MakerRegistered {
+            maker: a.clone(),
+            pubkey: pk(&m, &k),
+            active: true,
+        }
+    ));
+    assert_eq!(m.market.maker_key(&a), Some(pk(&m, &k)));
+    assert_eq!(m.market.maker_url(&a), Some(url(&m, URL)));
+    // admin-registered makers have no URL on-chain
+    assert_eq!(m.market.maker_url(&m.maker), None);
+}
+
+#[test]
+fn join_without_the_makers_signature_fails() {
+    let m = setup();
+    let a = Address::generate(&m.env);
+    fund(&m, &a, MAKER_MIN_USDC);
+    let k = SigningKey::from_bytes(&[9u8; 32]);
+    m.env.set_auths(&[]);
+    assert!(m
+        .market
+        .try_join_as_maker(&a, &pk(&m, &k), &url(&m, URL))
+        .is_err());
+    assert_eq!(m.market.maker_key(&a), None);
+}
+
+#[test]
+fn rfq_url_is_https_and_bounded() {
+    let m = setup();
+    let a = Address::generate(&m.env);
+    fund(&m, &a, MAKER_MIN_USDC);
+    let k = pk(&m, &SigningKey::from_bytes(&[9u8; 32]));
+    let long = std::format!("https://{}", "a".repeat(MAX_RFQ_URL_LEN as usize - 7));
+    for bad in [
+        "",
+        "https://",
+        "http://maker.example/rfq",
+        "ftp://maker.example",
+        "https://maker.example/a b",
+        "https://maker.example/\u{e9}",
+        "javascript:alert(1)",
+        long.as_str(),
+    ] {
+        assert_eq!(
+            m.market.try_join_as_maker(&a, &k, &url(&m, bad)),
+            Err(Ok(Error::InvalidUrl)),
+            "{bad}"
+        );
+    }
+    let max = std::format!("https://{}", "a".repeat(MAX_RFQ_URL_LEN as usize - 8));
+    m.market.join_as_maker(&a, &k, &url(&m, &max));
+    assert_eq!(m.market.maker_url(&a), Some(url(&m, &max)));
+}
+
+#[test]
+fn a_maker_cannot_replace_another_makers_key() {
+    let m = setup();
+    let (a, ka) = m.open_maker(11, MAKER_MIN_USDC);
+    let b = Address::generate(&m.env);
+    fund(&m, &b, MAKER_MIN_USDC);
+    let kb = SigningKey::from_bytes(&[12u8; 32]);
+    // B signs, but names A: the market asks for A's signature
+    m.env.mock_auths(&[MockAuth {
+        address: &b,
+        invoke: &MockAuthInvoke {
+            contract: &m.market.address,
+            fn_name: "join_as_maker",
+            args: (a.clone(), pk(&m, &kb), url(&m, URL)).into_val(&m.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(m
+        .market
+        .try_join_as_maker(&a, &pk(&m, &kb), &url(&m, URL))
+        .is_err());
+    m.env.mock_all_auths();
+    assert_eq!(m.market.maker_key(&a), Some(pk(&m, &ka)));
+    // nor touch an admin-registered maker, even when signed as it
+    assert_eq!(
+        m.market
+            .try_join_as_maker(&m.maker, &pk(&m, &kb), &url(&m, URL)),
+        Err(Ok(Error::AlreadyMaker))
+    );
+    assert_eq!(m.market.maker_key(&m.maker), Some(pk(&m, &m.key)));
+    // A rotates its own key and URL
+    let ka2 = SigningKey::from_bytes(&[13u8; 32]);
+    m.market
+        .join_as_maker(&a, &pk(&m, &ka2), &url(&m, "https://a.example/v2"));
+    assert_eq!(m.market.maker_key(&a), Some(pk(&m, &ka2)));
+    // B leaving cannot unregister A
+    assert_eq!(m.market.try_leave_as_maker(&b), Err(Ok(Error::UnknownMaker)));
+    m.env.set_auths(&[]);
+    assert!(m.market.try_leave_as_maker(&a).is_err(), "needs A's signature");
+    m.env.mock_all_auths();
+    assert_eq!(m.market.maker_key(&a), Some(pk(&m, &ka2)));
+    // leave_as_maker is for self-registered makers only
+    assert_eq!(
+        m.market.try_leave_as_maker(&m.maker),
+        Err(Ok(Error::UnknownMaker))
+    );
+}
+
+#[test]
+fn a_maker_cannot_use_another_makers_vault() {
+    let m = setup();
+    let (b, kb) = m.open_maker(21, 1_000 * S);
+    let id = m.put(1_000_000);
+    let v0 = m.vault(&m.usdc);
+    // B signs a quote naming the admin-registered maker: signature check fails
+    let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
+    assert!(m
+        .market
+        .try_fill_rfq(&m.taker, &q, &m.sign_with(&kb, &q))
+        .is_err());
+    // B's own quote is paid from B's vault only
+    assert!(m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
+        .is_ok());
+    assert_eq!(m.vault(&m.usdc), v0);
+    assert_eq!(
+        m.market.maker_balance(&b, &m.usdc.address),
+        1_000 * S - 100 * S + S
+    );
+    // B cannot withdraw from the other vault: it needs that maker's signature
+    m.env.mock_auths(&[MockAuth {
+        address: &b,
+        invoke: &MockAuthInvoke {
+            contract: &m.market.address,
+            fn_name: "maker_withdraw",
+            args: (m.maker.clone(), m.usdc.address.clone(), S).into_val(&m.env),
+            sub_invokes: &[],
+        },
+    }]);
+    assert!(m
+        .market
+        .try_maker_withdraw(&m.maker, &m.usdc.address, &S)
+        .is_err());
+    m.env.mock_all_auths();
+    assert_eq!(m.vault(&m.usdc), v0);
+    // nor fill a quote signed by the other maker's key under its own name
+    let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
+    assert!(m.try_fill_as(&b, &m.key, q).is_err());
+}
+
+#[test]
+fn a_vault_under_the_minimum_blocks_only_that_maker() {
+    let m = setup();
+    let (b, kb) = m.open_maker(31, 150 * S);
+    let id = m.put(1_000_000);
+    // writing 1000 XLM of 0.10 puts locks 100 USDC: 150 - 100 + 1 < 100
+    let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
+    assert_eq!(m.try_fill_as(&b, &kb, q), Err(Ok(Error::MakerBondTooLow)));
+    // buying from the taker pays the premium out of the vault: same rule
+    let q = m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, 51 * S);
+    assert_eq!(m.try_fill_as(&b, &kb, q), Err(Ok(Error::MakerBondTooLow)));
+    let q = m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, 50 * S);
+    assert!(m.try_fill_as(&b, &kb, q).is_ok(), "down to exactly 100 USDC");
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), MAKER_MIN_USDC);
+    // withdrawals below the minimum need leave_as_maker first
+    assert_eq!(
+        m.market.try_maker_withdraw(&b, &m.usdc.address, &1),
+        Err(Ok(Error::MakerBondTooLow))
+    );
+    // the other makers are unaffected
+    assert!(m
+        .try_fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
+        .is_ok());
+    m.market.maker_withdraw(&m.maker, &m.usdc.address, &(400_000 * S));
+    // after leaving, everything can be withdrawn
+    m.market.leave_as_maker(&b);
+    assert_eq!(
+        m.market
+            .maker_withdraw(&b, &m.usdc.address, &MAKER_MIN_USDC),
+        0
+    );
+    assert_eq!(m.usdc.balance(&b), MAKER_MIN_USDC);
+}
+
+#[test]
+fn leaving_does_not_block_settlement_or_claims() {
+    let m = setup();
+    let (b, kb) = m.open_maker(41, 1_000 * S);
+    let id = m.put(1_000_000);
+    let pos = m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
+        .unwrap()
+        .unwrap();
+    let other = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S));
+    m.market.leave_as_maker(&b);
+    assert!(emitted(
+        &m,
+        &MakerLeft {
+            maker: b.clone(),
+            banned: false,
+        }
+    ));
+    assert_eq!((m.market.maker_key(&b), m.market.maker_url(&b)), (None, None));
+    // its quotes no longer fill
+    assert_eq!(
+        m.try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S)),
+        Err(Ok(Error::UnknownMaker))
+    );
+    m.settle_at(9_000_000_000_000); // 0.09: puts 0.10 pay 10 USDC per 1000
+    let t0 = m.usdc.balance(&m.taker);
+    m.env.set_auths(&[]);
+    assert_eq!(m.market.claim(&pos), (10 * S, 90 * S));
+    assert_eq!(m.market.claim(&other), (10 * S, 90 * S));
+    m.env.mock_all_auths();
+    assert_eq!(m.usdc.balance(&m.taker), t0 + 20 * S);
+    // the writer's share went to B's vault, withdrawable now it has left
+    let vb = m.market.maker_balance(&b, &m.usdc.address);
+    assert_eq!(vb, 1_000 * S - 100 * S + S + 90 * S);
+    m.market.maker_withdraw(&b, &m.usdc.address, &vb);
+    // and it may join again (it was not removed by the admin)
+    fund(&m, &b, MAKER_MIN_USDC);
+    m.market.join_as_maker(&b, &pk(&m, &kb), &url(&m, URL));
+}
+
+#[test]
+fn a_removed_maker_cannot_rejoin_but_still_settles_and_withdraws() {
+    let m = setup();
+    let (b, kb) = m.open_maker(51, 1_000 * S);
+    let id = m.put(1_000_000);
+    let pos = m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
+        .unwrap()
+        .unwrap();
+    m.market.remove_maker(&b);
+    assert_eq!(m.env.auths()[0].0, m.admin);
+    assert!(emitted(
+        &m,
+        &MakerLeft {
+            maker: b.clone(),
+            banned: true,
+        }
+    ));
+    assert_eq!(
+        m.market.try_join_as_maker(&b, &pk(&m, &kb), &url(&m, URL)),
+        Err(Ok(Error::MakerBanned))
+    );
+    StellarAssetClient::new(&m.env, &m.usdc.address).mint(&b, &S);
+    assert_eq!(
+        m.market.try_maker_deposit(&b, &m.usdc.address, &S),
+        Err(Ok(Error::MakerBanned))
+    );
+    m.settle_at(9_000_000_000_000);
+    assert_eq!(m.market.claim(&pos), (10 * S, 90 * S));
+    let vb = m.market.maker_balance(&b, &m.usdc.address);
+    m.market.maker_withdraw(&b, &m.usdc.address, &vb);
+    // removing an admin-registered maker bans it from self-registering too
+    m.market.remove_maker(&m.maker);
+    fund(&m, &Address::generate(&m.env), 0 + MAKER_MIN_USDC);
+    assert_eq!(
+        m.market
+            .try_join_as_maker(&m.maker, &pk(&m, &m.key), &url(&m, URL)),
+        Err(Ok(Error::MakerBanned))
+    );
+    // only the admin can bring it back
+    m.market.register_maker(&b, &pk(&m, &kb));
+    assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)));
+}
+
+#[test]
+fn join_is_paused_with_fills_leave_is_not() {
+    let m = setup();
+    let (b, _) = m.open_maker(61, MAKER_MIN_USDC);
+    let c = Address::generate(&m.env);
+    fund(&m, &c, MAKER_MIN_USDC);
+    m.market.set_paused(&true);
+    assert_eq!(
+        m.market.try_join_as_maker(
+            &c,
+            &pk(&m, &SigningKey::from_bytes(&[62u8; 32])),
+            &url(&m, URL)
+        ),
+        Err(Ok(Error::Paused))
+    );
+    m.market.leave_as_maker(&b);
+    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &MAKER_MIN_USDC), 0);
+}
+
+#[test]
+fn existing_makers_and_the_quote_digest_are_unchanged() {
+    let m = setup();
+    // an admin-registered maker has no bond: it may trade its vault to zero
+    let v = m.vault(&m.usdc);
+    m.market.maker_withdraw(&m.maker, &m.usdc.address, &v);
+    assert_eq!(m.vault(&m.usdc), 0);
+    // the digest still covers exactly the same Quote fields
+    let id = m.put(1_000_000);
+    let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
+    let mut b = Bytes::from_slice(&m.env, b"ombrelle.quote.v1");
+    b.append(&Bytes::from_array(&m.env, &m.env.ledger().network_id().to_array()));
+    b.append(&m.market.address.clone().to_xdr(&m.env));
+    b.append(&q.clone().to_xdr(&m.env));
+    let want: BytesN<32> = m.env.crypto().sha256(&b).into();
+    assert_eq!(m.market.quote_digest(&q), want);
+}

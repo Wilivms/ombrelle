@@ -320,6 +320,29 @@ impl M {
     fn vault(&self, token: &TokenClient) -> i128 {
         self.market.maker_balance(&self.maker, &token.address)
     }
+    /// A self-registered maker: mint `usdc`, deposit it all, `join_as_maker`.
+    fn open_maker(&self, seed: u8, usdc: i128) -> (Address, SigningKey) {
+        let a = Address::generate(&self.env);
+        let k = SigningKey::from_bytes(&[seed; 32]);
+        StellarAssetClient::new(&self.env, &self.usdc.address).mint(&a, &usdc);
+        self.market.maker_deposit(&a, &self.usdc.address, &usdc);
+        self.market.join_as_maker(
+            &a,
+            &BytesN::from_array(&self.env, &k.verifying_key().to_bytes()),
+            &String::from_str(&self.env, "https://maker.example/rfq"),
+        );
+        (a, k)
+    }
+    /// A quote from `maker`, signed with `key`, filled by the taker.
+    fn try_fill_as(
+        &self,
+        maker: &Address,
+        key: &SigningKey,
+        mut q: Quote,
+    ) -> Result<Result<u64, soroban_sdk::Error>, Result<Error, soroban_sdk::InvokeError>> {
+        q.maker = maker.clone();
+        self.market.try_fill_rfq(&self.taker, &q, &self.sign_with(key, &q))
+    }
 }
 
 // ----------------------------------------------------------------- listing
@@ -984,15 +1007,16 @@ fn claim_to_double_claim_and_unsettled() {
 }
 
 #[test]
-fn maker_vault_requires_maker_auth_and_known_maker() {
+fn maker_vault_requires_maker_auth() {
     let m = setup();
     m.market.maker_withdraw(&m.maker, &m.usdc.address, &S);
     assert_eq!(m.env.auths()[0].0, m.maker);
+    // anyone may fund a vault before `join_as_maker`, and take it back
     let stranger = Address::generate(&m.env);
-    assert_eq!(
-        m.market.try_maker_deposit(&stranger, &m.usdc.address, &S),
-        Err(Ok(Error::UnknownMaker))
-    );
+    StellarAssetClient::new(&m.env, &m.usdc.address).mint(&stranger, &S);
+    assert_eq!(m.market.maker_deposit(&stranger, &m.usdc.address, &S), S);
+    assert_eq!(m.market.maker_withdraw(&stranger, &m.usdc.address, &S), 0);
+    assert_eq!(m.usdc.balance(&stranger), S);
     assert_eq!(
         m.market
             .try_maker_withdraw(&m.maker, &m.usdc.address, &(10_000_000 * S)),
@@ -1163,6 +1187,7 @@ fn expiry_position_list_is_paged() {
     assert_eq!(m.market.claim(&ids[449]), (9_100_000, 900_000));
 }
 
+mod makers;
 mod tokens;
 
 // -------------------------------------------------------------- lifetime (E12)

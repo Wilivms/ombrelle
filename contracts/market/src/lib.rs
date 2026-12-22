@@ -28,19 +28,26 @@ use payoff::Payoff;
 use soroban_sdk::{
     contract, contracterror, contractevent, contractimpl, contracttype, panic_with_error,
     token::TokenClient, xdr::ToXdr, Address, Bytes, BytesN, ContractExecutable, Env, MuxedAddress,
-    Vec,
+    String, Vec,
 };
 
 const DAY_SECS: u64 = 86_400;
 const DAY_LEDGERS: u32 = 17_280;
 const LEDGER_SECS: u64 = 5;
 /// Records are kept alive this long after the expiry they relate to.
-const RETENTION_AFTER_EXPIRY_LEDGERS: u32 = 60 * DAY_LEDGERS;
+/// Positions and series stay live this long after expiry (claims, history).
+/// Was 60 days; 14 since the open-maker upgrade (DECISIONS E16).
+const RETENTION_AFTER_EXPIRY_LEDGERS: u32 = 14 * DAY_LEDGERS;
 const BALANCE_TTL: u32 = 120 * DAY_LEDGERS;
 const QUOTE_DOMAIN: &[u8] = b"ombrelle.quote.v1";
 /// Position ids per storage page of an expiry's position list. Bounds the
 /// entry each fill rewrites (SECURITY.md S3).
 const POSITIONS_PAGE: u32 = 200;
+/// Free USDC a self-registered maker must keep in its vault: 100 USDC
+/// (7 decimals). Admin-registered makers are exempt (DECISIONS E18).
+pub const MAKER_MIN_USDC: i128 = 100 * 10_000_000;
+/// Longest RFQ URL a maker may store on-chain, in bytes.
+pub const MAX_RFQ_URL_LEN: u32 = 128;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -79,6 +86,14 @@ pub enum Error {
     PositionTokenized = 27,
     /// Option tokens are not enabled (no token WASM set by the admin).
     TokensDisabled = 28,
+    /// The admin removed this maker: only the admin can register it again.
+    MakerBanned = 29,
+    /// Already registered by the admin: `join_as_maker` cannot change it.
+    AlreadyMaker = 30,
+    /// The RFQ URL is not `https://…` or is longer than [`MAX_RFQ_URL_LEN`].
+    InvalidUrl = 31,
+    /// A self-registered maker's free USDC would fall under [`MAKER_MIN_USDC`].
+    MakerBondTooLow = 32,
 }
 
 #[contracttype]
@@ -250,6 +265,10 @@ enum DataKey {
     TokenWasm,
     /// The instrument's option tokens and collateral pool.
     Tokens(Instrument),
+    /// A self-registered maker's RFQ URL (absent for admin-registered makers).
+    OpenMaker(Address),
+    /// Removed by the admin: cannot `join_as_maker` again.
+    MakerBanned(Address),
 }
 
 fn positions_page_key(u: Underlying, expiry: u64, page: u32) -> DataKey {
@@ -355,6 +374,27 @@ pub struct MakerRegistered {
     pub active: bool,
 }
 
+/// A maker registered itself (`join_as_maker`). `MakerRegistered` is
+/// published too, so key consumers need nothing new.
+#[contractevent(topics = ["maker_joined"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MakerJoined {
+    #[topic]
+    pub maker: Address,
+    pub pubkey: BytesN<32>,
+    pub rfq_url: String,
+}
+
+/// A self-registered maker left (`leave_as_maker`) or was removed by the admin
+/// (`banned: true`).
+#[contractevent(topics = ["maker_left"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct MakerLeft {
+    #[topic]
+    pub maker: Address,
+    pub banned: bool,
+}
+
 // ----------------------------------------------------------------- helpers
 
 // No call extends the market's instance or code TTL. Since the 2026-12 testnet
@@ -449,6 +489,29 @@ fn add_balance(env: &Env, maker: &Address, token: &Address, delta: i128) -> Resu
     env.storage().persistent().set(&key, &bal);
     bump_balance(env, &key);
     Ok(bal)
+}
+
+/// A self-registered maker must keep [`MAKER_MIN_USDC`] free in its vault.
+fn ensure_bond(env: &Env, cfg: &MarketConfig, maker: &Address) -> Result<(), Error> {
+    if env.storage().persistent().has(&DataKey::OpenMaker(maker.clone()))
+        && balance_of(env, maker, &cfg.usdc) < MAKER_MIN_USDC
+    {
+        return Err(Error::MakerBondTooLow);
+    }
+    Ok(())
+}
+
+fn valid_url(url: &String) -> bool {
+    const P: &[u8] = b"https://";
+    let n = url.len();
+    if n <= P.len() as u32 || n > MAX_RFQ_URL_LEN {
+        return false;
+    }
+    let mut buf = [0u8; MAX_RFQ_URL_LEN as usize];
+    url.copy_into_slice(&mut buf[..n as usize]);
+    let b = &buf[..n as usize];
+    // printable ASCII only, no spaces
+    b.starts_with(P) && b.iter().all(|c| (0x21..0x7f).contains(c))
 }
 
 /// Resolve an instrument into (payoff, collateral token, underlying, expiry, legs).
@@ -681,6 +744,9 @@ impl Market {
         admin(&env).require_auth();
         env.storage()
             .persistent()
+            .remove(&DataKey::MakerBanned(maker.clone()));
+        env.storage()
+            .persistent()
             .set(&DataKey::Maker(maker.clone()), &pubkey);
         bump_balance(&env, &DataKey::Maker(maker.clone()));
         MakerRegistered {
@@ -691,9 +757,24 @@ impl Market {
         .publish(&env);
     }
 
+    /// Safety action: unregister a maker. A maker removed this way cannot
+    /// `join_as_maker` (or deposit) again: only the admin can re-register it.
+    /// Its vault, open positions, settlement and claims are untouched.
     pub fn remove_maker(env: Env, maker: Address) {
         admin(&env).require_auth();
         let key = DataKey::Maker(maker.clone());
+        let ban = DataKey::MakerBanned(maker.clone());
+        env.storage().persistent().set(&ban, &true);
+        bump_balance(&env, &ban);
+        let open = DataKey::OpenMaker(maker.clone());
+        if env.storage().persistent().has(&open) {
+            env.storage().persistent().remove(&open);
+            MakerLeft {
+                maker: maker.clone(),
+                banned: true,
+            }
+            .publish(&env);
+        }
         if let Some(pubkey) = env.storage().persistent().get::<_, BytesN<32>>(&key) {
             env.storage().persistent().remove(&key);
             MakerRegistered {
@@ -703,6 +784,84 @@ impl Market {
             }
             .publish(&env);
         }
+    }
+
+    /// Open registration: a maker registers (or rotates) its own quote key and
+    /// RFQ URL. Signed by the maker; needs [`MAKER_MIN_USDC`] free in its vault
+    /// (deposit first). Cannot touch an admin-registered maker or a maker the
+    /// admin removed.
+    pub fn join_as_maker(
+        env: Env,
+        maker: Address,
+        quote_key: BytesN<32>,
+        rfq_url: String,
+    ) -> Result<(), Error> {
+        ensure_not_paused(&env)?;
+        maker.require_auth();
+        let st = env.storage().persistent();
+        if st.has(&DataKey::MakerBanned(maker.clone())) {
+            return Err(Error::MakerBanned);
+        }
+        let open = DataKey::OpenMaker(maker.clone());
+        let key = DataKey::Maker(maker.clone());
+        if st.has(&key) && !st.has(&open) {
+            return Err(Error::AlreadyMaker);
+        }
+        if !valid_url(&rfq_url) {
+            return Err(Error::InvalidUrl);
+        }
+        if balance_of(&env, &maker, &config(&env).usdc) < MAKER_MIN_USDC {
+            return Err(Error::MakerBondTooLow);
+        }
+        st.set(&key, &quote_key);
+        st.set(&open, &rfq_url);
+        bump_balance(&env, &key);
+        bump_balance(&env, &open);
+        MakerRegistered {
+            maker: maker.clone(),
+            pubkey: quote_key.clone(),
+            active: true,
+        }
+        .publish(&env);
+        MakerJoined {
+            maker,
+            pubkey: quote_key,
+            rfq_url,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// A self-registered maker unregisters. Its vault stays withdrawable and
+    /// its positions settle and pay as usual.
+    pub fn leave_as_maker(env: Env, maker: Address) -> Result<(), Error> {
+        maker.require_auth();
+        let st = env.storage().persistent();
+        let open = DataKey::OpenMaker(maker.clone());
+        if !st.has(&open) {
+            return Err(Error::UnknownMaker);
+        }
+        let key = DataKey::Maker(maker.clone());
+        let pubkey: BytesN<32> = st.get(&key).ok_or(Error::UnknownMaker)?;
+        st.remove(&open);
+        st.remove(&key);
+        MakerRegistered {
+            maker: maker.clone(),
+            pubkey,
+            active: false,
+        }
+        .publish(&env);
+        MakerLeft {
+            maker,
+            banned: false,
+        }
+        .publish(&env);
+        Ok(())
+    }
+
+    /// The RFQ URL of a self-registered maker (None for admin-registered ones).
+    pub fn maker_url(env: Env, maker: Address) -> Option<String> {
+        env.storage().persistent().get(&DataKey::OpenMaker(maker))
     }
 
     /// Grid-exempt series for end-to-end tests on testnet. **TEST MODE**:
@@ -782,12 +941,13 @@ impl Market {
         if amount <= 0 {
             return Err(Error::InvalidAmount);
         }
-        if !env
+        // a would-be maker deposits before `join_as_maker`; a banned one cannot
+        if env
             .storage()
             .persistent()
-            .has(&DataKey::Maker(maker.clone()))
+            .has(&DataKey::MakerBanned(maker.clone()))
         {
-            return Err(Error::UnknownMaker);
+            return Err(Error::MakerBanned);
         }
         transfer(
             &env,
@@ -818,6 +978,8 @@ impl Market {
             return Err(Error::InvalidAmount);
         }
         let bal = add_balance(&env, &maker, &token, -amount)?;
+        // a self-registered maker leaves first to go under the minimum
+        ensure_bond(&env, &config(&env), &maker)?;
         transfer(
             &env,
             &token,
@@ -905,6 +1067,7 @@ impl Market {
 
         if matches!(quote.side, Side::TakerSellsLong | Side::TakerBuysBack) {
             tokens::secondary_fill(&env, &cfg, &taker, &quote)?;
+            ensure_bond(&env, &cfg, &quote.maker)?;
             return Ok(0);
         }
 
@@ -975,6 +1138,7 @@ impl Market {
                 (quote.maker.clone(), taker.clone())
             }
         };
+        ensure_bond(&env, &cfg, &quote.maker)?;
 
         let id = next_id(&env, &DataKey::NextPosition);
         let pos = Position {
