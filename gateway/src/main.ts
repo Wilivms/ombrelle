@@ -11,6 +11,7 @@ import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import { loadDeployment, loadEnv, log, ROOT } from "../../shared/src/chain.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
+import { indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
 import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
@@ -35,10 +36,15 @@ if (feePayer && feePayer.publicKey() !== feePayerAddress) throw new Error("GATEW
 
 const makerCfg = loadMakerConfig(); // MAKER_URLS overrides the localhost endpoints
 const makerUrls = Object.fromEntries(makerCfg.map((m) => [m.id, m.rfq_url]));
-const agg = liveAggregator(d.market, feePayerAddress);
 const internalToken = process.env.INTERNAL_TOKEN || undefined;
 const agentUrl = process.env.AGENT_URL ?? "http://localhost:8784";
 const indexerUrl = process.env.INDEXER_URL ?? "http://localhost:8782";
+// self-registered makers: discovered from the indexer (join_as_maker events), key + URL re-read from the contract,
+// URL fetched under the hostile-URL rules, quotes dropped unless the maker's vault backs them (DECISIONS E18)
+const agg = liveAggregator(d.market, feePayerAddress, {
+  openList: process.env.OPEN_MAKERS === "0" ? undefined : indexerOpenList(indexerUrl),
+  checkOpenQuote: vaultCheck(d.market, feePayerAddress, { usdc: d.usdc, xlm: d.xlm }),
+});
 
 // ------------------------------------------------------------------ runway (refreshed every 6 h, top-ups at most daily)
 const db = databaseUrl() ? await connectPg(databaseUrl()!, { max: 2 }) : null;
@@ -220,6 +226,19 @@ const handler = createGateway(
     now: () => Date.now(),
     log: (event, fields) => log("info", event, fields),
     makers: async () => makerCfg,
+    async openMakers() {
+      const reg = await agg.registry();
+      const now = Date.now();
+      const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
+      return reg.makers.filter((m) => m.open).map((m) => {
+        const h = agg.health.get(m.id);
+        return {
+          id: m.id, name: m.name, address: m.address, rfq_url: m.rfq_url,
+          online: !!h?.lastOkAt && now - h.lastOkAt < 15 * 60_000 && !(h.downUntil > now),
+          last_ok_at: iso(h?.lastOkAt), failures: h?.failures ?? 0, cooling_down_until: h && h.downUntil > now ? iso(h.downUntil) : null, last_error: h?.lastError ?? null,
+        };
+      });
+    },
     runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState }),
     faucet,
     rfqLog,

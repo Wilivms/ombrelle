@@ -35,6 +35,8 @@ export type OmbrelleEvent =
   | { kind: "muxed_payout"; positionId: bigint; owner: string; muxedId: bigint | null; amount: bigint; token: string }
   | { kind: "maker_funds"; maker: string; token: string; delta: bigint; balance: bigint }
   | { kind: "maker"; maker: string; pubkey: string; active: boolean }
+  | { kind: "maker_joined"; maker: string; pubkey: string; rfqUrl: string }
+  | { kind: "maker_left"; maker: string; banned: boolean }
   | { kind: "fixing"; underlying: number; expiry: number; source: number; price: bigint; ts: number }
   | { kind: "settled"; underlying: number; expiry: number; price: bigint; rule: number; used: SourceValue[]; rejected: SourceValue[] }
   // option tokens (market)
@@ -113,6 +115,11 @@ export function decode(ev: RawEvent): OmbrelleEvent | null {
       return { kind: "maker_funds", maker: String(t[1]), token: String(d.token), delta: big(d.delta), balance: big(d.balance) };
     case "maker":
       return { kind: "maker", maker: String(t[1]), pubkey: Buffer.from(d.pubkey).toString("hex"), active: !!d.active };
+    case "maker_joined":
+      // open registration (join_as_maker): the URL is the maker's own, untrusted (only ever fetched through safeFetch)
+      return { kind: "maker_joined", maker: String(t[1]), pubkey: Buffer.from(d.pubkey).toString("hex"), rfqUrl: String(d.rfq_url) };
+    case "maker_left":
+      return { kind: "maker_left", maker: String(t[1]), banned: !!d.banned };
     case "fixing":
       return { kind: "fixing", underlying: num(t[1]), expiry: num(t[2]), source: num(d.source), price: big(d.price), ts: num(d.ts) };
     case "settled":

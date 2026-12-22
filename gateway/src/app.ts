@@ -63,6 +63,8 @@ export interface Deps {
   /** deploy a passkey smart account (createContractV2 of the Smart Account Kit WASM), gasless */
   relayDeploy?(func: string, auth: string[]): Promise<any>;
   makers(): Promise<{ id: string; name: string; address: string; rfq_url: string; enabled?: boolean }[]>;
+  /** self-registered makers (join_as_maker) with the aggregator's view of their health: never probed by URL here */
+  openMakers?(): Promise<{ id: string; name: string; address: string; rfq_url: string; online: boolean; last_ok_at: string | null; failures: number; cooling_down_until: string | null; last_error: string | null }[]>;
   runway(): Promise<any> | any;
   /** classic wallets: simulate + assemble a market call with the wallet as transaction source */
   prepareTx?(source: string, func: string): Promise<any>;
@@ -355,9 +357,18 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       ms.map(async (m) => {
         const h = await health(cfg.makerUrls[m.id]);
         const d: any = h.detail ?? {};
-        return { id: m.id, name: m.name, address: m.address, enabled: m.enabled !== false, online: h.ok, degraded: d.degraded ?? null, latency_ms: h.latency_ms, error: h.error ?? null };
+        return { id: m.id, name: m.name, address: m.address, enabled: m.enabled !== false, online: h.ok, degraded: d.degraded ?? null, latency_ms: h.latency_ms, error: h.error ?? null, self_registered: false };
       }),
-    );
+    ).then(async (team) => {
+      const open = (await deps.openMakers?.().catch(() => [])) ?? [];
+      return [
+        ...team,
+        ...open.map((m) => ({
+          id: m.id, name: m.name, address: m.address, enabled: true, online: m.online, degraded: null, latency_ms: null, error: m.last_error,
+          self_registered: true, rfq_url: m.rfq_url, last_ok_at: m.last_ok_at, failures: m.failures, cooling_down_until: m.cooling_down_until,
+        })),
+      ];
+    });
   }
   /** Contract code + instance TTLs as the keeper last measured them (DECISIONS E12). */
   function lifetimeView(l: any) {
@@ -388,7 +399,9 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       Promise.resolve(deps.runway()).catch((e) => ({ error: String(e?.message ?? e).slice(0, 200) })),
     ]);
     const strip = (h: any) => ({ ok: h.ok, http: h.http, latency_ms: h.latency_ms, error: h.error });
-    const enabled = makers.filter((m) => m.enabled);
+    // makers_online counts the team's makers; self-registered ones are reported apart and never make status fail
+    const enabled = makers.filter((m) => m.enabled && !m.self_registered);
+    const open = makers.filter((m) => m.self_registered);
     const body = {
       ok: indexer.ok && keeper.ok && agent.ok && enabled.some((m) => m.online) && (runway as any)?.ok !== false,
       time: new Date(now).toISOString(),
@@ -399,6 +412,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         agent: { ...strip(agent), active_policies: (agent.detail as any)?.active_policies, last_cycle: (agent.detail as any)?.last_cycle },
       },
       makers_online: `${enabled.filter((m) => m.online).length}/${enabled.length}`,
+      open_makers: { listed: open.length, online: open.filter((m) => m.online).length },
       makers,
       last_settlement: (last?.body as any)?.settlements?.[0] ?? null,
       next_expiry: (exp?.body as any)?.expiries?.[0] ?? null,

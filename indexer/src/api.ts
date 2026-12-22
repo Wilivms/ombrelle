@@ -7,6 +7,7 @@
 // attached to them are excluded unless ?include_test=1.
 import type { Store } from "./store.ts";
 import { muxedStrkey } from "../../shared/src/muxed.ts";
+import { openMakerId, openMakerName } from "../../shared/src/openmakers.ts";
 
 export const ASSET = ["XLM", "BTC"] as const;
 const KIND = ["call", "put"] as const;
@@ -424,12 +425,17 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
     case "makers": {
       // on-chain registry (maker events) joined with the off-chain config; a
       // configured maker is "verified" only if the contract holds an active key for it
+      // Self-registered makers (join_as_maker) come from chain events only; their
+      // URL is the maker's own claim, shown as-is and fetched only by the gateway's safeFetch.
       const chainRows = new Map((await store.all<any>("SELECT * FROM makers")).map((r) => [r.maker, r]));
+      const openRows = new Map((await store.all<any>("SELECT * FROM open_makers")).map((r) => [r.maker, r]));
       const cfg = ctx.makersConfig?.() ?? [];
-      const addrs = [...new Set([...cfg.map((c) => c.address), ...chainRows.keys()])];
+      const addrs = [...new Set([...cfg.map((c) => c.address), ...chainRows.keys(), ...openRows.keys()])];
       const one = async (addr: string) => {
         const c = cfg.find((x) => x.address === addr);
         const onchain = chainRows.get(addr);
+        const op = openRows.get(addr);
+        const selfRegistered = !c && !!op;
         const vault = await store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
         const f = (await store.get<any>(
           `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr))!;
@@ -438,15 +444,18 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         const locked = await store.all<any>(
           "SELECT collateral_token, SUM(CAST(collateral AS BIGINT)) AS c FROM positions WHERE status = 'open' AND writer = ? GROUP BY collateral_token ORDER BY collateral_token", addr);
         return {
-          id: c?.id ?? null,
-          name: c?.name ?? null,
-          operator: c?.operator ?? null,
+          id: c?.id ?? (selfRegistered ? openMakerId(addr) : null),
+          name: c?.name ?? (selfRegistered ? openMakerName(addr, op.rfq_url) : null),
+          operator: c?.operator ?? (selfRegistered ? "self-registered (join_as_maker)" : null),
           address: addr,
-          rfq_url: c?.rfq_url ?? null,
-          enabled: c ? c.enabled !== false : false,
+          rfq_url: c?.rfq_url ?? (selfRegistered && num(op.active) ? op.rfq_url : null),
+          enabled: c ? c.enabled !== false : selfRegistered && !!num(op.active),
           strategy: c?.strategy ?? null,
-          on_chain: onchain ? { registered: true, active: !!onchain.active, pubkey: onchain.pubkey, updated_at: onchain.updated_at } : { registered: false },
-          verified: !!onchain?.active && !!c,
+          self_registered: selfRegistered,
+          banned: !!op && !!num(op.banned),
+          joined_at: op?.joined_at ?? null,
+          on_chain: onchain ? { registered: true, active: !!num(onchain.active), pubkey: onchain.pubkey, updated_at: onchain.updated_at } : { registered: false },
+          verified: !!num(onchain?.active) && (!!c || (selfRegistered && !!num(op.active))),
           vault: vault.map((b) => ({ token: tokenName(ctx, b.token), balance: dec(b.balance), updated_at: b.updated_at })),
           locked_as_writer: locked.map((r) => ({ token: tokenName(ctx, r.collateral_token), amount: dec(BigInt(r.c)) })),
           fills: num(f.n),
@@ -457,10 +466,16 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         };
       };
       if (parts[1]) {
-        if (!addrs.includes(parts[1]) && !cfg.some((c) => c.id === parts[1])) return { status: 404, body: { error: "unknown maker" } };
-        return { status: 200, body: await one(cfg.find((c) => c.id === parts[1])?.address ?? parts[1]) };
+        const byOpenId = [...openRows.keys()].find((a) => openMakerId(a) === parts[1]);
+        if (!addrs.includes(parts[1]) && !cfg.some((c) => c.id === parts[1]) && !byOpenId) return { status: 404, body: { error: "unknown maker" } };
+        return { status: 200, body: await one(cfg.find((c) => c.id === parts[1])?.address ?? byOpenId ?? parts[1]) };
       }
       const order = (a: string) => { const i = cfg.findIndex((c) => c.address === a); return i < 0 ? 1e9 : i; };
+      if (parts[1] === undefined && q.get("open") === "1") {
+        // the gateway's discovery list: active self-registered makers only
+        const open = [...openRows.values()].filter((r) => num(r.active) && !cfg.some((c) => c.address === r.maker));
+        return { status: 200, body: { makers: open.map((r) => ({ id: openMakerId(r.maker), name: openMakerName(r.maker, r.rfq_url), address: r.maker, pubkey: r.pubkey, rfq_url: r.rfq_url, joined_at: r.joined_at, updated_at: r.updated_at })) } };
+      }
       const makers = [];
       for (const a of addrs.sort((x, y) => order(x) - order(y))) makers.push(await one(a));
       return { status: 200, body: { makers, excludes_test_mode: true } };

@@ -114,7 +114,16 @@ export interface AggregatorOptions {
   timeoutMs?: number; // per maker, default 1500
   cooldownMs?: number; // a maker that timed out / failed / sent an invalid quote is skipped this long, default 30 s
   fetchQuote?: FetchQuote;
+  /** self-registered makers (Maker.open): hostile-URL fetch (openmakers.ts requestQuoteSafe) */
+  fetchOpenQuote?: FetchQuote;
+  /** self-registered makers: can the maker's vault back this quote? null = yes, else the reason */
+  checkOpenQuote?: (m: Maker, res: RfqResponse) => Promise<string | null>;
+  /** self-registered makers asked per request (random among the healthy ones), default 4 */
+  maxOpenPerRequest?: number;
+  /** self-registered makers: the cooldown doubles per consecutive failure up to this, default 15 min */
+  maxCooldownMs?: number;
   now?: () => number; // ms
+  random?: () => number;
 }
 
 const fmt = (x: bigint) => (Number(x) / 1e7).toFixed(4);
@@ -134,7 +143,7 @@ export function rankQuotes<T extends { quote: { premium: bigint; validUntil: num
 }
 
 export class RfqAggregator {
-  readonly opts: Required<Omit<AggregatorOptions, "makers" | "market">> & Pick<AggregatorOptions, "makers" | "market">;
+  readonly opts: Required<Omit<AggregatorOptions, "makers" | "market" | "fetchOpenQuote" | "checkOpenQuote">> & Pick<AggregatorOptions, "makers" | "market" | "fetchOpenQuote" | "checkOpenQuote">;
   /** makerId -> health */
   readonly health = new Map<string, { downUntil: number; failures: number; lastError: string | null; lastOkAt: number | null }>();
 
@@ -143,25 +152,44 @@ export class RfqAggregator {
       timeoutMs: 1500,
       cooldownMs: 30_000,
       fetchQuote: (req, url, signal) => requestQuote(req, url, signal),
+      maxOpenPerRequest: 4,
+      maxCooldownMs: 15 * 60_000,
       now: () => Date.now(),
+      random: Math.random,
       ...opts,
     };
   }
 
-  private mark(id: string, ok: boolean, err?: string) {
+  private mark(id: string, ok: boolean, err?: string, open = false) {
     const now = this.opts.now();
     const h = this.health.get(id) ?? { downUntil: 0, failures: 0, lastError: null, lastOkAt: null };
     if (ok) Object.assign(h, { downUntil: 0, failures: 0, lastOkAt: now });
-    else Object.assign(h, { failures: h.failures + 1, lastError: err ?? null, downUntil: now + this.opts.cooldownMs });
+    else {
+      const failures = h.failures + 1;
+      // a self-registered maker's cooldown doubles per consecutive failure
+      const wait = open ? Math.min(this.opts.cooldownMs * 2 ** Math.min(failures - 1, 20), this.opts.maxCooldownMs) : this.opts.cooldownMs;
+      Object.assign(h, { failures, lastError: err ?? null, downUntil: now + wait });
+    }
     this.health.set(id, h);
+  }
+
+  /** The team's makers, plus at most maxOpenPerRequest healthy self-registered ones (random pick). */
+  private pick(makers: Maker[], t0: number): Maker[] {
+    const own = makers.filter((m) => !m.open);
+    const open = makers.filter((m) => m.open && !((this.health.get(m.id)?.downUntil ?? 0) > t0));
+    for (let i = open.length - 1; i > 0; i--) {
+      const j = Math.floor(this.opts.random() * (i + 1));
+      [open[i], open[j]] = [open[j], open[i]];
+    }
+    return [...own, ...open.slice(0, this.opts.maxOpenPerRequest)];
   }
 
   /** Fan the request out to every healthy maker in parallel; return the valid quotes ranked, and why the rest were dropped. */
   async request(req: RfqRequest): Promise<Aggregate> {
-    const makers = (await this.opts.makers()).filter((m) => m.enabled !== false);
+    const t0 = this.opts.now();
+    const makers = this.pick((await this.opts.makers()).filter((m) => m.enabled !== false), t0);
     const dropped: Dropped[] = [];
     const quotes: MakerQuote[] = [];
-    const t0 = this.opts.now();
     await Promise.all(
       makers.map(async (m) => {
         const h = this.health.get(m.id);
@@ -179,9 +207,15 @@ export class RfqAggregator {
         });
         const start = this.opts.now();
         try {
-          const res = await Promise.race([this.opts.fetchQuote(req, m.rfq_url, ac.signal), timeout]);
+          if (m.open && !this.opts.fetchOpenQuote) throw new Error("self-registered makers need fetchOpenQuote");
+          const get = m.open ? this.opts.fetchOpenQuote! : this.opts.fetchQuote;
+          const res = await Promise.race([get(req, m.rfq_url, ac.signal), timeout]);
           const nowS = this.opts.now() / 1000;
           verifyQuote(res, req, this.opts.market, m.pubkey, nowS, m.address);
+          if (m.open && this.opts.checkOpenQuote) {
+            const why = await this.opts.checkOpenQuote(m, res);
+            if (why) throw new QuoteInvalid([`unbacked: ${why}`]);
+          }
           quotes.push({ ...res, makerId: m.id, makerName: m.name, latencyMs: Math.round(this.opts.now() - start) });
           this.mark(m.id, true);
         } catch (e) {
@@ -191,14 +225,16 @@ export class RfqAggregator {
             this.mark(m.id, true);
           } else if (e instanceof QuoteInvalid) {
             dropped.push({ makerId: m.id, makerName: m.name, kind: "invalid", reason: e.problems.join(", ") });
-            this.mark(m.id, !e.problems.some((p) => p === "signature" || p === "maker" || p === "market"), `invalid quote: ${e.problems.join(", ")}`);
+            // a self-registered maker sending anything invalid cools down
+            const serious = m.open || e.problems.some((p) => p === "signature" || p === "maker" || p === "market");
+            this.mark(m.id, !serious, `invalid quote: ${e.problems.join(", ")}`, m.open);
           } else if (e instanceof TimeoutError) {
             dropped.push({ makerId: m.id, makerName: m.name, kind: "timeout", reason: `no answer within ${this.opts.timeoutMs} ms` });
-            this.mark(m.id, false, "timeout");
+            this.mark(m.id, false, "timeout", m.open);
           } else {
             const msg = String((e as Error)?.message ?? e).slice(0, 160);
             dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: msg });
-            this.mark(m.id, false, msg);
+            this.mark(m.id, false, msg, m.open);
           }
         } finally {
           clearTimeout(timer);

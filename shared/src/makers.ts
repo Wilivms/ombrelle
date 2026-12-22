@@ -7,7 +7,8 @@ import { join } from "node:path";
 import { Address, scValToNative } from "@stellar/stellar-sdk";
 import { ROOT } from "./chain.ts";
 import { simulateRaw } from "./quote.ts";
-import { RfqAggregator } from "./rfq.ts";
+import { RfqAggregator, type RfqResponse } from "./rfq.ts";
+import { chainUrlReader, loadOpenMakers, requestQuoteSafe, OPEN_MAKER_LIMITS } from "./openmakers.ts";
 
 export interface MakerConfig {
   id: string;
@@ -18,6 +19,8 @@ export interface MakerConfig {
   signer_identity?: string;
   rfq_url: string;
   enabled?: boolean; // default true; false = registered on-chain but not polled by the aggregator
+  /** self-registered on-chain (join_as_maker): hostile URL, fetched only through openmakers.ts */
+  open?: boolean;
   strategy: { summary: string; spread_mult?: Record<string, number>; cap_mult?: Record<string, number>; hedge?: boolean };
 }
 
@@ -63,7 +66,7 @@ export const chainKeyReader = (market: string, source: string): KeyReader => asy
 };
 
 export interface Registry {
-  makers: Maker[]; // verified on chain
+  makers: Maker[]; // verified on chain (the team's, then self-registered ones)
   unverified: { id: string; address: string; reason: string }[];
 }
 
@@ -86,14 +89,55 @@ export async function loadRegistry(readKey: KeyReader, configs = loadMakerConfig
   return out;
 }
 
-/** An aggregator over the registry read from chain, re-verified every `refreshMs` (makers can be added or removed on-chain). */
-export function liveAggregator(market: string, source: string, opts: { refreshMs?: number; timeoutMs?: number } = {}) {
+export interface LiveOptions {
+  refreshMs?: number;
+  timeoutMs?: number;
+  /** discovery list of self-registered makers (the indexer's /makers?open=1); omitted = team makers only */
+  openList?: () => Promise<{ address: string }[]>;
+  /** can a self-registered maker's vault back its quote? (gateway: vaultCheck) */
+  checkOpenQuote?: (m: Maker, res: RfqResponse) => Promise<string | null>;
+}
+
+/**
+ * An aggregator over the registry read from chain, re-verified every `refreshMs`
+ * (makers can be added or removed on-chain). Self-registered makers are re-read
+ * every minute: their key and URL come from the contract, never from the list.
+ */
+export function liveAggregator(market: string, source: string, opts: LiveOptions = {}) {
   const readKey = chainKeyReader(market, source);
+  const readUrl = chainUrlReader(market, source);
   let cache: { at: number; reg: Registry } | null = null;
-  const registry = async () => {
+  let open: { at: number; makers: Maker[]; skipped: { address: string; reason: string }[] } = { at: 0, makers: [], skipped: [] };
+  const team = async () => {
     if (!cache || Date.now() - cache.at > (opts.refreshMs ?? 300_000)) cache = { at: Date.now(), reg: await loadRegistry(readKey) };
     return cache.reg;
   };
-  const agg = new RfqAggregator({ market, makers: async () => (await registry()).makers, timeoutMs: opts.timeoutMs ?? Number(process.env.RFQ_TIMEOUT_MS ?? 1500) });
+  const openMakers = async () => {
+    if (!opts.openList || Date.now() - open.at < 60_000) return open;
+    try {
+      const teamAddrs = new Set((await team()).makers.map((m) => m.address).concat(loadMakerConfig().map((c) => c.address)));
+      const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl });
+      open = { at: Date.now(), ...r };
+    } catch (e) {
+      open = { ...open, at: Date.now() }; // keep the last good list; retry in a minute
+      console.error(JSON.stringify({ level: "warn", msg: "open maker discovery failed", error: String((e as Error).message).slice(0, 160) }));
+    }
+    return open;
+  };
+  const registry = async (): Promise<Registry & { open_skipped: { address: string; reason: string }[] }> => {
+    const [t, o] = await Promise.all([team(), openMakers()]);
+    return { makers: [...t.makers, ...o.makers], unverified: t.unverified, open_skipped: o.skipped };
+  };
+  const timeoutMs = opts.timeoutMs ?? Number(process.env.RFQ_TIMEOUT_MS ?? 1500);
+  const agg = new RfqAggregator({
+    market,
+    makers: async () => (await registry()).makers,
+    timeoutMs,
+    fetchOpenQuote: (req, url, signal) => requestQuoteSafe(req, url, signal, { timeoutMs: Math.min(timeoutMs, OPEN_MAKER_LIMITS.timeoutMs) }),
+    checkOpenQuote: opts.checkOpenQuote,
+    maxOpenPerRequest: OPEN_MAKER_LIMITS.maxOpenPerRequest,
+    cooldownMs: OPEN_MAKER_LIMITS.cooldownMs,
+    maxCooldownMs: OPEN_MAKER_LIMITS.maxCooldownMs,
+  });
   return Object.assign(agg, { registry });
 }

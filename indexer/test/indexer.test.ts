@@ -197,6 +197,39 @@ both("makers: config joined with the on-chain registry, vault, fills (test mode 
   assert.equal((await handle(ctx, new URL("/makers/nobody", "http://x"))).status, 404);
 });
 
+both("self-registered makers: discovered from join_as_maker / maker_left events, listed apart, URL shown only while active", async (kind) => {
+  const { store } = await load(kind);
+  const OPEN = "GBPKSCWDA7PAXA65ISTAU34QBB2MT7YT7P3ZOQVBIPROXZMNJAWYDKOF";
+  const BANNED = "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226";
+  const pk = (n: number) => xdr.ScVal.scvBytes(Buffer.alloc(32, n));
+  const str = (x: string) => xdr.ScVal.scvString(x);
+  const joined = (a: string, n: number, url: string) => [
+    ev(MARKET, [sym("maker"), addr(a)], map({ pubkey: pk(n), active: bool(true) })),
+    ev(MARKET, [sym("maker_joined"), addr(a)], map({ pubkey: pk(n), rfq_url: str(url) })),
+  ];
+  const evs = [
+    ...joined(OPEN, 5, "https://quotes.example/rfq"),
+    ...joined(BANNED, 6, "https://bad.example"),
+    ev(MARKET, [sym("maker_left"), addr(BANNED)], map({ banned: bool(true) })),
+    ev(MARKET, [sym("maker"), addr(BANNED)], map({ pubkey: pk(6), active: bool(false) })),
+  ];
+  assert.deepEqual(decode(evs[1]), { kind: "maker_joined", maker: OPEN, pubkey: "05".repeat(32), rfqUrl: "https://quotes.example/rfq" });
+  for (const e of evs) assert.ok(await store.apply(e, decode(e)));
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, makersConfig: () => [], explorer: "x", status: () => ({ ok: true }) };
+  const list: any = (await handle(ctx, new URL("/makers?open=1", "http://x"))).body;
+  assert.deepEqual(list.makers.map((m: any) => [m.id, m.name, m.address, m.rfq_url]), [["open-gbpksdkof", "quotes.example (self-registered)", OPEN, "https://quotes.example/rfq"]]);
+  const all: any = (await handle(ctx, new URL("/makers", "http://x"))).body;
+  const open = all.makers.find((m: any) => m.address === OPEN);
+  assert.deepEqual([open.self_registered, open.verified, open.enabled, open.banned, open.operator], [true, true, true, false, "self-registered (join_as_maker)"]);
+  const banned = all.makers.find((m: any) => m.address === BANNED);
+  assert.deepEqual([banned.self_registered, banned.verified, banned.enabled, banned.banned, banned.rfq_url], [true, false, false, true, null]);
+  assert.equal(((await handle(ctx, new URL("/makers/open-gbpksdkof", "http://x"))).body as any).address, OPEN);
+  // a later leave (not banned) keeps the row, inactive
+  const left = ev(MARKET, [sym("maker_left"), addr(OPEN)], map({ banned: bool(false) }));
+  await store.apply(left, decode(left));
+  assert.deepEqual(((await handle(ctx, new URL("/makers?open=1", "http://x"))).body as any).makers, []);
+});
+
 both("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians/:address/payouts", async (kind) => {
   const { store } = await load(kind);
   const CUST = StrKey.encodeContract(Buffer.alloc(32, 7)); // a custodial smart account

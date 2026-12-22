@@ -191,6 +191,25 @@ test("/api/status aggregates health, last settlement, next expiry, makers online
   assert.equal(s2.ok, false);
 });
 
+test("self-registered makers: listed apart in /api/makers and /api/status, never proxied, never fail status", async () => {
+  const before = seen.length;
+  const openMakers = async () => [{
+    id: "open-gabcdwxyz", name: "quotes.example (self-registered)", address: "GOPEN", rfq_url: "https://quotes.example/rfq",
+    online: false, last_ok_at: null, failures: 2, cooling_down_until: "2027-01-01T00:00:00.000Z", last_error: "timeout",
+  }];
+  const gw = await gateway({}, { openMakers });
+  const m: any = await (await call(gw, "/api/makers")).json();
+  assert.deepEqual(m.makers.map((x: any) => [x.id, x.self_registered]), [["ref", false], ["down", false], ["open-gabcdwxyz", true]]);
+  assert.equal(m.makers[2].rfq_url, "https://quotes.example/rfq");
+  const s: any = await (await call(gw, "/api/status")).json();
+  assert.equal(s.makers_online, "1/2", "team makers only");
+  assert.deepEqual(s.open_makers, { listed: 1, online: 0 });
+  assert.equal(s.ok, true, "an offline stranger does not fail status");
+  // the gateway never proxies to a self-registered maker's URL
+  assert.equal((await call(gw, "/api/makers/open-gabcdwxyz/health")).status, 404);
+  assert.ok(!seen.slice(before).some((x) => x.path.includes("quotes.example")));
+});
+
 test("deps errors: a bad quote is a 400, an upstream failure a 502", async () => {
   const gw = await gateway({}, {
     prepareFill: async () => { throw Object.assign(new Error("quote check failed"), { name: "QuoteInvalid", problems: ["signature"] }); },

@@ -31,7 +31,7 @@ export interface Store {
 
 export const TABLES = [
   "events", "series", "positions", "settlements", "fixings", "payouts", "makers", "maker_balances",
-  "option_tokens", "token_balances", "token_moves", "early_exits", "redemptions",
+  "option_tokens", "token_balances", "token_moves", "early_exits", "redemptions", "open_makers",
 ] as const;
 
 const SCHEMA = `
@@ -92,10 +92,18 @@ CREATE TABLE IF NOT EXISTS redemptions (
 CREATE INDEX IF NOT EXISTS redemptions_holder ON redemptions (holder);
 `;
 
+/** Self-registered makers (join_as_maker, DECISIONS E18): URL from the chain, never trusted for anything but discovery. */
+const OPEN_MAKERS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS open_makers (
+  maker TEXT PRIMARY KEY, pubkey TEXT NOT NULL, rfq_url TEXT NOT NULL, active INTEGER NOT NULL, banned INTEGER NOT NULL DEFAULT 0,
+  joined_at TEXT NOT NULL, updated_at TEXT NOT NULL, tx_hash TEXT NOT NULL);
+`;
+
 /** The same schema for Postgres: unix times, ledgers and ids as BIGINT; amounts stay TEXT (i128 as decimal strings). */
 export const PG_MIGRATIONS = [
   { name: "001_schema", sql: SCHEMA.replace(/ INTEGER/g, " BIGINT") },
   { name: "002_option_tokens", sql: TOKENS_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
+  { name: "003_open_makers", sql: OPEN_MAKERS_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
 ];
 
 const j = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
@@ -122,6 +130,7 @@ export class SqliteStore implements Store {
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
     this.db.exec(TOKENS_SCHEMA);
+    this.db.exec(OPEN_MAKERS_SCHEMA);
   }
   private x: Exec = {
     run: async (sql, ...p) => Number(this.db.prepare(sql).run(...(p as any[])).changes),
@@ -272,6 +281,19 @@ async function derive(x: Exec, raw: RawEvent, ev: OmbrelleEvent): Promise<void> 
       await x.run(
         "INSERT INTO makers (maker, pubkey, active, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker) DO UPDATE SET pubkey = excluded.pubkey, active = excluded.active, updated_at = excluded.updated_at",
         ev.maker, ev.pubkey, ev.active ? 1 : 0, raw.closedAt,
+      );
+      break;
+    case "maker_joined":
+      await x.run(
+        `INSERT INTO open_makers (maker, pubkey, rfq_url, active, banned, joined_at, updated_at, tx_hash) VALUES (?,?,?,1,0,?,?,?)
+         ON CONFLICT (maker) DO UPDATE SET pubkey = excluded.pubkey, rfq_url = excluded.rfq_url, active = 1, updated_at = excluded.updated_at, tx_hash = excluded.tx_hash`,
+        ev.maker, ev.pubkey, ev.rfqUrl, raw.closedAt, raw.closedAt, raw.txHash,
+      );
+      break;
+    case "maker_left":
+      await x.run(
+        "UPDATE open_makers SET active = 0, banned = CASE WHEN ? = 1 THEN 1 ELSE banned END, updated_at = ? WHERE maker = ?",
+        ev.banned ? 1 : 0, raw.closedAt, ev.maker,
       );
       break;
     case "tokens":
