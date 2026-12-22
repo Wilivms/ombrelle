@@ -173,7 +173,7 @@ export class RpcLifetime implements LifetimeChain {
   passphrase: string;
   horizon: string;
   constructor(rpcUrl: string, kp: Keypair, passphrase: string, horizon: string) {
-    this.server = new rpc.Server(rpcUrl);
+    this.server = new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith("http://") });
     this.kp = kp;
     this.passphrase = passphrase;
     this.horizon = horizon;
@@ -208,7 +208,10 @@ export class RpcLifetime implements LifetimeChain {
     if (sent.status === "ERROR") throw new Error(`extend send failed: ${JSON.stringify(sent.errorResult ?? sent).slice(0, 200)}`);
     const res: any = await this.server.pollTransaction(sent.hash, { attempts: 30 });
     if (res.status !== "SUCCESS") throw new Error(`extend ${sent.hash} ${res.status}`);
-    const fee = Number(res.resultXdr?.feeCharged?.()?.toString?.() ?? built.fee) / 1e7;
+    // feeCharged is a method on some SDK builds and a plain Int64 on others (stellar-sdk 17.5: the latter)
+    const fc = res.resultXdr?.feeCharged;
+    const charged = typeof fc === "function" ? fc.call(res.resultXdr) : fc;
+    const fee = Number(charged?.toString?.() ?? built.fee) / 1e7;
     return { hash: sent.hash, feeXlm: fee };
   }
   async balanceXlm() {

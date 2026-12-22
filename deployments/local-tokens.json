@@ -1,15 +1,15 @@
 {
   "network": "local",
-  "market": "CDMGI6QNYG45DO744BXZI5MBVUSLRGISQAQBZKH7BLTT6PUHHK4GVFNT",
-  "started_at": "2026-12-22T15:12:56.054Z",
+  "market": "CBR3C7ZKCPXEJOM6NDAJZKNRMLJGBVKTTI53HEREAUCXKGL3HY2YXU74",
+  "started_at": "2026-12-22T15:42:42.879Z",
   "steps": [
     {
-      "step": "listed TEST put 0.1224 series 3, expiry 2026-12-22T15:25:00.000Z",
-      "tx": "a4f4fcf36795b1937ff2884b154a713bf07e0270690e5a2e8607d4c72531c4df"
+      "step": "listed TEST put 0.1224 series 3, expiry 2026-12-22T15:55:00.000Z",
+      "tx": "aa3a44818673836e131eadad236500483d0e00c6c997e7ea5a367e19d8f308e6"
     },
     {
       "step": "user1 bought 100 (position 2): oXLM-P-0.1224-22DEC26-L / oXLM-P-0.1224-22DEC26-S",
-      "tx": "89bb718a9f5cb03cb10abdcca88e96aca25f605a3380db035acf80ede356c741",
+      "tx": "c184d523253d9f2453d3e102f6c88cd9e19648f1ae80e2d9979ddf24e25b23bf",
       "balances": {
         "user1": [
           100,
@@ -33,7 +33,7 @@
     },
     {
       "step": "user1 transferred 30 LONG to user2 (plain SEP-41 transfer)",
-      "tx": "aa59cde6fb25fdb935c90cfd5902e19285f65a9c8f0f0ea13151c8059a89c6a6",
+      "tx": "aab572d7e9753cb9b6fd6a17c88270c8318557b1f40e7e11a9192ba7bad31cc6",
       "balances": {
         "user1": [
           70,
@@ -57,7 +57,7 @@
     },
     {
       "step": "user1 sold 20 LONG back to the maker (TakerSellsLong); the maker's pairs net into its vault",
-      "tx": "b5e9c6da5d2e823e16fc8957fb812f8f65e9d3c3ee008a0d7e308cad3e1a49a7",
+      "tx": "7cdd74f350e3624cf4ba4a1ee7c68192026d4ca19a8cbbcc775657b559de1c87",
       "balances": {
         "user1": [
           50,
@@ -81,7 +81,7 @@
     },
     {
       "step": "user1 wrote 20 (TakerSells): SHORT to user1, LONG to the maker, netted",
-      "tx": "d151b7fc45be0db4e26ebb3c635d5b49d1ada380e0b457fdfd3c572e9a6f190e",
+      "tx": "428d306475d4b6163e7e792bc573de6e4ab05866ea97f13ae80847b0ef91104c",
       "balances": {
         "user1": [
           50,
@@ -105,7 +105,7 @@
     },
     {
       "step": "user1 bought back 10 SHORT (TakerBuysBack): collateral returned, premium paid",
-      "tx": "4ed9adfef0e35e4d008bcce31812fe7fafc414cc18a806f71d2141c6fca88432",
+      "tx": "568299bf5d8cf2056e190e751688144b85d856e8bea2a23ddf20f312fe34a167",
       "balances": {
         "user1": [
           50,
@@ -129,7 +129,7 @@
     },
     {
       "step": "user1 redeemed 10 LONG+SHORT pairs before expiry: 1.224 USDC back",
-      "tx": "d912096716a12a99908aa0bd3e632b51ead72e121efc62d00f11b50ba8464e73",
+      "tx": "14da5eea6d49616b69dd37c842a11b2e13a07028526b5abb042d0bcb7fb72f68",
       "balances": {
         "user1": [
           40,
@@ -150,15 +150,38 @@
         "short_supply": 70,
         "fixed": false
       }
+    },
+    {
+      "step": "record_fixing (pre-expiry)",
+      "tx": "2ee0a41acad5ca115104e1511c897f44188abcc161b8c0559abaeeeecc09d753"
+    },
+    {
+      "step": "settled at 0.12 (1)",
+      "tx": "59f133bdc5ceee0d73f20bcb98903e29899e436133e31cbb00e70b82e001d092"
+    },
+    {
+      "step": "user1 redeemed 40 LONG to its muxed address MDVBXUCD… (id 7): 0.096 USDC",
+      "tx": "935bed8b9ed20e27fd22c69f46384d0caff4041a62e562964510b20dd0c7c1c0"
+    },
+    {
+      "step": "user2 redeemed 30 LONG: 0.072 USDC",
+      "tx": "82d3e677f5d2e7cf02f436e3eb92d8bc5b2a3b888700ebe09f3f20f4ad214344"
+    },
+    {
+      "step": "keeper redeemed the maker's SHORT into its vault (redeem_for): [0,8.4]",
+      "tx": "f796c1c536c8c85b8610b66f5b56c79629e30055c15045bc78b9a5de8c00428a"
     }
   ],
   "series": 3,
   "instrument": {
     "Put": 3
   },
-  "expiry": "2026-12-22T15:25:00.000Z",
-  "long_token": "CANVPCHOKIZAI2CXFCCTQS5TYRK2L5FS3IWBKWT6ET6MSJBD6VWQTJW4",
-  "short_token": "CCXCEBLH3GD7ND57ENGALDJMZ7X27TDB5LAAACR6NVRPXE3B377FYYVU",
+  "expiry": "2026-12-22T15:55:00.000Z",
+  "long_token": "CDM73APURLSW3EIIBO65IRVZD6V2ZLGICSWO55FX77V2KGKRRSBFIS7H",
+  "short_token": "CB7EKION7A25YHMDL3K6QMW4AITZ6KSMDYI6AHXOZ6SXIBYAITAK5X5E",
   "long_name": "oXLM-P-0.1224-22DEC26-L",
-  "short_name": "oXLM-P-0.1224-22DEC26-S"
+  "short_name": "oXLM-P-0.1224-22DEC26-S",
+  "settlement_price": 0.12,
+  "finished_at": "2026-12-22T16:05:10.049Z",
+  "ok": true
 }

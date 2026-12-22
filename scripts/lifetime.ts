@@ -6,7 +6,7 @@
 //   node scripts/lifetime.ts                                  # report only (testnet)
 //   node scripts/lifetime.ts --keep-until 2027-02-05 --apply  # pay the due steps (source: ombrelle-admin)
 //   node scripts/lifetime.ts --plan market_wasm=<hex> ...     # price a code hash not deployed yet (upgrade planning)
-//   STELLAR_NETWORK=local node scripts/lifetime.ts --apply --keep-until <iso>   # drill
+//   STELLAR_NETWORK=local node scripts/lifetime.ts --apply --min-days 8 --keep-until <iso>   # drill (forces real steps on 7-day entries)
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { loadDeployment, loadEnv, PASSPHRASE, ROOT, RPC_URL, signer } from "../shared/src/chain.ts";
@@ -30,7 +30,7 @@ const tokens = process.env.INDEXER_URL
   : [];
 const targets = deploymentTargets(d, extra, tokens);
 if (d.option_token_wasm && !tokens.length) targets.push({ label: "option_token code", kind: "code", wasmHash: d.option_token_wasm });
-const r = await lifetimePass(new RpcLifetime(RPC_URL, source, PASSPHRASE, HORIZON), targets,
-  { ...DEFAULT_LIFETIME, keepUntil, dryRun: !APPLY, maxStepXlm: Number(arg("--max-step") ?? DEFAULT_LIFETIME.maxStepXlm) }, Math.floor(Date.now() / 1000),
+const r = await lifetimePass(new RpcLifetime(RPC_URL, source, PASSPHRASE, process.env.STELLAR_NETWORK === "local" ? "http://localhost:8000" : HORIZON), targets,
+  { ...DEFAULT_LIFETIME, keepUntil, dryRun: !APPLY, minDays: Number(arg("--min-days") ?? DEFAULT_LIFETIME.minDays), maxStepXlm: Number(arg("--max-step") ?? DEFAULT_LIFETIME.maxStepXlm) }, Math.floor(Date.now() / 1000),
   (level, msg, f) => console.error(level, msg, JSON.stringify(f ?? {})));
 console.log(JSON.stringify(r, null, 1));

@@ -102,10 +102,11 @@ stellar tx new change-trust --source ombrelle-user2 --line "USDC:$ADMIN" "${N[@]
 node "$ROOT/scripts/token-series.mjs" 8 2>&1 | sed 's/^/   /'
 
 log "10/10 contract lifetime: the keeper's ExtendFootprintTTL steps on every code + instance entry (scripts/lifetime.ts)"
-KEEP_UNTIL=$(date -u -r $(( $(now) + 6 * 86400 )) +%FT%TZ)
-LT=$(node "$ROOT/scripts/lifetime.ts" --apply --keep-until "$KEEP_UNTIL" 2>/dev/null)
+KEEP_UNTIL=$(date -u -r $(( $(now) + 12 * 86400 )) +%FT%TZ)
+LT=$(node "$ROOT/scripts/lifetime.ts" --apply --min-days 8 --keep-until "$KEEP_UNTIL" 2>"${TMPDIR:-/tmp}/drill-lifetime.err") || { echo "lifetime.ts failed:"; tail -20 "${TMPDIR:-/tmp}/drill-lifetime.err"; exit 1; }
 echo "$LT" | jq -r '.targets[] | "   \(.label): \(.days_left) days left, last step \(.last_extension.tx // "-")"'
+echo "$LT" | jq -e '[.targets[] | select(.last_extension.tx == null)] | length == 0' >/dev/null || { echo "an entry was not extended"; exit 1; }
 echo "$LT" | jq -e '[.targets[] | select(.alert != null)] | length == 0' >/dev/null || { echo "lifetime alerts"; exit 1; }
-echo "$LT" | jq -e '[.targets[] | select(.days_left < 4)] | length == 0' >/dev/null || { echo "an entry was left under 4 days"; exit 1; }
+echo "$LT" | jq -e '[.targets[] | select(.days_left < 8)] | length == 0' >/dev/null || { echo "an entry was left under 8 days"; exit 1; }
 
 log "drill passed in $(( $(now) - T0 )) s"
