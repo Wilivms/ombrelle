@@ -11,7 +11,13 @@
     "fund_usdc": "96026b89f3dfd86c235538f5d4d8fd1822bcb66a439461847bda4768aee024fb",
     "fund_xlm": "80e815bfc4c9cc6935f875afb7e8af2ff0371f7ef2a166cf9eabaf38e4a8def7",
     "agent_fill_channels": "2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436",
-    "failed_over_cap_onchain": "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff"
+    "failed_over_cap_onchain": "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff",
+    "resize_close_rule_a": "2332c7cf45f8fada955b668795882ea7c4f3a4e5ea04e154cef9c6e9b8b7993a",
+    "resize_remove_policy": "44626beaba9578c1c37acd4844bfb48fda692f5566547caad460fcb41d1f44de",
+    "resize_add_policy": "37b0631d3cf6fa87e9a8d4ba350b944ed16658d16da821386f00999534c1486e",
+    "resize_valid_until_A_market": "2a1cb901adc22e71dd18b567d8da98634dfd1b7c2475ca540cacbb30c889d0e1",
+    "resize_valid_until_B_usdc": "1972736e6216da50978e8bdf35922da6c8b19ab64ffd79ae4433d2ec00941882",
+    "resize_valid_until_C_xlm": "e747e530d47e24bf2f6c54918890347f2d1e4242296b787a6266559a70607078"
   },
   "rules": {
     "A_market": 1,
@@ -23,13 +29,15 @@
       "buy_put",
       "sell_covered_call"
     ],
-    "xlm_per_fill": 2000,
-    "xlm_per_week": 5000,
-    "btc_per_fill": 0.01,
+    "xlm_per_fill": 1500,
+    "xlm_per_week": 9000,
+    "btc_per_fill": 0.002,
     "premium_per_fill": 20,
     "premium_per_week": 50,
-    "max_expiry": 1800058762,
-    "valid_until_ledger": 6807021
+    "max_expiry": 1804031999,
+    "valid_until_ledger": 7117827,
+    "btc_per_week": 0.006,
+    "resized_at": "2026-12-22T14:52:13.741Z"
   },
   "agent_fill": {
     "series": 25,

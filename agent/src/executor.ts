@@ -56,7 +56,7 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
     const free = freeAt(budget, leg.size, now);
     if (now < until || free === null || free > now) {
       const at = Math.max(until, free ?? now + RETRY_AFTER_UNKNOWN);
-      if (free !== null && free > now) backoff.set(rec.id, free);
+      // (no backoff here: the window is re-read from chain every cycle, so a resized rule applies at once)
       log({ kind: "skip", reason: `${leg.reason}: waiting for the on-chain period budget (${sizeUsedAt(budget, now)} of ${budget.cap} ${p.asset} used in the account's 7-day window${free === null ? `; ${leg.size} is over the cap` : ""}), next try ${iso(at)}`, leg: legInfo });
       continue;
     }

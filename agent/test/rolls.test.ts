@@ -150,3 +150,16 @@ test("with the old 5,000 XLM cap the agent waits for the window instead of retry
   assert.ok(waits.length > 0);
   assert.match(waits[0].reason, /next try 20\d\d-/);
 });
+
+test("a resized rule applies on the next cycle (waits are re-read from chain, not remembered)", async () => {
+  const caps = ruleCaps(POLICIES);
+  caps.assets = caps.assets.map((a) => (a.asset === "XLM" ? { ...a, maxSizePerPeriod: 5000 } : a));
+  const { chain, store, recs } = await simulate(caps, 1);
+  const before = chain.open.length;
+  // the owner reinstalls the rule with the sized cap: history starts empty
+  chain.limits.assets.find((a) => a.asset === "XLM")!.maxSizePerPeriod = ruleCaps(POLICIES).assets.find((a) => a.asset === "XLM")!.maxSizePerPeriod;
+  chain.history = [];
+  for (const r of recs) await runPolicy(chain, store, r);
+  assert.ok(chain.open.slice(before).some((o) => o.instrument === "Put" && o.asset === "XLM"), "XLM puts fill right after the resize");
+});
+
