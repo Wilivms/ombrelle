@@ -38,7 +38,8 @@ export function heldPositions(rows: any[], tokens: any[], account: string): (Pos
     if (p.taker !== account || (p.status !== "open" && p.status !== "tokenized")) continue;
     let size = Number(p.size);
     if (p.status === "tokenized") {
-      const key = `${p.instrument}:${p.legs.map((l: any) => l.id).join(",")}:${p.taker_side}`;
+      // same key as the indexer's instrument_key (decode.ts instrumentKey: legs joined with ":")
+      const key = `${p.instrument}:${p.legs.map((l: any) => l.id).join(":")}:${p.taker_side}`;
       const have = left.get(key) ?? 0;
       size = Math.min(size, have);
       left.set(key, have - size);
