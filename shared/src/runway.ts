@@ -299,3 +299,44 @@ export const needsTopUp = (r: Runway) =>
 /** The faucet treasury's USDC row when it needs a DEX swap: short of the target or under 3000 USDC. */
 export const needsUsdcSwap = (r: Runway) => r.rows.find((x) => x.kind === "faucet_treasury" && x.asset === "USDC" && x.balance !== null && (!x.reaches_target || x.balance < 3000)) ?? null;
 
+
+/**
+ * The keeper pays contract rent (DECISIONS E12), and testnet rent moves every day,
+ * so its friendbot top-ups are sized from live numbers, not a fixed amount:
+ *   burn/day = rent/day from the keeper's lifetime pass (simulated at today's price)
+ *            + the fees it actually paid over 72 h / 3 (listings, fixings, settlements, migrations;
+ *              it also counts the rent steps already paid, so the estimate errs on the high side)
+ *   target   = targetDays of burn + the next rent step (paid in one transaction)
+ * Runs: enough friendbot runs (~10 000 XLM each) to reach the target, at most maxRuns per pass.
+ * Alert when the runway (balance / burn) is under alertDays.
+ */
+export interface KeeperFundingInput {
+  balance: number;
+  rentPerDay: number;
+  fees72h: number;
+  nextStepXlm: number;
+  targetDays?: number;
+  alertDays?: number;
+  runXlm?: number;
+  maxRuns?: number;
+}
+export interface KeeperFunding {
+  balance_xlm: number;
+  burn_per_day_xlm: number;
+  runway_days: number | null;
+  target_xlm: number;
+  runs: number;
+  alert: string | null;
+}
+export function keeperFunding(i: KeeperFundingInput): KeeperFunding {
+  const targetDays = i.targetDays ?? 7, alertDays = i.alertDays ?? 5, runXlm = i.runXlm ?? 10_000, maxRuns = i.maxRuns ?? 4;
+  const burn = Math.max(0, i.rentPerDay) + Math.max(0, i.fees72h) / 3;
+  const target = burn * targetDays + Math.max(0, i.nextStepXlm);
+  const runway = burn > 0 ? i.balance / burn : null;
+  const runs = Math.min(maxRuns, Math.max(0, Math.ceil((target - i.balance) / runXlm)));
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  return {
+    balance_xlm: r1(i.balance), burn_per_day_xlm: r1(burn), runway_days: runway === null ? null : r1(runway), target_xlm: r1(target), runs,
+    alert: runway !== null && runway < alertDays ? `keeper runway ${r1(runway)} days < ${alertDays} (balance ${r1(i.balance)} XLM, burn ${r1(burn)} XLM/day)` : null,
+  };
+}

@@ -13,7 +13,7 @@ import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
-import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type Runway } from "../../shared/src/runway.ts";
+import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
@@ -76,9 +76,10 @@ async function refreshRunway() {
     }
     const tops: Record<string, number> = (await kv?.get<Record<string, number>>("top_ups")) ?? {};
     for (const r of needsTopUp(runway)) {
+      if (r.id === "keeper") continue; // sized from the live rent, hourly: refillKeeper()
       // fee payers at most daily; the faucet treasury and the keeper (it pays code/instance rent,
       // ~4k XLM/day at the 2026-12 testnet rent, DECISIONS E12/E14) every 6 h. One friendbot run = ~10 000 XLM.
-      const every = r.kind === "faucet_treasury" || r.id === "keeper" ? 6 * 3600 - 60 : 86_400;
+      const every = r.kind === "faucet_treasury" ? 6 * 3600 - 60 : 86_400;
       if (now - (tops[r.account] ?? 0) < every) continue;
       try {
         const t = await friendbotTopUp(r.account);
@@ -173,6 +174,39 @@ async function refillSponsor() {
   }
 }
 
+// The keeper pays contract rent (code + instance TTL steps, DECISIONS E12). Testnet rent moves daily, so its
+// top-ups are sized every hour from the live rent in its lifetime report and the fees it paid over 72 h
+// (shared/src/runway.ts keeperFunding): 7 days of burn + the next step, at most 4 friendbot runs a pass.
+const keeperAddress = accounts.fee_payers.find((f) => f.id === "keeper")?.address;
+let keeperFundingState: (KeeperFunding & { checked_at: string; top_ups: { at: string; tx: string; xlm: number }[] }) | null = null;
+async function refillKeeper() {
+  if (!keeperAddress) return;
+  try {
+    const h: any = await fetch(`${process.env.KEEPER_URL ?? "http://localhost:8781"}/health`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.json());
+    const lt = h?.lifetime;
+    if (!lt) return;
+    const obs = await feePayerObservation(keeperAddress, Math.floor(Date.now() / 1000));
+    const nextStep = Math.max(0, ...lt.targets.filter((t: any) => !t.done).map((t: any) => Number(t.next_step_cost_xlm ?? 0)));
+    const plan = keeperFunding({ balance: obs.xlm ?? 0, rentPerDay: Number(lt.rent_per_day_xlm ?? 0), fees72h: obs.fees72h, nextStepXlm: nextStep });
+    const tops: { at: string; tx: string; xlm: number }[] = [];
+    for (let i = 0; i < plan.runs; i++) {
+      try {
+        const t = await friendbotTopUp(keeperAddress);
+        tops.push({ at: new Date().toISOString(), tx: t.hash, xlm: t.amount_xlm });
+        log("info", "keeper top-up", { xlm: t.amount_xlm, tx: t.hash, run: i + 1, of: plan.runs, target_xlm: plan.target_xlm, burn_per_day_xlm: plan.burn_per_day_xlm });
+      } catch (e: any) {
+        log("alert", "keeper top-up failed", { error: String(e?.message ?? e).slice(0, 200) });
+        break;
+      }
+      await new Promise((r) => setTimeout(r, 10_000)); // friendbot rate limit
+    }
+    if (plan.alert) log("alert", "keeper runway low", { ...plan });
+    keeperFundingState = { ...plan, checked_at: new Date().toISOString(), top_ups: [...tops, ...(keeperFundingState?.top_ups ?? [])].slice(0, 20) };
+  } catch (e: any) {
+    log("warn", "keeper funding check failed", { error: String(e?.message ?? e).slice(0, 200) });
+  }
+}
+
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 
 const handler = createGateway(
@@ -186,7 +220,7 @@ const handler = createGateway(
     now: () => Date.now(),
     log: (event, fields) => log("info", event, fields),
     makers: async () => makerCfg,
-    runway: () => runway ?? { pending: true, note: "first computation running" },
+    runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState }),
     faucet,
     rfqLog,
     calibration: () => calibration,
@@ -250,6 +284,8 @@ const handler = createGateway(
 
 createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory", faucet: faucet ? treasuryAddress : "disabled (no TREASURY_SECRET)" }));
 setInterval(() => void refillSponsor(), 60_000);
+void refillKeeper();
+setInterval(() => void refillKeeper(), 3600 * 1000);
 await refreshRunway();
 setInterval(() => void refreshRunway(), 6 * 3600 * 1000);
 void refreshCalibration();
