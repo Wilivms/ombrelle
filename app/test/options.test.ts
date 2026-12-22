@@ -6,9 +6,11 @@ import {
   closeValue,
   defaultStrike,
   expiries,
+  payoffAt,
   profit,
   readPositions,
   result,
+  soldBack,
   strikesFor,
   unitPrices,
   upperLeg,
@@ -167,4 +169,28 @@ test("numbers", () => {
   assert.deepEqual([usd(1234.5), usd(1.234), usd(0.0123), usd(0.0012)], ["1,235", "1.23", "0.012", "0.0012"]);
   assert.deepEqual([signed(-0.5), signed(2), signed(0.00001)], ["−0.500", "+2.00", "0.00"]);
   assert.equal(timeLeft(T0, T0 * 1000 + 1), "at the fixing");
+});
+
+test("ledger: a fill is sold back once its taker's later sales cover it, oldest first", () => {
+  const at = (h: number) => `2026-12-22T${String(h).padStart(2, "0")}:00:00Z`;
+  const positions = [
+    fill({ id: "3", opened_at: at(12) }),
+    fill({ id: "2", opened_at: at(10), taker: "OTHER" }),
+    fill({ id: "1", opened_at: at(9) }),
+  ];
+  const sale = (size: string, h: number) => ({ taker: "ME", instrument_key: KEY, size, at: at(h) });
+  assert.deepEqual([...soldBack(positions, [])], []);
+  assert.deepEqual([...soldBack(positions, [sale("1000", 11)])], ["1"]);
+  assert.deepEqual([...soldBack(positions, [sale("999", 11)])], []);
+  assert.deepEqual([...soldBack(positions, [sale("1000", 11), sale("1000", 13)])], ["1", "3"]);
+  assert.deepEqual([...soldBack(positions, [sale("1000", 8)])], []); // before any of these fills
+});
+
+test("payoff at the fixing: put, call spread and put spread, capped at the width", () => {
+  const close = (a: number, b: number) => assert.ok(Math.abs(a - b) < 1e-9, `${a} is not ${b}`);
+  close(payoffAt("Put", [0.105], 1000, 0.1), 5);
+  close(payoffAt("Put", [0.105], 1000, 0.11), 0);
+  close(payoffAt("CallSpread", [0.11, 0.12], 1000, 0.113), 3);
+  close(payoffAt("CallSpread", [0.11, 0.12], 1000, 0.2), 10);
+  close(payoffAt("PutSpread", [0.1, 0.11], 1000, 0.05), 10);
 });

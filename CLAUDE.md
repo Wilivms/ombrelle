@@ -11,8 +11,8 @@ Read this file fully before any action. It is the source of truth for the projec
 - Goal: **1st place**. Quality over quantity, but the scope below is the target.
 
 ## The idea (one paragraph)
-There is no vanilla options market on XLM anywhere (not on Stellar, not on Deribit). People paid in XLM can't hedge or earn yield on it.
-**Ombrelle** is the first options venue on Stellar: European, cash-settled calls/puts on **XLM and BTC**, **fully collateralized**, **settled in USDC**.
+No exchange we found lists vanilla XLM options (Deribit's API returns none). On Stellar testnet, Lusty and Writ already offer options on XLM (checked 2026-12-22), so never claim to be first.
+**Ombrelle** is an options venue on Stellar where several makers compete on every request: European, cash-settled calls/puts on **XLM and BTC**, **fully collateralized**, **settled in USDC**.
 Market makers quote via **RFQ** (signed quotes, filled atomically on-chain); our own **reference quoter** guarantees there is always a price.
 Settlement uses a **manipulation-resistant multi-oracle price**. An **AI protection agent** lets anyone hedge or earn in one sentence.
 Tagline: *"Ombrelle. Shade for your XLM."*

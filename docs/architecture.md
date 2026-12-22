@@ -1,4 +1,6 @@
-# Ombrelle — Architecture (v0, after recon 2026-12-16)
+# Ombrelle — Architecture
+
+_Design of 2026-12-16, updated on 2026-12-22 to what is deployed: option tokens, early exit, hosting, front end._
 
 The design is adapted to what is actually live on testnet (see `research.md`).
 
@@ -10,7 +12,9 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 | `contracts/oracle_guard` | Rust, soroban-sdk 30.0.0 | Fixings + multi-source median/TWAP; separate so it can be audited and reused |
 | `contracts/ombrelle_policy` | Rust, **soroban-sdk 28 + stellar-accounts =0.8.0** (own Cargo workspace) | Custom OZ smart-account policies for the agent: market-call limits and USDC transfer allow-list. Pinned to the audited OZ release |
 | `quoter/` | Python **3.12 pinned with uv** (numpy/scipy/arch, FastAPI, stellar-sdk) | GARCH + SVI + Greeks need the scientific stack; property tests with hypothesis; date tests with faketime |
-| `agent/` | TypeScript (Node ≥22) | Smart Account Kit + Channels client are TS. LLM (Claude) turns text → policy JSON; executor requests RFQs and fills |
+| `contracts/option_token` | Rust, soroban-sdk 28 + OZ `stellar-tokens` 0.8.0 (own workspace) | One LONG and one SHORT SEP-41 token per instrument, owned by the market (DECISIONS E8, E9) |
+| `gateway/` | TypeScript (Node ≥24) | The only public back end: RFQ fan-out, relay through Channels, fee-bumps for classic wallets, faucet, status. Holds every key the front must not see |
+| `agent/` | TypeScript (Node ≥24) | Smart-account auth and the Channels client are TS. LLM (Claude) turns text → policy JSON; executor requests RFQs and fills |
 | `keeper/` | TypeScript | Fixings, settlement, TTL extension, series auto-listing, alerts; shares RPC code with the indexer |
 | `indexer/` | TypeScript + PostgreSQL (Aiven for PostgreSQL) | getEvents cursor ingestion beyond the 7-day retention |
 | `app/` | TypeScript + Vite, static on Vercel | Trade, Protect (agent), Positions, Ledger. Calls only the gateway, which holds every key; `src/options.ts` (pure logic, tested), `src/wallet/` (passkey, classic), `src/pages/`, `src/beach.js` (WebGL scene) |
@@ -39,9 +43,10 @@ The design is adapted to what is actually live on testnet (see `research.md`).
   - covered call: XLM `size`. Payout is in **XLM** worth the intrinsic value at the settlement price, `size × (S−K)/S`, which is always ≤ size.
   - call/put spreads: USDC `(K2−K1) × size` = max loss. A spread is one position (no leg can be closed alone).
   - Collateral rounds up and payoff rounds down. Property tests check `payoff ≤ collateral` and conservation of funds.
-- **Settlement (pull)**: `settle_expiry` / `settle_series` (permissionless) call `oracle_guard.finalize` once per (underlying, expiry) and store the price in the market. `claim(position)` is permissionless: it settles if needed, pays the holder its payoff and the writer the rest (a maker writer is credited to its vault). Positions are held to expiry; **no early close** in v1.
+- **Settlement (pull)**: `settle_expiry` / `settle_series` (permissionless) call `oracle_guard.finalize` once per (underlying, expiry) and store the price in the market. `claim(position)` is permissionless: it settles if needed, pays the holder its payoff and the writer the rest (a maker writer is credited to its vault). A position that predates option tokens is paid by `claim`; tokenised ones are redeemed (next point).
+- **Option tokens and early exit** (live since 2026-12-22, DECISIONS E8–E9): a fill mints LONG to the holder and SHORT to the writer, SEP-41 tokens specific to the instrument, backed by one collateral pool per instrument. Before expiry the holder can sell LONG to a maker or buy SHORT back through the same signed-quote path (`fill_rfq` with sides `sell_long` / `buy_back`), or burn a LONG+SHORT pair for its collateral (`redeem_pair`). After settlement, `redeem_long` / `redeem_short` (owner-signed, optional muxed `to`) or the permissionless `redeem_for` pay each leg `left × amount / supply`.
 - **Payout to a muxed address (CAP-84, Protocol 30)**: `claim_to(position, to: MuxedAddress)` is the owner-signed variant of `claim`. `to` must be the holder's or writer's own address (`C…`/`G…`), optionally muxed with an id (`W…:id` / `M…:id`), and never the maker. The owner's payout goes through the USDC SAC `transfer` with the muxed `to`, so the SAC event carries `to_muxed_id`. The market also emits `muxed_payout {position, owner, muxed_id, amount, token}`. The other party is paid exactly as by `claim`, and nothing muxed is stored. A custodial smart account thus receives each client's payout like an ordinary tagged deposit.
-- **Storage/TTL**: positions, series and settlements are persistent, kept alive until expiry + 60 days on every write; the keeper calls `extend_ttl(series_ids, position_ids)`.
+- **Storage/TTL**: positions, series and settlements are persistent, kept alive until expiry + 60 days on write; balances for 120 days. No user call pays to extend a contract's code or instance: the keeper does it in short steps (DECISIONS E12).
 - **Admin**: `set_config`, `set_params`, `set_paused` (fills and listing only; claims always work), `register_maker`/`remove_maker`, `upgrade`, `set_admin`. Hand-written, not OZ: see "Divergences" below.
 
 ### oracle_guard (as built)
@@ -79,7 +84,7 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
   - the side is allowed (e.g. buy puts only, or sell covered calls only)
   - per-trade notional ≤ cap
   - rolling-period notional and premium ≤ caps (state keyed by account and rule id)
-- **Rule B** `CallContract(USDC SAC)` + `TransferToPolicy`. Only `transfer(from = account, to = market, amount)` is allowed, with amount ≤ rolling cap. This exists because the market's USDC pull appears as its own auth context.
+- **Rules B and C** (USDC for premiums, XLM for covered calls) `CallContract(token SAC)` + `TransferToPolicy`. Only `transfer(from = account, to = market, amount)` is allowed, with amount ≤ rolling cap. This exists because the market's USDC pull appears as its own auth context.
 - The owner `Default` rule (passkey) stays, so there's no lockout. The user can revoke at any time by removing the rules.
 - These limits are enforced on-chain. The LLM never holds a key that can move funds freely.
 
@@ -134,14 +139,14 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
 - Retries with backoff and sends alerts (webhook).
 
 ### Indexer + Dashboard
-- The indexer polls `getEvents` with a cursor for the market and oracle_guard contracts, storing events in SQLite idempotently by event id.
+- The indexer polls `getEvents` with a cursor for the market and oracle_guard contracts, storing events idempotently by event id in PostgreSQL (hosted) or SQLite (local).
 - The dashboard shows:
   - open interest and locked collateral (contract views), with event history from the indexer
   - settlement history with sources and the rule used
   - quoter inventory (from chain positions where the MM is a counterparty)
 
-## Hosting: Aiven (decided 2026-12-16, not deployed yet)
-- **Aiven Runtime** (Aiven Apps, https://aiven.io/docs/products/runtime) deploys containers from a GitHub repo using a `compose.aiven.yaml` / Containerfile manifest. One long-running service each for `keeper`, `quoter`, `agent` and `indexer`. Redeploys pull the latest commit. There are no pre-deploy hooks, so migrations run at container start. The product is in limited availability; confirm access on Wiliams' account.
+## Hosting: Aiven (live since 2026-12-18, see [DEPLOY.md](DEPLOY.md))
+- **Aiven Runtime** (Aiven Apps, https://aiven.io/docs/products/runtime) deploys containers from a GitHub repo using a `compose.aiven.yaml` / Containerfile manifest. One long-running service each for `gateway`, `keeper`, `agent`, `indexer` and the three makers, each pinned to a commit. Migrations run at container start.
 - **Aiven for PostgreSQL** for the indexer (auto-detected from the compose `postgres` image; https://aiven.io/docs/products/runtime/connect-services-to-apps). Postgres replaces SQLite, because Runtime containers have no durable local disk to rely on.
 - `app/` is a static site on Vercel (project `ombrelle`), deployed on every push to `main` that touches it.
 - Secrets go in Aiven service env vars, never in the repo.
@@ -160,7 +165,7 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
 - **Pyth XLM not available** (token entitlement), see above.
 - **finalize_delay** added (see oracle_guard).
 - **Maker vault** instead of pulling from the maker's wallet on each fill.
-- **Covered-call payout in XLM** (not USDC), and **no early close** in v1.
+- **Covered-call payout in XLM** (not USDC).
 - `FixingData` stores optional values as 0/1-element vectors (a soroban testutils limitation with nested `Option<struct>`).
 
 ## Trust assumptions
@@ -169,7 +174,7 @@ What users must trust today, and why. Each item says how it is removed or bounde
 ### Admin powers on `market`
 The admin is `ombrelle-admin`, a single testnet key. It can:
 - **Upgrade the WASM** (`upgrade`).
-  - *Why:* fix bugs during the hackathon without losing open positions. This was used once, to add `underlying`/`expiry` to the quote (DECISIONS A10).
+  - *Why:* fix bugs during the hackathon without losing open positions. Used to add `underlying`/`expiry` to the quote (DECISIONS A10), `claim_to`, the security fixes S1–S3, and option tokens. Every upgrade tx is in STATUS.md.
   - *Risk:* an upgrade could change the settlement or claim logic for open positions.
   - *Mainnet:* the admin becomes a multisig behind a timelock (e.g. 72 h, longer than the longest listed expiry, so holders can see the new code before it applies). Later, the upgrade entry point is removed and new versions become new contracts.
 - **Pause** (`set_paused`).
@@ -179,7 +184,7 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
 - **List TEST MODE series** (`list_test_series`).
   - Short expiries outside the daily grid, used to demo a full settle/claim cycle in minutes.
   - They are flagged `test: true` on-chain.
-  - They are excluded from every user-facing statistic (indexer `/stats`, and every list unless `include_test=1`), and the reference quoter never quotes them.
+  - They are excluded from every user-facing statistic (indexer `/stats`, and every list unless `include_test=1`), and the makers we run never quote them.
   - *Mainnet:* the entry point is removed.
 - **Register / remove / rotate market-maker keys** (`register_maker`, `remove_maker`).
   - *Why:* RFQ quotes are verified against the maker's registered ed25519 key, so a leaked key must be revocable.

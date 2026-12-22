@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-18 (session 5, run E: upgrade, judge onboarding, calibration, option tokens). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-22 (front end live, README, CI). Deadline: 2026-12-29 20:00 UTC._
 
 ## Front end (2026-12-22)
 - Live at https://ombrelle.vercel.app (Vercel project `ombrelle`, root `app/`, deployed on every push to `main`).
@@ -11,7 +11,9 @@ _Last update: 2026-12-18 (session 5, run E: upgrade, judge onboarding, calibrati
   - covered call sold and bought back, call spread bought, session restored after a reload;
   - Protect page: sentence → 2 signatures → agent active, and its first put (position 44) landed seconds later;
   - classic wallet: `scripts/wallet-smoke.ts`, 389.5 XLM of network fee paid by the gateway.
-- Not checked: real wallet extensions (Freighter…) and a physical passkey (Touch ID, Face ID).
+- Real Varial extension (ex-Freighter 5.55, built from source) on the live site: connect, trustline, put bought ([0eb368ca…](https://stellar.expert/explorer/testnet/tx/0eb368cab54ca5a303a343b7debf1a5b0fad8a46fe1add0e348a8b8c6ab4cb08)) and sold back ([60976a9c…](https://stellar.expert/explorer/testnet/tx/60976a9c96885cf2119c701b167df8ff62004467bda85c2bff40b5b45dc46ce4)), fee shown 0 XLM.
+- Not checked: a physical passkey (Touch ID, Face ID).
+- `cargo test` failed on a fresh clone (the token WASM was built with plain cargo, which soroban-sdk refuses). Fixed: `contracts/market/build.rs` calls `stellar contract build`. All suites now run in GitHub Actions.
 
 ## Run E (2026-12-18 →): upgrade, judge onboarding, calibration, option tokens
 Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
@@ -516,7 +518,7 @@ See `docs/architecture.md` → "Divergences from the design".
 - Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next
-1. Front-end (designed separately) on `docs/api.md`: trade (RFQ via the quoter), protect (agent `/intent` → passkey installs rules → activate), dashboard (indexer `/stats`, `/settlements`, quoter `/book`).
+1. ~~Front end~~: live on Vercel since 2026-12-22 (top of this file).
 2. ~~Hosting on Aiven~~: done 2026-12-18 (see the top of this file).
 3. ~~BTC settlement with `submit_pyth`~~: done live on 2026-12-17 (rule `pyth_preferred`).
 4. Third-party makers: share `docs/MAKERS.md`; registration stays admin-gated until the bond design (roadmap).

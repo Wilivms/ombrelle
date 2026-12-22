@@ -48,8 +48,8 @@ The method followed Trail of Bits' `audit-context-building`, `entry-point-analyz
   - Premium and collateral move in the same invocation as the position record.
   - Token addresses come from config, never from the caller (only USDC and native XLM SACs).
 - **TTL and archival.**
-  - Series, positions, open-interest and settlement records are kept alive until expiry + 60 days. Balances get 120 days on each write; the instance 60 days.
-  - The keeper's daily `extend_ttl` refreshes them. Tests cover TTL extension.
+  - Series, positions, open-interest and settlement records are kept alive until expiry + 60 days. Balances get 120 days on each write.
+  - The keeper's daily `extend_ttl` refreshes them, and it alone extends the contracts' code and instances, in short steps (DECISIONS E12). Tests cover TTL extension.
 - **Upgrade.** Admin-gated `update_current_contract`. Storage keys are typed (one `DataKey` enum per contract).
 
 **oracle_guard** (`contracts/oracle_guard`)

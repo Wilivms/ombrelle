@@ -16,7 +16,8 @@ let filter: Filter = "all";
 let showAll = false;
 const FIRST = 8;
 
-const running = (f: { status: string; expiry: number }) => f.status !== "claimed" && f.expiry * 1000 > Date.now();
+const running = (f: { status: string; expiry: number }) =>
+  f.status !== "claimed" && f.status !== "sold" && f.expiry * 1000 > Date.now();
 
 function drawFills() {
   const rows = live.fills.filter((f) => filter === "all" || (filter === "open" ? running(f) : f.asset === filter));
@@ -24,9 +25,11 @@ function drawFills() {
   const state = (f: (typeof rows)[number]) =>
     running(f)
       ? '<span class="pill o">Open</span>'
-      : f.payout
-        ? `<span class="pill">Paid ${usd(f.payout)}</span>`
-        : '<span class="pill">Expired</span>';
+      : f.status === "sold"
+        ? '<span class="pill">Sold back</span>'
+        : f.payout
+          ? `<span class="pill">Paid ${usd(f.payout)}</span>`
+          : '<span class="pill">Expired</span>';
   const line = (f: (typeof rows)[number]) =>
     `<tr><td><strong style="font-weight:600">${f.asset} ${INSTRUMENT[f.instrument] ?? f.instrument}</strong> ${f.strikes.map((k) => strike(f.asset, k)).join(" to ")}</td><td data-l="Size">${num(f.size)}</td><td data-l="Premium, USDC">${usd(f.premium)}</td><td data-l="Maker">${f.maker}</td><td data-l="Expiry">${day(f.expiry)}</td><td data-l="Result">${state(f)}</td><td data-l="Proof">${link(txUrl(f.tx), f.tx.slice(0, 6))}</td></tr>`;
   $("#fills").innerHTML =

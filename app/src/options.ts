@@ -173,7 +173,7 @@ export function readPositions(account: string, r: AccountRows, makerName: (addre
     const strategy = STRATEGY[p.instrument];
     if (p.taker !== account || !strategy) continue;
     const leg = strategy === "earn" ? "short" : "long";
-    const key = `${p.instrument}:${p.legs.map((l: any) => l.id).join(":")}`;
+    const key = instrumentKey(p);
     const fixing = r.fixings.get(`${p.asset}:${p.expiry}`);
     const size = Number(p.size);
     const base: Position = {
@@ -239,4 +239,37 @@ export function readPositions(account: string, r: AccountRows, makerName: (addre
     } else out.push({ ...part, closedEarly: true }); // tokens moved to another account
   }
   return out;
+}
+
+const instrumentKey = (p: any) => `${p.instrument}:${p.legs.map((l: any) => l.id).join(":")}`;
+
+/** Ids of the fills sold back in full before expiry. Tokens are fungible, so a taker's sales close its oldest fills first. */
+export function soldBack(positions: any[], exits: any[]): Set<string> {
+  const sold = new Map<string, { at: number; size: number }[]>();
+  for (const x of exits) {
+    const key = `${x.taker} ${x.instrument_key}`;
+    sold.set(key, [...(sold.get(key) ?? []), { at: Date.parse(x.at), size: Number(x.size) }]);
+  }
+  const out = new Set<string>();
+  for (const p of [...positions].sort((a, b) => Date.parse(a.opened_at) - Date.parse(b.opened_at))) {
+    if (p.status !== "tokenized") continue;
+    let left = Number(p.size);
+    for (const x of sold.get(`${p.taker} ${instrumentKey(p)}`) ?? []) {
+      if (x.at < Date.parse(p.opened_at)) continue;
+      const used = Math.min(left, x.size);
+      left -= used;
+      x.size -= used;
+    }
+    if (left <= 1e-7) out.add(p.id);
+  }
+  return out;
+}
+
+/** What the buyer of a put or a spread is paid at the fixing, in USDC. */
+export function payoffAt(instrument: string, strikes: number[], size: number, fixing: number): number {
+  const [lo, hi] = [Math.min(...strikes), Math.max(...strikes)];
+  if (instrument === "Put") return Math.max(lo - fixing, 0) * size;
+  if (instrument === "CallSpread") return Math.min(Math.max(fixing - lo, 0), hi - lo) * size;
+  if (instrument === "PutSpread") return Math.min(Math.max(hi - fixing, 0), hi - lo) * size;
+  return 0; // a covered call pays its buyer in XLM
 }

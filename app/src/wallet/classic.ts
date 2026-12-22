@@ -1,4 +1,4 @@
-/** Classic wallets (Varial/Freighter, xBull, Albedo, Lobstr…) through Stellar Wallets Kit. The wallet signs whole transactions and pays its own fee. */
+/** Classic wallets (Varial, the former Freighter, xBull, Albedo, Lobstr…) through Stellar Wallets Kit. The wallet signs a zero-fee transaction; the gateway pays the network fee. */
 import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { Networks } from "@creit.tech/stellar-wallets-kit/types";

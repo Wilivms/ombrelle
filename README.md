@@ -1,67 +1,129 @@
 # Ombrelle: shade for your XLM
 
-**The first options venue on Stellar.** European, cash-settled calls and puts on **XLM and BTC**, **fully collateralised** and **settled in USDC**, on Stellar testnet.
+[![tests](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml) · **[ombrelle.vercel.app](https://ombrelle.vercel.app)** · Stellar testnet · Stellar Hacks: Full Orbit, category **Wild**
 
-There is no vanilla options market on XLM anywhere, on Stellar or on Deribit. People paid in XLM can't hedge it or earn yield on it. Ombrelle fixes that:
-- **RFQ with signed quotes:** market makers sign quotes off-chain. The contract checks the signature, expiry and nonce, then moves premium and collateral atomically.
-- **Multi-maker RFQ:** every request fans out to all registered makers in parallel (1.5 s timeout). Each quote is verified locally against the maker's **on-chain** key, and the best price wins. Three makers compete live on testnet, and anyone can [become a maker](docs/MAKERS.md).
-- **A reference maker** that always gives a price: GARCH + smile for XLM, SVI calibrated on Deribit for BTC. It hedges its delta on Noether perps.
-- **A manipulation-resistant settlement price:** median of independent oracles (Reflector CEX, Chainlink, RedStone, and a Pyth signed update for BTC). It uses a TWAP window, deviation checks and an explicit fallback chain, all recorded on-chain.
-- **A protection agent:** type *"protect half my XLM until March"*. Claude turns the sentence into a policy. An agent then buys and rolls puts for you, inside limits that **your smart account enforces on-chain**, never the LLM.
-- **No XLM needed for fees:** passkey smart accounts (OpenZeppelin smart account, Smart Account Kit) relayed by OpenZeppelin Channels; for classic wallets, the gateway fee-bumps the transaction they sign.
+**An options venue on Stellar where market makers compete to price every trade, and an agent can keep you covered from one sentence.**
 
-**Try it: https://ombrelle.vercel.app** — create an account with a passkey (or connect Freighter, xBull, Albedo, Lobstr), receive test funds, and buy an option in about a minute. The network fees are paid for you.
+[![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
-Hackathon: Stellar Hacks: Full Orbit, category **Wild** ("an options venue, with proper oracle guards").
+**The problem.** If you hold XLM, a 20 % fall costs you 20 %. On bigger coins you would buy a put, which is insurance against a fall. For XLM there is no listed market to do it: Deribit, the largest crypto options exchange, lists [none](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
 
-## Architecture
+**What Ombrelle does.** You pick a floor for your XLM. Three market makers send signed prices, the best one wins, and one signature settles the trade on-chain. At expiry the contract reads several oracles and pays you in USDC, with nobody pressing a button. You can also earn a premium by selling a covered call, or type *"protect half my XLM until March"* and let an agent do it, inside limits your own account enforces.
+
+## For judges: try it in 3 minutes
+Nothing to install, no XLM needed: the network fees are paid for you.
+
+1. **Open [ombrelle.vercel.app](https://ombrelle.vercel.app)** and press *Connect* → *Create an account with a passkey* (Touch ID, Face ID or a security key). You receive 20 XLM and 100 test USDC. Prefer a wallet? Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet.
+2. **Buy protection.** *Trade* → *Get quotes*: three makers answer with signed prices. Take the best one. The *Positions* page opens with your option and its transaction.
+3. **Get out early.** On *Positions*, press *Sell it back before expiry*: the makers bid for your option and you are paid right away.
+4. **Hand it to the agent** (passkey accounts). *Protect* → write a sentence → read the limits it proposes → sign them. It makes its first trade within a minute or so.
+5. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
+
+**No time to click?** This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
+```bash
+git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
+```
+
+| Criterion | Where to look |
+|---|---|
+| **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
+| **Innovation** (25) | [What is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
+| **Market fit** (25) | [Who it is for](#who-it-is-for) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) |
+| **Code quality** (20) | [Tests](#tests) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
+
+## Contents
+[Who it is for](#who-it-is-for) · [What is different here](#what-is-different-here) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
+
+## Who it is for
+| Who | What they do here | What they get |
+|---|---|---|
+| **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
+| **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
+| **Someone with a view on the price** | Buys a call spread | A gain if XLM or BTC rises, with a known maximum loss |
+| **A market maker** | Runs a small server that signs quotes ([guide](docs/MAKERS.md), [50-line example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
+| **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
+
+On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)).
+
+## What is different here
+Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 22 December 2026:
+
+| | [Lusty](https://github.com/utkurock/Lusty) | [Writ](https://github.com/caxtonacollins/writ) | **Ombrelle** |
+|---|---|---|---|
+| What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | **Buy puts and spreads, sell covered calls** |
+| Where the price comes from | One quote engine | Asks posted by writers on an order book | **Several makers answer each request; the best signed price wins** |
+| If nobody has posted an offer | The engine quotes | Wait for a writer | **The reference maker quotes** |
+| Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC** |
+| Automation | – | – | **An agent with limits enforced by the user's account** |
+| Underlyings | XLM, BTC | XLM | XLM, BTC |
+
+## How it works
 ```mermaid
 flowchart LR
   subgraph User
-    U[User passkey smart account<br/>OZ v0.8.0]
+    F[Site on Vercel]
+    U[Passkey smart account<br/>or classic wallet]
   end
-  subgraph Offchain["Off-chain services (pm2)"]
-    AG[Protection agent<br/>Claude Opus 5.5 + executor]
-    AGG[RFQ aggregator<br/>fan-out · verify · best price]
-    Q[Makers: Reference · Mistral · Sirocco<br/>GARCH / SVI / Black-76]
-    K[Keeper<br/>list · fix · settle · claim · TTL]
-    I[Indexer<br/>events → SQLite + JSON API]
+  subgraph Offchain["Services on Aiven"]
+    GW[Gateway<br/>RFQ fan-out, checks, pays fees]
+    AG[Protection agent<br/>LLM writes the policy, code trades]
+    Q[Makers: Reference, Mistral, Sirocco]
+    K[Keeper<br/>lists, records prices, settles]
+    I[(Indexer<br/>PostgreSQL)]
   end
-  subgraph Soroban["Stellar testnet (Soroban)"]
-    M[market<br/>series · RFQ fill · collateral · claim]
-    OG[oracle_guard<br/>fixings · median/TWAP · fallbacks]
-    PA[MarketLimitsPolicy<br/>rule A]
-    PB[TransferToPolicy<br/>rules B/C]
+  subgraph Soroban["Stellar testnet"]
+    M[market<br/>signed quotes, collateral, option tokens]
+    OG[oracle_guard<br/>settlement price]
+    PA[market_limits + transfer_to<br/>limits on the agent]
   end
-  O[(Reflector · Chainlink · RedStone · Pyth)]
+  O[(Reflector · Chainlink<br/>RedStone · Pyth)]
   N[Noether perps]
-  D[(Deribit · CEX candles)]
-  CH[OpenZeppelin Channels]
 
-  U -- "installs limits once" --> PA & PB
-  AG -- RFQ --> AGG
-  AGG -- "parallel RFQ" --> Q
-  Q -- signed quotes --> AGG
-  AGG -- "best verified quote" --> AG
-  AG -- "fill_rfq, signed by agent key" --> CH --> M
-  M -. "__check_auth" .-> PA & PB
-  Q -- delta hedge --> N
-  D --> Q
-  O --> OG
-  K -- record_fixing / settle / claim --> OG & M
-  M -- spot / settlement --> OG
-  M & OG -- events --> I
+  F --> GW
+  GW -- request --> Q -- signed quotes --> GW
+  F -- one signature --> U --> M
+  U -- installs limits --> PA
+  AG -- trades --> M
+  M -. checked by .-> PA
+  O --> OG --> M
+  K --> OG & M
+  Q -- hedge --> N
+  M & OG -- events --> I --> F
 ```
 
-Details:
-- `docs/architecture.md`: contracts, flows, risks, trust assumptions.
-- `docs/DECISIONS.md`: every choice made autonomously, with alternatives.
-- `docs/api.md`: indexer, maker and agent HTTP APIs.
-- `docs/MAKERS.md`: become a maker (quote format, signing, RFQ HTTP contract, vaults, risks), with a ~50-line example in `examples/maker-min/`.
-- `docs/STATUS.md`: live status, IDs, tx hashes.
-- `docs/market-data.md`: XLM held by exchange-tagged mainnet accounts (sources, endpoints, limits).
+### A trade
+1. The site asks for a price. The gateway sends the request to every maker at once and waits at most 1.5 s ([`shared/src/rfq.ts`](shared/src/rfq.ts)).
+2. Each maker signs its quote off-chain (ed25519): option, side, size, price, expiry, nonce. The gateway checks each signature against the key the **contract** holds for that maker, then ranks the quotes.
+3. You sign once. [`fill_rfq`](contracts/market/src/lib.rs) checks the maker's signature, the deadline and the nonce, then moves premium and collateral and mints the option, all in one transaction. A quote can be filled once.
 
-## What is live on testnet (verifiable)
+### Collateral
+Everything is fully collateralised, so there are no margin calls and no liquidations. A put locks strike × size in USDC, a covered call locks the XLM, a spread locks exactly its maximum loss. Collateral rounds up and payouts round down ([`payoff.rs`](contracts/market/src/payoff.rs), property-tested).
+
+### Options are tokens
+Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT (the obligation, backed by the locked collateral). They can be sent to any wallet or contract. Before expiry you can sell LONG back to the makers, buy SHORT back, or return a pair for its collateral. After settlement, each one is redeemed for its share.
+
+### The oracle guard
+[`oracle_guard`](contracts/oracle_guard/src/aggregate.rs) turns several feeds into one settlement price, and records every source it used or rejected:
+- **XLM:** median of the Reflector exchange feed (30-minute average), Chainlink and RedStone.
+- **BTC:** a Pyth price signed for the exact expiry time, if the other sources agree within 1.5 %. Otherwise the same median.
+- **If sources disagree:** drop the outlier, then widen the window, then delay. After 24 hours, the Reflector exchange average alone, flagged as degraded. The Stellar DEX feed is never used, because it is the easiest to move.
+- **Anyone can settle.** Prices are recorded on-chain around expiry, so settlement doesn't depend on our servers or on a feed's short history.
+
+### The agent can only do what you signed
+The LLM (Claude Opus 5.5) turns a sentence into a structured policy. Code validates it, and you sign the limits as rules on your own smart account. From then on the agent trades with its own key, and [`market_limits`](contracts/ombrelle_policy/market_limits) and [`transfer_to`](contracts/ombrelle_policy/transfer_to) refuse anything outside those limits: another kind of trade, a bigger size, a bigger budget, a later date, or a payment to anyone but the market. A prompt can't change that. We tried: [this over-the-limit trade](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) was rejected on-chain (a FAILED transaction, on purpose).
+
+### Pricing
+- **BTC:** a volatility smile (SVI) fitted to live Deribit prices.
+- **XLM:** no listed option to fit, so a GARCH(1,1) volatility forecast with a parametric smile.
+- **The reference maker** hedges its delta on Noether perps, widens its prices with its inventory, and is there so a request always finds a price.
+- **Are the prices fair?** [docs/calibration.md](docs/calibration.md) compares what buyers were charged with what the market then did, trade by trade, and says what a few days of data can't show.
+
+### Fees and accounts
+Passkey accounts are OpenZeppelin smart accounts created with Smart Account Kit; OpenZeppelin Channels relays their transactions. Classic wallets sign a zero-fee transaction that the gateway wraps in a fee-bump. Testnet rent rose sharply in December 2026, so a trade currently costs the gateway a few hundred test XLM, refilled by friendbot.
+
+## Proof on testnet
+Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs/STATUS.md](docs/STATUS.md).
+
 | Contract | ID |
 |---|---|
 | market | [`CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) |
@@ -72,49 +134,67 @@ Details:
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
-Key transactions. The full list is in `docs/STATUS.md`; links go to `https://stellar.expert/explorer/testnet/tx/<hash>`.
+**From the live site (22 December 2026)**
 
-| What | Tx |
+| What | Transaction |
 |---|---|
-| RFQ fill: user buys a 1000 XLM put 0.110 for 2 USDC | `4196295cf3437c07194b4e70c371b75b066dd410636b5a3f8802d10e27954125` |
-| RFQ fill: call spread 0.115/0.125, locks only the max loss (10 USDC) | `077b14cf5c81b15cd3837903bad3e05a0572d751b2f1e6b3fb092f0767cb4671` |
-| Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | `01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2` |
-| Claim: holder paid (K − S) × size; collateral returned to the writer | `622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940` |
-| Model-priced fill: XLM put, GARCH vol 81 % | `5918f88ce4bd4a4343acc4c21691205c5bd3ab605d24a724a2c96fafb7991587` |
-| Model-priced fill: BTC put, Deribit-SVI vol 72.6 % | `c881dccda07cde3c27002d7ac7afa23c2efd0a634cc5a9cd64a1d4635604d5dd` |
-| Quoter delta hedge on Noether (XLM short) | `b13349b572015dac6ff1b492845147983af972ddb1502ba1c4cdfc6513c78f20` |
-| Agent fill from a smart account, gasless via Channels | `2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436` |
-| **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | `ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff` |
-| "protect half my XLM until March": the agent buys a 750 XLM put | `6b518c797601790da083f4e1c52deec398f9b73c909ebad25bade3d745de355e` |
-| "sell a covered call every week…": the agent sells a 1000 XLM covered call | `e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9` |
-| First daily expiry settled unattended: XLM (rule `median`) | `139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931` |
-| First daily expiry settled unattended: BTC (rule `pyth_preferred`) | `a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60` |
-| Multi-maker, direct: **Mistral** wins an XLM put (0.2671 vs Reference 0.2790, Sirocco 0.3085) | `ceb13d7aa4cb253aaa2aabb189c911aaa933229d0a71b92a00b0e9ac02e0b923` |
-| Multi-maker, direct: **Sirocco** wins a BTC put (0.8229 vs Mistral 0.8274, Reference 0.8456) | `a7078234e90ae26de986f74dfa343609153f37b7ae2ed3b98d500aed4f089b35` |
-| Multi-maker, agent: **Mistral** wins the XLM put roll | `9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e` |
-| Multi-maker, agent: **Sirocco** wins a BTC put | `42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4` |
-| `examples/maker-min` (50-line maker) quote filled | `6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf` |
-| Market upgraded in place with `claim_to` (CAP-84 muxed payouts) | `cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d` |
-| **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | `67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193` |
-| Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | `3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0` |
-| **Option tokens**: a buy mints LONG to the buyer, SHORT to the maker (`oXLM-P-0.1127-22DEC26-L/S`, SEP-41) | `276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91` |
-| LONG sent to another wallet with a plain SEP-41 `transfer` | `2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca` |
-| Early exit: LONG sold back to a maker by RFQ (`sell_long`) | `725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80` |
-| After expiry: LONG redeemed to a muxed address (`redeem_long`) | `787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1` |
-| Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | `956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936` |
+| Passkey account buys a 1,000 XLM put at 0.105 on the site, no fee | [`92668bf5…`](https://stellar.expert/explorer/testnet/tx/92668bf532ff69c1a4a71dbb4c8b4e173448383086933d0aa19257b4a9e70745) |
+| The same put sold back to a maker 30 seconds later, before expiry | [`fbbfc7c0…`](https://stellar.expert/explorer/testnet/tx/fbbfc7c0101ab79dee59deff155ca404ebc9039a2d5669df7bd25d3a08995d92) |
+| Agent's first trade for that account, seconds after its owner signed the limits | [`16149865…`](https://stellar.expert/explorer/testnet/tx/16149865560d646043a3a7d1a985e99db22b0154243d23dc322aea12a6fd4ab4) |
+| Varial (ex-Freighter) extension buys a put, 0 XLM of fee in the wallet | [`0eb368ca…`](https://stellar.expert/explorer/testnet/tx/0eb368cab54ca5a303a343b7debf1a5b0fad8a46fe1add0e348a8b8c6ab4cb08) |
+| Varial sells it back | [`60976a9c…`](https://stellar.expert/explorer/testnet/tx/60976a9c96885cf2119c701b167df8ff62004467bda85c2bff40b5b45dc46ce4) |
+| Covered call sold from the site | [`f4580f0d…`](https://stellar.expert/explorer/testnet/tx/f4580f0d99149768aa6d223f938916a419ceedccfed9b31d9f9eec55725d3ac0) |
+| Call spread bought from the site | [`72b987a2…`](https://stellar.expert/explorer/testnet/tx/72b987a2fd8e75bfcd745ba1e088b996870586db771e90a4b3f9375c11ed47a4) |
 
-The keeper lists new series every day (08:00 UTC expiries, about 5 days ahead) and settles every expiry. It keeps running through January 2027.
+**Trading: signed quotes and competing makers**
 
-**Options are tokens.**
-- Every position is two SEP-41 tokens, deployed by the market for each instrument: LONG (the right to the payout) and SHORT (the obligation, backed by the locked collateral).
-- Both trade, transfer and sit in any wallet or contract.
-- Before expiry, a holder can sell LONG back by RFQ, buy SHORT back, or redeem a LONG+SHORT pair for its collateral.
-- After settlement, each leg is redeemed for its share of the pool. The keeper does it for maker vaults.
-- Tokens were enabled on testnet on 2026-12-22. The keeper converts the open positions of live expiries with the permissionless, value-neutral `tokenize_position`.
+| What | Transaction |
+|---|---|
+| RFQ fill: user buys a 1000 XLM put 0.110 for 2 USDC | [`4196295c…`](https://stellar.expert/explorer/testnet/tx/4196295cf3437c07194b4e70c371b75b066dd410636b5a3f8802d10e27954125) |
+| RFQ fill: call spread 0.115/0.125, locks only the max loss (10 USDC) | [`077b14cf…`](https://stellar.expert/explorer/testnet/tx/077b14cf5c81b15cd3837903bad3e05a0572d751b2f1e6b3fb092f0767cb4671) |
+| Model-priced fill: XLM put, GARCH vol 81 % | [`5918f88c…`](https://stellar.expert/explorer/testnet/tx/5918f88ce4bd4a4343acc4c21691205c5bd3ab605d24a724a2c96fafb7991587) |
+| Model-priced fill: BTC put, Deribit-SVI vol 72.6 % | [`c881dccd…`](https://stellar.expert/explorer/testnet/tx/c881dccda07cde3c27002d7ac7afa23c2efd0a634cc5a9cd64a1d4635604d5dd) |
+| Multi-maker, direct: **Mistral** wins an XLM put (0.2671 vs Reference 0.2790, Sirocco 0.3085) | [`ceb13d7a…`](https://stellar.expert/explorer/testnet/tx/ceb13d7aa4cb253aaa2aabb189c911aaa933229d0a71b92a00b0e9ac02e0b923) |
+| Multi-maker, direct: **Sirocco** wins a BTC put (0.8229 vs Mistral 0.8274, Reference 0.8456) | [`a7078234…`](https://stellar.expert/explorer/testnet/tx/a7078234e90ae26de986f74dfa343609153f37b7ae2ed3b98d500aed4f089b35) |
+| `examples/maker-min` (50-line maker) quote filled | [`6d8203bb…`](https://stellar.expert/explorer/testnet/tx/6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf) |
+| Quoter delta hedge on Noether (XLM short) | [`b13349b5…`](https://stellar.expert/explorer/testnet/tx/b13349b572015dac6ff1b492845147983af972ddb1502ba1c4cdfc6513c78f20) |
 
-**Contract lifetime.**
-- Since the December 2026 testnet rent spike, no user call extends a code or instance TTL.
-- The keeper keeps every code and instance entry alive in short `ExtendFootprintTTL` steps. Days left, next-step cost and XLM runway per contract are public in `/api/status` → `lifetime` (DECISIONS E12).
+**Settlement**
+
+| What | Transaction |
+|---|---|
+| Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
+| Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
+| First daily expiry settled unattended: XLM (rule `median`) | [`139bf49a…`](https://stellar.expert/explorer/testnet/tx/139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931) |
+| First daily expiry settled unattended: BTC (rule `pyth_preferred`) | [`a9b64790…`](https://stellar.expert/explorer/testnet/tx/a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60) |
+
+The keeper has settled every daily expiry since then, unattended. [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
+
+**The protection agent**
+
+| What | Transaction |
+|---|---|
+| Agent fill from a smart account, gasless via Channels | [`2258375c…`](https://stellar.expert/explorer/testnet/tx/2258375c93c8073deca148d1b5785969632813bb38275b94afbe2ddd53ba3436) |
+| **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | [`ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) |
+| "protect half my XLM until March": the agent buys a 750 XLM put | [`6b518c79…`](https://stellar.expert/explorer/testnet/tx/6b518c797601790da083f4e1c52deec398f9b73c909ebad25bade3d745de355e) |
+| "sell a covered call every week…": the agent sells a 1000 XLM covered call | [`e9f349af…`](https://stellar.expert/explorer/testnet/tx/e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9) |
+| Multi-maker, agent: **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
+| Multi-maker, agent: **Sirocco** wins a BTC put | [`42f48a47…`](https://stellar.expert/explorer/testnet/tx/42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4) |
+
+**Option tokens, muxed payouts and contract lifetime**
+
+| What | Transaction |
+|---|---|
+| **Option tokens**: a buy mints LONG to the buyer, SHORT to the maker (`oXLM-P-0.1127-22DEC26-L/S`, SEP-41) | [`276ba516…`](https://stellar.expert/explorer/testnet/tx/276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91) |
+| LONG sent to another wallet with a plain SEP-41 `transfer` | [`2dd81fda…`](https://stellar.expert/explorer/testnet/tx/2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca) |
+| Early exit: LONG sold back to a maker by RFQ (`sell_long`) | [`72582043…`](https://stellar.expert/explorer/testnet/tx/725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80) |
+| After expiry: LONG redeemed to a muxed address (`redeem_long`) | [`787c2695…`](https://stellar.expert/explorer/testnet/tx/787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1) |
+| **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | [`67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |
+| Market upgraded in place with `claim_to` (CAP-84 muxed payouts) | [`cf88ca78…`](https://stellar.expert/explorer/testnet/tx/cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d) |
+| Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | [`3a812c05…`](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) |
+| Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | [`956c3662…`](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) |
+
+New options are listed every day for the next five days (08:00 UTC expiries). The services are meant to run through January 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12](docs/DECISIONS.md)).
 
 ## Built on Bell (Protocol 30): payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.
@@ -142,58 +222,66 @@ Replay it with `node scripts/custodian-demo.ts --new`. All the transactions (dep
 **Why it matters:** exchange-tagged accounts on mainnet hold **4.03 B XLM, 11.31 % of circulating supply**: a lower bound, from the stellar.expert directory and Horizon (`docs/market-data.md`, reproducible with `node scripts/exchange-xlm.ts`). That is the XLM that custodians, not end users, would hedge.
 
 ## How to run
-**Prerequisites:**
-- Rust and `stellar` CLI ≥ 30 (`wasm32v1-none` target)
-- Node ≥ 24 (it runs `.ts` natively)
-- [uv](https://docs.astral.sh/uv/) (it installs Python 3.12)
-- `jq`, and `libfaketime` (only for the date tests)
-- `pm2` (`npm i -g pm2`) for the services
-
+**The front only, against the live testnet services** (Node ≥ 24):
 ```bash
-git clone https://github.com/Wilivms/ombrelle && cd ombrelle
-cp .env.example .env            # ANTHROPIC_API_KEY, PYTH_API_KEY, CHANNELS_API_KEY
-npm install                     # TS workspaces: shared, scripts, keeper, indexer, agent
-(cd quoter && uv sync)          # Python 3.12 quoter
-
-# Tests
-cargo test                                          # market + oracle_guard (69 tests)
-(cd contracts/ombrelle_policy && cargo test)        # smart-account policies (13)
-npm test                                            # RFQ aggregator, keeper, indexer, agent, scripts
-(cd app && npm install && npm test)                 # front: option logic, positions, every day until 2027-01-31
-(cd quoter && PYTHONPATH=src uv run pytest -q)      # pricing property tests (37)
-scripts/date-test.sh                                # every suite, faked to each day until 2027-01-31
-
-# Deploy (idempotent; also redeploys everything after a testnet reset)
-stellar keys generate ombrelle-admin --network testnet --fund   # + ombrelle-mm, ombrelle-mm-signer, ombrelle-keeper, ombrelle-agent, ombrelle-hedge
-scripts/deploy.sh               # also registers every maker in deployments/makers.json whose keys are here
-# maker vaults: scripts/get-usdc.sh <maker> 8000, then maker_deposit (docs/MAKERS.md §4)
-
-# Try the live venue (no setup): the public gateway on Aiven Runtime
-curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/status            # services, makers, next expiry, fund runway
-curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements  # every settlement with its oracle sources
-
-# Run the front on your machine, against the live testnet services
-(cd app && npm install && npm run dev)              # http://localhost:5173 (VITE_GATEWAY_URL to use another gateway)
-
-# Run the services yourself (local; production runs on Aiven, see docs/DEPLOY.md)
-docker-compose up                  # Postgres, indexer, 3 makers, gateway (add --profile singletons for keeper + agent)
-pm2 start ecosystem.config.cjs     # keeper :8781, indexer :8782, agent :8784, makers :8783 (reference) :8785 (Mistral) :8786 (Sirocco)
-curl -s localhost:8782/stats       # dashboard numbers (test mode excluded)
-curl -s localhost:8782/makers      # makers: on-chain key, vaults, fills
-curl -s -X POST localhost:8784/intent -H 'content-type: application/json' \
-     -d '{"sentence":"protect half my XLM until March"}'
-
-# One-off flows
-node scripts/rfq-fill.ts Put <series-id> buy 500   # multi-maker RFQ, best verified quote filled as a classic account
-ONLY=mistral node scripts/rfq-fill.ts Put <id> buy 500   # ask a single maker
-node scripts/policy-e2e.ts                         # smart account + rules + agent fill + rejection proofs
-node scripts/custodian-demo.ts --new               # custodian smart account: 3 client puts, settle, claim_to W…:id (≈30 min)
-node scripts/exchange-xlm.ts                       # mainnet XLM held by exchange-tagged accounts → docs/market-data.md
+git clone https://github.com/Wilivms/ombrelle && cd ombrelle/app
+npm install && npm run dev      # http://localhost:5173
 ```
 
-> **Hosting:** keeper, indexer, agent, three makers and the public gateway run 24/7 on Aiven Runtime with Aiven for PostgreSQL. `docs/DEPLOY.md` covers what runs where, deploys, rollback and cost. `docs/api.md` lists the gateway routes. `docs/data/snapshot.json` is a point-in-time export (`scripts/export-snapshot.ts`). Security review and disclosure: `SECURITY.md`.
+**Ask for prices from a terminal, nothing to install:**
+```bash
+G=https://merry-measured-bulldog.eur-1.aiven.app
+curl -s $G/api/status                      # services, makers, next expiry, contract lifetime
+curl -s "$G/api/indexer/series?asset=XLM"  # listed options; take an id whose expiry is ahead
+curl -s -X POST $G/api/rfq -H 'content-type: application/json' \
+     -d '{"instrument":{"type":"Put","legs":[<id>]},"side":"buy","size":"500"}'
+curl -s -X POST $G/api/agent/intent -H 'content-type: application/json' \
+     -d '{"sentence":"protect half my XLM until March"}'
+```
 
-> **Testnet reset:** SDF may reset testnet with two weeks' notice. `scripts/deploy.sh` recreates every contract and re-applies the config (rehearsed end to end on a local network: `scripts/drill-local.sh`). The keeper detects a reset (contracts gone), alerts, and resumes listing once `deployments/testnet.json` changes. `scripts/policy-e2e.ts` recreates the demo smart account and its rules.
+**Trade from a script, with a throwaway wallet:** `npm install && node scripts/wallet-smoke.ts` creates a testnet account, gets funds, asks the makers and buys a put.
+
+**Everything on your machine.** You need Rust with the `wasm32v1-none` target, the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) ≥ 30, Node ≥ 24, [uv](https://docs.astral.sh/uv/), `jq`, and Docker or `pm2`.
+```bash
+cp .env.example .env            # ANTHROPIC_API_KEY (agent), CHANNELS_API_KEY (relay), PYTH_API_KEY (BTC settlement)
+npm install                     # shared, scripts, keeper, indexer, agent, gateway
+(cd quoter && uv sync)          # Python 3.12
+
+# Contracts: idempotent, also rebuilds everything after a testnet reset
+stellar keys generate ombrelle-admin --network testnet --fund   # same for ombrelle-mm, -mm-signer, -keeper, -agent, -hedge
+scripts/deploy.sh
+# maker vaults: scripts/get-usdc.sh <maker> 8000, then maker_deposit (docs/MAKERS.md §4)
+
+# Services
+docker compose up                       # Postgres, indexer, 3 makers, gateway (--profile singletons adds keeper + agent)
+pm2 start ecosystem.config.cjs          # or without Docker
+```
+
+**Other flows**
+```bash
+node scripts/rfq-fill.ts Put <series-id> buy 500   # ask every maker, fill the best quote
+node scripts/policy-e2e.ts                         # smart account, limits, agent trade, rejected trades
+node scripts/custodian-demo.ts --new               # custodian: 3 clients, settlement, one payout per client (about 30 min)
+node scripts/calibration.ts                        # rebuild the pricing report from public data
+```
+
+Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
+
+## Tests
+294 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+
+| Suite | Command | Tests |
+|---|---|---:|
+| `market`, `oracle_guard`, shared types | `cargo test` | 98 |
+| Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
+| Option token | `cd contracts/option_token && cargo test` | 6 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 121 |
+| Front: option logic, positions | `cd app && npm install && npm test` | 13 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks | `cd quoter && PYTHONPATH=src uv run pytest -q` | 43 |
+
+- 3 of the 121 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- **Every day until 31 January 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
+- **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 
 ## Trust assumptions (summary)
 Full list in `docs/architecture.md` → *Trust assumptions*.
@@ -208,23 +296,37 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The agent's key** can only trade inside the limits the owner installed on the smart account. Those policy contracts are immutable and have no admin.
 - **Keeper, indexer, makers and the RFQ aggregator** hold no privileged role. Settlement and claims are permissionless. The maker list (`deployments/makers.json`) only names endpoints: signatures are checked against the contract's keys.
 
+## Known limits
+- **Testnet only, not audited.** The USDC and the options have no value.
+- **We run all the makers.** Reference, Mistral and Sirocco compete on price with separate keys and vaults, but they share an operator and a model. A new maker needs the admin to register its key.
+- **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
+- **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
+- **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys, sells and rolls; it doesn't exit early.
+- **An early exit needs a maker's bid.** There is no pool behind it.
+
 ## Repo layout
 ```
-contracts/market, oracle_guard, common   Soroban (soroban-sdk 30)
-contracts/ombrelle_policy                OZ smart-account policies (sdk 28 + stellar-accounts 0.8.0, own workspace)
-app/         front end (TypeScript, Vite, no framework): trade, protect, positions, ledger; deployed on Vercel
-quoter/      Python 3.12 market maker (one process per maker): pricing, RFQ server, Noether hedging
-examples/maker-min/   a ~50-line TypeScript maker (fixed spread around the model mid at the oracle spot)
-agent/       protection agent: Claude → policy, executor, HTTP API
-keeper/      settlement bot          indexer/   event indexer + read API
-shared/      TS chain helpers (quotes, smart-account auth, RFQ client + multi-maker aggregator, maker registry)
-scripts/     deploy, e2e flows, date tests
-docs/        STATUS, DECISIONS, architecture, api, research
+contracts/market         options market: signed quotes, collateral, tokens, settlement    soroban-sdk 30
+contracts/oracle_guard   settlement price from several oracles                            soroban-sdk 30
+contracts/option_token   SEP-41 option token (OpenZeppelin 0.8.0)                         soroban-sdk 28
+contracts/ombrelle_policy  limits on the agent (OpenZeppelin smart-account policies)      soroban-sdk 28
+app/         site: trade, protect, positions, ledger (TypeScript, Vite), on Vercel
+gateway/     public API: RFQ, relay, faucet, sponsored fees
+quoter/      market maker (Python 3.12): pricing, RFQ server, hedging
+agent/       protection agent: sentence → policy → trades
+keeper/      lists options, records prices, settles, extends lifetimes
+indexer/     chain events → PostgreSQL → read API
+shared/      quotes, signatures, RFQ aggregation, smart-account helpers
+examples/maker-min/   a maker in about 50 lines
+scripts/     deploy, verify, end-to-end flows, date tests
+docs/        architecture, decisions, API, makers, calibration, deployment, status
 ```
 
 ## Roadmap
-- Front-end (designed separately).
-- Permissionless maker registration with a slashable USDC bond (today: admin-gated).
-- A Zenex hedge adapter once Zenex has a testnet.
-- Early close of positions.
-- Mainnet governance (timelock and multisig).
+- Permissionless maker registration with a slashable USDC bond, then makers we don't run.
+- Mainnet governance: a multisig behind a timelock longer than the listing horizon.
+- An external audit.
+- A second hedge venue (Zenex) once it has a testnet.
+
+## License
+[Apache 2.0](LICENSE)

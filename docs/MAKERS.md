@@ -26,7 +26,7 @@ A quote is the contract type `Quote`, a Soroban map with these fields (XDR keys 
 |---|---|---|
 | `maker` | Address | your maker address (the vault owner) |
 | `instrument` | enum | `Put(series)`, `CoveredCall(series)`, `CallSpread(lower, upper)` or `PutSpread(lower, upper)` |
-| `side` | enum | taker's side: `Buy` (0, the taker pays the premium) or `Sell` (1, the taker receives it) |
+| `side` | enum | taker's side: `Buy` (0, the taker pays the premium), `Sell` (1, the taker writes and receives it), `sell_long` (2, the taker sells its LONG tokens back and receives the premium) or `buy_back` (3, the taker buys its SHORT tokens back and pays it) |
 | `size` | i128 | underlying units, 7 decimals |
 | `premium` | i128 | total premium in USDC, 7 decimals |
 | `valid_until` | u64 | unix seconds; at most `max_quote_ttl` (600 s) ahead of the fill. We use 30 s |
@@ -132,7 +132,7 @@ At expiry, anyone can call `settle` and then `claim`, and the keeper does both. 
 
 ## 5. Risks to understand before quoting
 
-- **Collateral is locked until expiry and settlement.** You can't cancel a filled quote or unwind early through the market.
+- **Collateral is locked until expiry and settlement.** You can't cancel a filled quote. You are released early only when you hold both legs again, for example by buying LONG back from a taker (`sell_long`): the market then nets the pair and credits its collateral to your vault.
 - **A signed quote is a firm offer** until `valid_until`. Any taker it names (or anyone, if `taker` is null) can fill it once. Keep TTLs short, and check your vault before signing: a fill that your vault can't cover fails on-chain.
 - **The settlement price is the oracle guard's,** not yours: the median of independent feeds with a TWAP, deviation checks and documented fallbacks ([architecture](architecture.md#oracle_guard-as-built)). You carry the basis between your hedge venue and that price.
 - **Admin powers** (pause, upgrade, test-mode series, maker removal) are listed in [Trust assumptions](architecture.md#trust-assumptions).

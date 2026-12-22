@@ -26,13 +26,14 @@ fn main() {
     if built.is_some_and(|b| b >= src) {
         return;
     }
-    let status = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
-        .args(["build", "--release", "--target", "wasm32v1-none", "--manifest-path"])
-        .arg(token.join("Cargo.toml"))
+    // soroban-sdk refuses a plain `cargo build` to WASM: only the Stellar CLI writes a correct contract spec
+    let status = Command::new("stellar")
+        .args(["contract", "build"])
+        .current_dir(&token)
         .env_remove("CARGO_TARGET_DIR")
         .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env_remove("RUSTFLAGS")
         .status()
-        .expect("cargo build of option_token");
+        .expect("the tests need the Stellar CLI (https://developers.stellar.org/docs/tools/cli)");
     assert!(status.success(), "building contracts/option_token failed");
 }

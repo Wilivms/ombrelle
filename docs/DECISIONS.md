@@ -404,6 +404,8 @@ Decisions taken alone during this run. Cite them as "E1"…
   - Passkey smart accounts stay gasless through Channels, and agent policies stay on smart accounts.
 - **Why:** every wallet in Stellar Wallets Kit can sign a transaction. Signing Soroban auth entries is not universal (Lobstr and Albedo can't), and Channels only relays `{func, auth}`. A fee-bumped variant would need our fee payer to sponsor arbitrary wallets, which isn't needed for testnet.
 
+- **Changed on 2026-12-22:** the testnet rent spike took a fill from 0.4 to several hundred XLM, more than the faucet gives. The gateway now returns a zero-fee transaction, and wraps the signed one in a fee-bump it pays (up to 1,500 XLM). Only the allow-listed operations above are sponsored.
+
 ### E7. Calibration report: what it measures and from where
 - **Choice:**
   - Spot and realised vol come from Kraken public 15-minute candles (XLM/USD, BTC/USD). They are cached in `docs/data/candles.json`, because Kraken only serves the last 720 candles and the report must stay rerunnable after that.

@@ -1,0 +1,50 @@
+name: tests
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  typescript:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: ombrelle_test }
+        ports: ["5432:5432"]
+        options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm ci
+      - run: npx tsc -p tsconfig.json
+      - run: npm test
+        env: { TEST_DATABASE_URL: "postgres://postgres:test@localhost:5432/ombrelle_test" }
+      - run: npm ci && npm test && npm run build
+        working-directory: app
+
+  contracts:
+    runs-on: ubuntu-latest
+    env: { STELLAR_CLI: 30.1.0 }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --target wasm32v1-none && rustup default stable
+      - name: Stellar CLI
+        run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
+      - run: cargo test
+      - run: cargo test
+        working-directory: contracts/ombrelle_policy
+      - run: cargo test
+        working-directory: contracts/option_token
+
+  pricing:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: quoter } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - run: uv sync
+      - run: uv run pytest -q
+        env: { PYTHONPATH: src }

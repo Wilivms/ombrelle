@@ -35,7 +35,7 @@ function drawChoice(error?: string) {
     `<h3 id="dt" style="font-size:23px">Choose a wallet</h3><p class="mute" style="margin:8px 0 14px">This is testnet. You get 20 XLM and 100 test USDC, once a day.</p>${failure(error)}
 <button class="btn" data-do="create">Create an account with a passkey</button>
 <button class="btn ghost" data-do="signin">I already have a passkey here</button>
-<button class="btn ghost" data-do="classic">Freighter, xBull, Albedo or Lobstr</button>${quiet("close", "Cancel")}`;
+<button class="btn ghost" data-do="classic">Varial (Freighter), xBull, Albedo or Lobstr</button>${quiet("close", "Cancel")}`;
 }
 
 function drawAccount(error?: string, note?: string) {

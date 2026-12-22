@@ -2,7 +2,7 @@
 import { get } from "./api.ts";
 import { CUSTODIAN_ACCOUNT, DEMO_ACCOUNT } from "./config.ts";
 import type { Asset } from "./format.ts";
-import { MAKERS, readPositions, type Position, type Series } from "./options.ts";
+import { MAKERS, payoffAt, readPositions, soldBack, type Position, type Series } from "./options.ts";
 
 export interface Fixing {
   asset: Asset;
@@ -97,11 +97,12 @@ async function loadPrices() {
 }
 
 async function loadLedger() {
-  const [status, stats, settlements, positions] = await Promise.all([
+  const [status, stats, settlements, positions, exits] = await Promise.all([
     get("/api/status"),
     get("/api/indexer/stats"),
     get("/api/indexer/settlements?limit=60"),
     get("/api/indexer/positions?limit=200"),
+    get("/api/indexer/exits?limit=1000").catch(() => ({ early_exits: [] })),
   ]);
   live.makersOnline = status.makers_online;
   for (const m of status.makers) live.makerNames.set(m.address, MAKERS.find((x) => x.id === m.id)?.name ?? m.id);
@@ -116,6 +117,19 @@ async function loadLedger() {
     settledAt: Date.parse(s.settled_at) / 1000,
     tx: s.tx_hash,
   }));
+  const sold = soldBack(positions.positions, exits.early_exits);
+  const fixing = new Map(live.fixings.map((f) => [`${f.asset}:${f.expiry}`, f.price]));
+  const payout = (p: any) => {
+    if (p.instrument === "CoveredCall") return 0;
+    const at = fixing.get(`${p.asset}:${p.expiry}`);
+    if (p.status !== "tokenized" || at === undefined) return Number(p.holder_payout ?? 0);
+    return payoffAt(
+      p.instrument,
+      p.legs.map((l: any) => Number(l.strike)),
+      Number(p.size),
+      at,
+    );
+  };
   live.fills = positions.positions.map((p: any): Fill => ({
     id: p.id,
     asset: p.asset,
@@ -125,8 +139,8 @@ async function loadLedger() {
     size: Number(p.size),
     premium: Number(p.premium),
     maker: makerName(p.maker),
-    status: p.status,
-    payout: p.instrument === "CoveredCall" ? 0 : Number(p.holder_payout ?? 0),
+    status: sold.has(p.id) ? "sold" : p.status,
+    payout: payout(p),
     tx: p.open_tx,
   }));
 }

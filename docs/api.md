@@ -43,7 +43,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 2. `POST /api/faucet {address: C...}` → XLM and USDC both arrive at once (SAC transfers, no trustline).
 3. `POST /api/rfq` → `POST /api/fill/prepare {taker: C..., quote, signature}` → sign the returned auth entries with the passkey → `POST /api/relay {func, auth}`.
 
-**B. Classic wallet (Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source and a fee of 0. When it comes back signed, the gateway wraps it in a fee-bump and pays (up to 1500 XLM: a fill cost 0.4 XLM on 2026-12-18 and 270-620 XLM on 12-22, when testnet rent spiked).
+**B. Classic wallet (Varial, the former Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source and a fee of 0. When it comes back signed, the gateway wraps it in a fee-bump and pays (up to 1500 XLM: a fill cost 0.4 XLM on 2026-12-18 and 270-620 XLM on 12-22, when testnet rent spiked).
 1. `POST /api/faucet {address: G...}` → creates the account with 20 XLM. The response has `usdc.tx: null` and `usdc.trustline.xdr`.
 2. `kit.signTransaction(trustline.xdr)` → `POST /api/tx/submit {xdr}` (kind `usdc_trustline`).
 3. `POST /api/faucet {address}` again → 100 USDC (`complete: true`).

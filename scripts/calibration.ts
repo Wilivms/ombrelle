@@ -88,6 +88,6 @@ function markdown(c: Calibration): string {
     L.push("|---|---:|---:|---:|---:|");
     for (const s of c.svi.slices) L.push(`| ${s.expiry.slice(0, 10)} | ${pct(s.atm_vol)} | ${s.marks ?? "–"} | ${s.rmse_vol_pts ?? "–"} | ${s.max_abs_vol_pts ?? "–"} |`);
   } else L.push("Reference maker model not reachable at generation time.");
-  L.push("", "## XLM: no market to fit", "", "There are no listed XLM options anywhere to calibrate against, so XLM is priced from a GARCH(1,1) forecast on Kraken/Coinbase/Binance daily closes plus a parametric smile (`GET /api/makers/reference/model`). The implied-vs-realised table above is its only test: it is the number to watch as days accumulate.", "");
+  L.push("", "## XLM: no market to fit", "", "We found no listed XLM options to calibrate against, so XLM is priced from a GARCH(1,1) forecast on Kraken/Coinbase/Binance daily closes plus a parametric smile (`GET /api/makers/reference/model`). The implied-vs-realised table above is its only test: it is the number to watch as days accumulate.", "");
   return L.join("\n");
 }

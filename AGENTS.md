@@ -7,6 +7,7 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 - **Secrets** stay in `.env` (git-ignored) or the `stellar keys` store. Never print, log or commit them. `.env.example` lists the variable names.
 - Verify tool and SDK versions against the official docs before using them. Stellar docs pages are available as markdown by appending `.md` to the URL.
 - Make small, meaningful commits. Push once the tests pass. After each piece of work, update `docs/STATUS.md` (done / IDs / tx hashes / next).
+- Every transaction hash added to README.md must pass `node scripts/verify.ts` (a row for a rejected transaction says FAILED). Never claim to be the first options venue on Stellar: Lusty and Writ exist.
 - `docs/api.md` is a contract with the front-end: change the code and the doc together.
 
 ## Layout and toolchains
@@ -17,7 +18,9 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 | `shared/` | TS chain helpers: quotes, smart-account auth, RFQ client + multi-maker aggregator, maker registry, grid, Pyth | Node ≥ 24 (native `.ts`), @stellar/stellar-sdk 17 | used by the others |
 | `keeper/`, `indexer/`, `agent/` | services | TypeScript, erasable syntax only | `npm test -w <pkg>` |
 | `quoter/` | market maker, one process per entry of `deployments/makers.json` (`MAKER_ID`) | Python 3.12 via uv (`PYTHONPATH=src`) | `cd quoter && PYTHONPATH=src uv run pytest -q` |
-| `scripts/` | deploy, e2e flows, date tests | bash / TS | `scripts/date-test.sh` |
+| `gateway/` | public API: RFQ, relay, faucet, sponsored fees, status | TypeScript | `npm test -w gateway` |
+| `contracts/option_token` | SEP-41 option token (own workspace; the market's tests build it with the Stellar CLI) | soroban-sdk 28 + stellar-tokens 0.8.0 | `cd contracts/option_token && cargo test` |
+| `scripts/` | deploy, `verify.ts` (checks the README's on-chain claims), e2e flows, date tests | bash / TS | `scripts/date-test.sh` |
 | `app/` | front end: trade, protect, positions, ledger (own package-lock, not a workspace) | TS / Vite | `cd app && npm test && npm run build` |
 | `examples/maker-min/` | ~50-line third-party maker example | TS | see `docs/MAKERS.md` |
 
