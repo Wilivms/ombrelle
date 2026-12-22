@@ -67,5 +67,5 @@ const fill = await call("/api/fill/prepare", { taker: wallet.publicKey(), quote:
 const prepared = await call("/api/tx/prepare", { source: wallet.publicKey(), func: fill.func });
 const done = await call("/api/tx/submit", { xdr: sign(prepared.xdr, wallet) });
 if (done.status !== "SUCCESS") throw new Error(`fill ${done.status} ${done.hash}`);
-console.log(`filled from a classic wallet (${done.kind}, fee ${Number(prepared.fee_stroops) / 1e7} XLM paid by the wallet) ${EXPLORER}${done.hash}`);
+console.log(`filled from a classic wallet (${done.kind}, ${prepared.sponsored_fee_xlm?.toFixed(1)} XLM fee paid by the gateway) ${EXPLORER}${done.hash}`);
 console.log(JSON.stringify({ wallet: wallet.publicKey(), faucet_xlm_tx: f1.xlm.tx, fill_tx: done.hash, series: put.id, maker: rfq.winner.maker, premium: rfq.winner.premium }));

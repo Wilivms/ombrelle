@@ -3,7 +3,7 @@
 // signers: build rule/policy arguments, sign auth entries with the
 // `AuthDigestPreimage` digest ("preimage-v1"), submit directly or gasless
 // through OpenZeppelin Channels.
-import { authorizeEntry, hash, Keypair, nativeToScVal, rpc, TransactionBuilder, xdr, Operation, Address, Account } from "@stellar/stellar-sdk";
+import { authorizeEntry, type FeeBumpTransaction, hash, Keypair, nativeToScVal, rpc, TransactionBuilder, xdr, Operation, Address, Account, Transaction } from "@stellar/stellar-sdk";
 import { ChannelsClient } from "@openzeppelin/relayer-plugin-channels";
 import { NETWORK, PASSPHRASE, rpcServer } from "./chain.ts";
 
@@ -226,6 +226,35 @@ export function contractErrors(events: any[]): { contract: string; code: number 
   return out;
 }
 
+/** Rent moves between simulation and inclusion; what isn't used is refunded. */
+const FEE_MARGIN_PCT = 115n;
+const UINT32_MAX = 4_294_967_295n;
+
+/**
+ * A contract call whose own fee is 0, to be paid by a fee-bump. The real resource fee sits in the Soroban data, an
+ * int64: at the 2026-12 testnet rent a fill can cost more than the 429.5 XLM a plain transaction can carry (uint32).
+ */
+export function zeroFeeTx(source: Account, op: xdr.Operation, sim: rpc.Api.SimulateTransactionSuccessResponse, timeoutS = 120): Transaction {
+  const data: any = sim.transactionData.build();
+  const resourceFee = (BigInt(data.resourceFee) * FEE_MARGIN_PCT) / 100n;
+  data.resourceFee = 0n; // the builder would add it to the uint32 fee
+  const env = new TransactionBuilder(source, { fee: "0", networkPassphrase: PASSPHRASE }).setSorobanData(data).addOperation(op).setTimeout(timeoutS).build().toEnvelope();
+  const body: any = (env as any).v1.tx;
+  body.ext.sorobanData.resourceFee = resourceFee;
+  body.fee = 0;
+  return new Transaction(env, PASSPHRASE);
+}
+/** The resource fee a Soroban transaction declares, in stroops (0 for a classic one). */
+export function declaredResourceFee(tx: Transaction): bigint {
+  const ext: any = (tx.toEnvelope() as any).v1?.tx?.ext;
+  return BigInt(ext?.sorobanData?.resourceFee ?? 0);
+}
+export function feeBump(inner: Transaction, payer: Keypair): FeeBumpTransaction {
+  const bump = TransactionBuilder.buildFeeBumpTransaction(payer, "1000", inner, PASSPHRASE);
+  bump.sign(payer);
+  return bump;
+}
+
 /** Submit with a funded classic account paying fees (re-simulated with the signed auth). */
 export async function submitDirect(inv: Invocation | xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[], feePayer: Keypair, opts: { skipSimulation?: xdr.SorobanTransactionData } = {}) {
   const server = rpcServer();
@@ -242,9 +271,14 @@ export async function submitDirect(inv: Invocation | xdr.HostFunction, auth: xdr
     const raw = builder().build();
     const sim = await server.simulateTransaction(raw);
     if (rpc.Api.isSimulationError(sim)) throw new SimulationError(sim.error, (sim as any).events);
-    built = rpc.assembleTransaction(raw, sim).build();
+    const fee = (BigInt((sim.transactionData.build() as any).resourceFee) * FEE_MARGIN_PCT) / 100n;
+    if (fee > UINT32_MAX) {
+      const inner = zeroFeeTx(new Account(acct.accountId(), acct.sequenceNumber()), Operation.invokeHostFunction({ func: asHostFn(inv), auth }), sim);
+      inner.sign(feePayer);
+      built = feeBump(inner, feePayer);
+    } else built = rpc.assembleTransaction(raw, sim).build();
   }
-  built.sign(feePayer);
+  if (built instanceof Transaction && !built.signatures.length) built.sign(feePayer);
   const sent = await server.sendTransaction(built);
   if (sent.status === "ERROR") throw new Error(`send failed: ${sent.errorResult ? Buffer.from((sent.errorResult as any).toXDR()).toString("base64") : "unknown"}`);
   const res = await server.pollTransaction(sent.hash, { attempts: 30 });

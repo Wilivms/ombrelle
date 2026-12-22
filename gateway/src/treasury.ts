@@ -4,10 +4,10 @@
 // holds testnet XLM and Circle testnet USDC. XLM comes from friendbot (runway
 // top-up), USDC from a strict-send path payment XLM -> USDC on the testnet DEX,
 // both automatic, so the faucet needs no refill by hand.
-import { Asset, Horizon, Keypair, Operation, rpc, TransactionBuilder, type Transaction } from "@stellar/stellar-sdk";
+import { Account, Asset, type FeeBumpTransaction, Horizon, Keypair, Operation, rpc, TransactionBuilder, type Transaction } from "@stellar/stellar-sdk";
 import { Contract, PASSPHRASE, rpcServer } from "../../shared/src/chain.ts";
 import { HORIZON } from "../../shared/src/runway.ts";
-import { hostFn, SimulationError } from "../../shared/src/smartaccount.ts";
+import { declaredResourceFee, feeBump, hostFn, SimulationError, zeroFeeTx } from "../../shared/src/smartaccount.ts";
 import { decodeInvocation } from "./app.ts";
 import type { FaucetChain } from "./faucet.ts";
 
@@ -84,38 +84,52 @@ export async function swapXlmToUsdc(kp: Keypair, xlm: number, horizon = HORIZON)
   return { hash, usdc_min: min };
 }
 
-/** Classic wallets: a market call as a full transaction with the wallet as source (it signs the envelope, not auth entries). */
+/**
+ * Classic wallets: a market call as a full transaction with the wallet as source (it signs the envelope, not auth
+ * entries). Its own fee is 0: the gateway pays in a fee-bump when the signed transaction comes back (submitWalletTx).
+ */
 export async function prepareWalletTx(source: string, funcB64: string) {
   const server = rpcServer();
   const inv = decodeInvocation(funcB64);
   const acct = await server.getAccount(source).catch(() => {
     throw Object.assign(new Error(`account ${source} not found: fund it first (POST /api/faucet)`), { status: 400 });
   });
-  const raw = new TransactionBuilder(acct, { fee: "1000000", networkPassphrase: PASSPHRASE })
-    .addOperation(Operation.invokeHostFunction({ func: hostFn(inv), auth: [] }))
-    .setTimeout(300)
-    .build();
+  const start = acct.sequenceNumber();
+  // simulated without auth: the source account's signature authorises the call, so the entries are source credentials
+  const call = (auth: any[]) => Operation.invokeHostFunction({ func: hostFn(inv), auth });
+  const raw = new TransactionBuilder(new Account(source, start), { fee: "1000000", networkPassphrase: PASSPHRASE }).addOperation(call([])).setTimeout(300).build();
   const sim = await server.simulateTransaction(raw);
   if (rpc.Api.isSimulationError(sim)) {
     const err = new SimulationError(sim.error, (sim as any).events);
     throw Object.assign(new Error(err.message), { status: 400 });
   }
-  const tx = rpc.assembleTransaction(raw, sim).build();
+  const tx = zeroFeeTx(new Account(source, start), call(sim.result!.auth), sim, 300);
   return {
     xdr: tx.toXDR(),
-    fee_stroops: tx.fee,
+    fee_stroops: "0",
+    sponsored_fee_xlm: Number(declaredResourceFee(tx)) / 1e7,
     network_passphrase: PASSPHRASE,
     fn: inv.fn,
-    note: "sign with the wallet (signTransaction), then POST /api/tx/submit { xdr }; the fee is paid in XLM by the wallet account",
+    note: "sign with the wallet (signTransaction), then POST /api/tx/submit { xdr }; the gateway pays the network fee",
   };
 }
 
-/** Submit a signed transaction through RPC and wait for the result. */
-export async function submitWalletTx(tx: Transaction) {
+/** Most one sponsored transaction may cost the gateway (a fill was 270-620 XLM on 2026-12-22, unused rent is refunded). */
+const MAX_SPONSORED_XLM = 1500;
+
+/** Submit a signed transaction and wait for the result. One with a zero fee is wrapped in a fee-bump paid by `payer`. */
+export async function submitWalletTx(tx: Transaction, payer: Keypair | null) {
   const server = rpcServer();
-  const sent = await server.sendTransaction(tx);
+  let out: Transaction | FeeBumpTransaction = tx;
+  if (tx.fee === "0") {
+    if (!payer) throw Object.assign(new Error("fee sponsoring is not configured on this gateway"), { status: 400 });
+    const xlm = Number(declaredResourceFee(tx)) / 1e7;
+    if (xlm > MAX_SPONSORED_XLM) throw Object.assign(new Error(`the network fee is ${xlm.toFixed(0)} XLM, over the ${MAX_SPONSORED_XLM} XLM this gateway pays`), { status: 400 });
+    out = feeBump(tx, payer);
+  }
+  const sent = await server.sendTransaction(out);
   if (sent.status === "ERROR") {
-    const code = (sent as any).errorResult?.result?.()?.switch?.()?.name ?? "rejected";
+    const code = (sent as any).errorResult?.result?.type ?? "rejected";
     throw Object.assign(new Error(`transaction rejected: ${code}`), { status: 400 });
   }
   const res = await server.pollTransaction(sent.hash, { attempts: 30 });

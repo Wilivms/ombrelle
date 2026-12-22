@@ -24,7 +24,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every maker, verifies each signed quote against the maker's on-chain key, returns `winner`, `quotes`, `dropped`, `why` |
 | `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
 | `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed, plus the deployment of a passkey smart account (`createContractV2` of the Smart Account Kit WASM only) |
-| `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source |
+| `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source and a fee of 0 |
 | `POST /api/tx/submit` | classic wallets: `{xdr}` signed → `{kind, hash, status}`. Accepts exactly one operation: a relayable market call (same allow-list as `/api/relay`) or a trustline to Circle testnet USDC for the transaction's own source. Fee bumps and anything else: `403` |
 | `POST /api/faucet` | `{address: G... or C...}` → 20 XLM + 100 test USDC (below) |
 | `POST /api/faucet/trustline` | `{address: G...}` → `{xdr}`: the unsigned USDC `changeTrust` for the wallet to sign |
@@ -43,7 +43,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 2. `POST /api/faucet {address: C...}` → XLM and USDC both arrive at once (SAC transfers, no trustline).
 3. `POST /api/rfq` → `POST /api/fill/prepare {taker: C..., quote, signature}` → sign the returned auth entries with the passkey → `POST /api/relay {func, auth}`.
 
-**B. Classic wallet (Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source; the account pays its own fee in XLM (about 0.5 XLM per fill, the faucet gives 20).
+**B. Classic wallet (Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source and a fee of 0. When it comes back signed, the gateway wraps it in a fee-bump and pays (up to 1500 XLM: a fill cost 0.4 XLM on 2026-12-18 and 270-620 XLM on 12-22, when testnet rent spiked).
 1. `POST /api/faucet {address: G...}` → creates the account with 20 XLM. The response has `usdc.tx: null` and `usdc.trustline.xdr`.
 2. `kit.signTransaction(trustline.xdr)` → `POST /api/tx/submit {xdr}` (kind `usdc_trustline`).
 3. `POST /api/faucet {address}` again → 100 USDC (`complete: true`).

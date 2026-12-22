@@ -144,6 +144,35 @@ async function refreshCalibration() {
 }
 
 // ------------------------------------------------------------------ chain-facing deps
+/** Our own submissions share one account: one at a time, so their sequence numbers don't collide. */
+let submitting: Promise<unknown> = Promise.resolve();
+const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
+  const run = submitting.then(work, work);
+  submitting = run.catch(() => {});
+  return run;
+};
+
+// Sponsored fees come from the gateway's account. At the 2026-12 testnet rent one friendbot run (~10 000 XLM) covers
+// about 20 trades, so it is topped up as it drains, not once a day.
+const SPONSOR_LOW_XLM = 6000;
+const SPONSOR_TOP_UPS_PER_DAY = 48;
+const sponsorTopUps: number[] = [];
+async function refillSponsor() {
+  if (!feePayer) return;
+  const now = Date.now();
+  while (sponsorTopUps.length && now - sponsorTopUps[0] > 86_400_000) sponsorTopUps.shift();
+  if (sponsorTopUps.length >= SPONSOR_TOP_UPS_PER_DAY) return;
+  try {
+    const acct = await new Horizon.Server(HORIZON).loadAccount(feePayer.publicKey());
+    if (Number(acct.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0) >= SPONSOR_LOW_XLM) return;
+    const t = await friendbotTopUp(feePayer.publicKey());
+    sponsorTopUps.push(now);
+    log("info", "sponsor top-up", { xlm: t.amount_xlm, tx: t.hash });
+  } catch (e: any) {
+    log("alert", "sponsor top-up failed", { error: String(e?.message ?? e).slice(0, 200) });
+  }
+}
+
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 
 const handler = createGateway(
@@ -163,7 +192,7 @@ const handler = createGateway(
     calibration: () => calibration,
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
     prepareTx: prepareWalletTx,
-    submitTx: submitWalletTx,
+    submitTx: (tx) => submitWalletTx(tx, feePayer),
     async rfq(req) {
       const a = await agg.request(req);
       const view = (q: any) => ({
@@ -199,7 +228,7 @@ const handler = createGateway(
       } catch (e: any) {
         if (!feePayer) throw e;
         log("warn", "channels refused, paying the fee ourselves", { error: String(e?.message ?? e).slice(0, 200) });
-        const r = await submitDirect(hf, auth, feePayer);
+        const r = await inTurn(() => submitDirect(hf, auth, feePayer));
         return { hash: r.hash, status: r.status, via: "gateway_fee_payer" };
       }
     },
@@ -212,7 +241,7 @@ const handler = createGateway(
       } catch (e: any) {
         if (!feePayer) throw e;
         log("warn", "channels refused, paying the fee ourselves", { error: String(e?.message ?? e).slice(0, 200) });
-        const r = await submitDirect(inv, auth, feePayer);
+        const r = await inTurn(() => submitDirect(inv, auth, feePayer));
         return { hash: r.hash, status: r.status, via: "gateway_fee_payer" };
       }
     },
@@ -220,6 +249,7 @@ const handler = createGateway(
 );
 
 createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory", faucet: faucet ? treasuryAddress : "disabled (no TREASURY_SECRET)" }));
+setInterval(() => void refillSponsor(), 60_000);
 await refreshRunway();
 setInterval(() => void refreshRunway(), 6 * 3600 * 1000);
 void refreshCalibration();
