@@ -227,7 +227,12 @@ export function readPositions(account: string, r: AccountRows, makerName: (addre
       return units ? rows.reduce((a, x) => a + Number(x[amount]), 0) / units : 0;
     };
     if (exits.length)
-      out.push({ ...part, closedEarly: true, payout: perUnit(exits, "premium", "size") * gone * (strategy === "earn" ? -1 : 1) });
+      out.push({
+        ...part,
+        closedEarly: true,
+        tx: exits[0].tx_hash ?? part.tx,
+        payout: perUnit(exits, "premium", "size") * gone * (strategy === "earn" ? -1 : 1),
+      });
     else if (paid.length) {
       const unit = perUnit(paid, "payout", "amount");
       out.push({ ...part, payout: strategy === "earn" ? xlmLost(unit * gone, gone) : unit * gone });

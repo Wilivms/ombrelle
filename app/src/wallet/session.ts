@@ -59,7 +59,10 @@ export async function refresh() {
 export async function refreshUntil(done: () => boolean) {
   for (let i = 0; i < 16; i++) {
     await refresh();
-    if (done()) return;
+    if (done()) {
+      setTimeout(() => void refresh(), 3000); // positions and token balances are indexed a moment apart
+      return;
+    }
     await new Promise((r) => setTimeout(r, 2500));
   }
 }

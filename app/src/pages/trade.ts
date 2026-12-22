@@ -322,7 +322,7 @@ async function buy() {
     toIdle();
     showNew(position);
     go("positions", { openParasolAfter: 900 });
-    void refreshUntil(() => session.positions.some((p) => p.tx === tx));
+    void refreshUntil(() => session.positions.some((p) => p.tx === tx && p.open));
   } catch (e) {
     const text = readable(e);
     if (secondsLeft(quoted.until) > 5) {

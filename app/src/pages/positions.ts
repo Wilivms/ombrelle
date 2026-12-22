@@ -19,9 +19,11 @@ const view = { who: "demo" as "mine" | "demo", chosen: null as "mine" | "demo" |
 let exit: Exit = { name: "none" };
 /** Just signed: shown at once, until the indexer has it. */
 let fresh: Position | null = null;
+let freshIndexed = false;
 
 export function showNew(p: Position) {
   fresh = p;
+  freshIndexed = false;
   exit = { name: "none" };
   Object.assign(view, { who: "mine", chosen: "mine", id: p.id });
 }
@@ -30,8 +32,11 @@ function rows(): Position[] {
   if (view.who === "demo") return live.demo;
   const mine = session.positions;
   if (!fresh) return mine;
-  const indexed = mine.find((p) => p.tx === fresh!.tx);
-  if (!indexed) return [fresh, ...mine];
+  if (freshIndexed) return mine;
+  // the fill can be indexed before its tokens: until the balance is there it looks sold, so keep showing the signed trade
+  const indexed = mine.find((p) => p.tx === fresh!.tx && p.open);
+  if (!indexed) return [fresh, ...mine.filter((p) => p.tx !== fresh!.tx)];
+  freshIndexed = true;
   if (view.id === fresh.id) view.id = indexed.id;
   return mine;
 }
@@ -255,7 +260,7 @@ function history(closed: Position[]): string {
     const got = (p.strategy === "earn" ? p.premium : 0) + p.payout;
     return `<tr><td><strong style="font-weight:600">${title(p)}</strong></td><td data-l="Paid, USDC">${usd(paid)}</td><td data-l="Received, USDC">${usd(got)}</td><td data-l="Expiry">${p.closedEarly ? "closed early" : day(p.expiry)}</td><td data-l="Result, USDC">${signed(got - paid)}</td><td data-l="Proof">${link(txUrl(p.tx), p.tx.slice(0, 6))}</td></tr>`;
   };
-  return `<div class="head"><h2>Already settled</h2><p>Closed by the contract after each fixing, with nobody pressing a button.</p></div><div class="lay pack"><table class="stk"><thead><tr><th>Position</th><th>Paid, USDC</th><th>Received, USDC</th><th>Expiry</th><th>Result, USDC</th><th>Proof</th></tr></thead><tbody>${closed.map(line).join("")}</tbody></table></div>`;
+  return `<div class="head"><h2>Past positions</h2><p>Settled by the contract after each fixing, or sold back before expiry.</p></div><div class="lay pack"><table class="stk"><thead><tr><th>Position</th><th>Paid, USDC</th><th>Received, USDC</th><th>Expiry</th><th>Result, USDC</th><th>Proof</th></tr></thead><tbody>${closed.map(line).join("")}</tbody></table></div>`;
 }
 
 /** Countdowns, without redrawing anything else. */

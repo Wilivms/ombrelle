@@ -108,8 +108,9 @@ test("positions: held as tokens, sold back, settled; other accounts' fills are n
   const [held] = read({ positions, tokens: [{ instrument_key: KEY, balance: { long: "1000", short: "0" } }] });
   assert.deepEqual([held.open, held.tradable, held.size, held.maker], [true, true, 1000, "Mistral"]);
 
-  const exits = [{ taker: "ME", instrument_key: KEY, size: "400", premium: "0.6" }];
+  const exits = [{ taker: "ME", instrument_key: KEY, size: "400", premium: "0.6", tx_hash: "sale" }];
   const [rest, sold] = read({ positions, exits, tokens: [{ instrument_key: KEY, balance: { long: "600" } }] });
+  assert.equal(sold.tx, "sale"); // the proof is the sale, not the purchase
   assert.deepEqual([rest.size, sold.size, sold.closedEarly], [600, 400, true]);
   assert.ok(Math.abs(rest.premium - 1.2) < 1e-9 && Math.abs(sold.payout - 0.6) < 1e-9);
 
