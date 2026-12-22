@@ -1,6 +1,6 @@
 # Decisions log (autonomous runs)
 
-Choices made without Wiliams during the overnight run of 2026-12-16/17. Each entry gives the date, the choice, why, and the alternatives. Wiliams' own decisions (D1–D6) are in CLAUDE.md.
+Choices made without Wiliams during the overnight run of 2026-12-16/17. Each entry gives the date, the choice, why, and the alternatives. Wiliams' own decisions (D1–D6) are in the project brief.
 
 ## 2026-12-17 — Overnight run
 
@@ -78,7 +78,7 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
   - floored at 35 %;
   - for expiries ≤ 3 days, floored at 0.9 × the last-24 h realised vol from **Reflector** on-chain prices (hourly `price(asset, t)` reads, since `prices` returns at most 20 records).
 - **Smile:** raw SVI with m = 0, s = σ_atm√T, b = 0.25·σ_atm√T and ρ = −0.25 (a mild put skew whose width scales with the ATM standard deviation). By construction w(0) = σ_atm²T. Property tests check Durrleman's g(k) ≥ 0 and price convexity over the ladder.
-- **Why:** there is no XLM option market to calibrate on (CLAUDE.md). The shape parameters are a documented choice, not a fit.
+- **Why:** there is no XLM option market to calibrate on (Deribit lists none). The shape parameters are a documented choice, not a fit.
 - **Alternatives:** borrow BTC's Deribit skew, or use a flat smile (underprices wings).
 
 ### B3. BTC vol: SVI per Deribit expiry
@@ -138,7 +138,7 @@ Choices made without Wiliams during the overnight run of 2026-12-16/17. Each ent
      - covered calls are XLM only, and need the XLM to be in the account.
   2. Activation requires the account's on-chain rule A to cover the policy.
   3. Fills go through rules A/B/C, so any breach is rejected on-chain (Phase 3 proofs).
-- **Why:** CLAUDE.md: "limits enforced on-chain by the smart account policy, never by the LLM".
+- **Why:** the project brief: "limits enforced on-chain by the smart account policy, never by the LLM".
 
 ### C3. Executor policy
 - **Choice:** every 5 min, for each active policy:
@@ -271,7 +271,7 @@ Numbering continues after the quoter's B1–B7, so these are B8 onwards.
 
 ## Aiven Runtime migration and hardening (2026-12-18)
 
-Numbered D1… as asked for this run. They are not Wiliams' D1–D6 in CLAUDE.md; cite them as "Aiven D1".
+Numbered D1… as asked for this run. They are not Wiliams' D1–D6 (docs/architecture.md); cite them as "Aiven D1".
 
 ### D1. One Runtime application per service, one shared Postgres
 - **Choice:**
@@ -404,7 +404,7 @@ Decisions taken alone during this run. Cite them as "E1"…
   - Passkey smart accounts stay gasless through Channels, and agent policies stay on smart accounts.
 - **Why:** every wallet in Stellar Wallets Kit can sign a transaction. Signing Soroban auth entries is not universal (Lobstr and Albedo can't), and Channels only relays `{func, auth}`. A fee-bumped variant would need our fee payer to sponsor arbitrary wallets, which isn't needed for testnet.
 
-- **Changed on 2026-12-22:** the testnet rent spike took a fill from 0.4 to several hundred XLM, more than the faucet gives. The gateway now returns a zero-fee transaction, and wraps the signed one in a fee-bump it pays (up to 1,500 XLM). Only the allow-listed operations above are sponsored.
+- **Changed on 2026-12-22:** the testnet rent spike took a fill from 0.4 to several hundred XLM, more than the faucet gives. The gateway now returns a zero-fee transaction, and wraps the signed one in a fee-bump it pays (up to 4,000 XLM). Only the allow-listed operations above are sponsored.
 
 ### E7. Calibration report: what it measures and from where
 - **Choice:**
@@ -529,3 +529,7 @@ Decisions taken alone during this run. Cite them as "E1"…
   - the gateway sponsors network fees, so users gain nothing;
   - new code would restart its lifetime at 7 days and need fresh extensions.
 - **To include only if the contracts are upgraded for another reason:** keep positions and series to **expiry + 14 days** (`RETENTION_AFTER_EXPIRY_LEDGERS`), and shorten the guard's `PERSISTENT_TTL` to match.
+
+### E17. Contract lifetime bought while rent was low (2026-12-22, 19:05 UTC)
+- Testnet rent fell back from about 5,900 XLM a day to about 7 for everything the product calls. `ExtendFootprintTTL` is permissionless, so every code and instance entry was extended to **2027-03-15** from a throwaway friendbot account, for 375 XLM in total (`node scripts/lifetime.ts --source <key> --keep-until 2027-03-15 --min-days 90 --apply`).
+- The keeper still covers what is created later (new option tokens), and the gateway still sponsors fees up to 4,000 XLM a transaction, in case rent rises again.

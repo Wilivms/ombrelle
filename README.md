@@ -19,10 +19,11 @@ Nothing to install, no XLM needed: the network fees are paid for you.
 4. **Hand it to the agent** (passkey accounts). *Protect* → write a sentence → read the limits it proposes → sign them. It makes its first trade within a minute or so.
 5. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
 
-**No time to click?** This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
+**Checking with an AI or a sandbox?** This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
+To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
 
 | Criterion | Where to look |
 |---|---|
@@ -32,7 +33,7 @@ git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && n
 | **Code quality** (20) | [Tests](#tests) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
-[Who it is for](#who-it-is-for) · [What is different here](#what-is-different-here) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
+[Who it is for](#who-it-is-for) · [What is different here](#what-is-different-here) · [What is new](#built-on-what-stellar-shipped-in-2026) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
 
 ## Who it is for
 | Who | What they do here | What they get |
@@ -56,6 +57,15 @@ Options on XLM already exist on Stellar testnet, and we are not the first. This 
 | Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC** |
 | Automation | – | – | **An agent with limits enforced by the user's account** |
 | Underlyings | XLM, BTC | XLM | XLM, BTC |
+
+## Built on what Stellar shipped in 2026
+| New this year | What it does here |
+|---|---|
+| **Protocol 30, muxed contract addresses** ([CAP-84](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide), mainnet on 23 November) | A custodian's smart account receives each client's payout on its own `W…:id` address ([details](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses)) |
+| **Chainlink on Stellar** ([14 October](https://stellar.org/blog/foundation-news)) and **RedStone** ([March](https://www.crowdfundinsider.com/2026/03/265236-redstone-launches-stellar-network-oracle-infrastructure/)) | Two of the independent sources behind every settlement price |
+| **Smart accounts with policies** (OpenZeppelin 0.8.0, Smart Account Kit) | The agent's limits live in the user's account, not in our server |
+
+The oracle guard answers a real event: early in 2026, [a $10M exploit on Stellar](https://regional-front.cointelegraph.com/news/redstone-launches-stellar-price-oracles-defi-infrastructure) showed what a weak price feed can cost.
 
 ## How it works
 ```mermaid
@@ -115,11 +125,16 @@ The LLM (Claude Opus 5.5) turns a sentence into a structured policy. Code valida
 ### Pricing
 - **BTC:** a volatility smile (SVI) fitted to live Deribit prices.
 - **XLM:** no listed option to fit, so a GARCH(1,1) volatility forecast with a parametric smile.
-- **The reference maker** hedges its delta on Noether perps, widens its prices with its inventory, and is there so a request always finds a price.
+- **The reference maker** hedges its delta on Noether perps, widens its prices with its inventory, and is there so nobody has to wait for someone to post an offer.
 - **Are the prices fair?** [docs/calibration.md](docs/calibration.md) compares what buyers were charged with what the market then did, trade by trade, and says what a few days of data can't show.
 
 ### Fees and accounts
-Passkey accounts are OpenZeppelin smart accounts created with Smart Account Kit; OpenZeppelin Channels relays their transactions. Classic wallets sign a zero-fee transaction that the gateway wraps in a fee-bump. Testnet rent rose sharply in December 2026, so a trade currently costs the gateway a few hundred test XLM, refilled by friendbot.
+Passkey accounts are OpenZeppelin smart accounts created with Smart Account Kit; OpenZeppelin Channels relays their transactions. Classic wallets sign a zero-fee transaction that the gateway wraps in a fee-bump. When testnet rent spiked on 22 December 2026, one trade went from 0.4 to about 590 XLM of network fee: the gateway paid it, and users still saw 0.
+
+## Built during the hackathon
+Everything in this repository was written for Stellar Hacks: Full Orbit. The first commit is from 16 December 2026, two days after submissions opened, and no code comes from an earlier project. AI coding agents wrote much of it; the history shows each step. Third-party code comes in as declared dependencies: OpenZeppelin contracts, Smart Account Kit, Stellar Wallets Kit, the Stellar SDKs.
+
+**Nothing in the product is mocked.** Trades, oracle prices, settlements, agent limits and hedges are real testnet transactions. Two things in the repository exist only for testing, and are named so: `contracts/local_oracles`, used on a private network where the real oracles don't exist, and TEST series, short expiries that are flagged on-chain and left out of every statistic.
 
 ## Proof on testnet
 Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs/STATUS.md](docs/STATUS.md).
@@ -194,7 +209,7 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 | Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | [`3a812c05…`](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) |
 | Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | [`956c3662…`](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) |
 
-New options are listed every day for the next five days (08:00 UTC expiries). The services are meant to run through January 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12](docs/DECISIONS.md)).
+New options are listed every day for the next five days (08:00 UTC expiries). The services are meant to run through January 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12, E17](docs/DECISIONS.md)). Contract code and instances are paid until 15 March 2027.
 
 ## Built on Bell (Protocol 30): payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.

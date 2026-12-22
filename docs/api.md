@@ -32,7 +32,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|pause\|cancel>` | protection-agent policies |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 3/hour.
+- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 12/hour.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
 
@@ -43,7 +43,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 2. `POST /api/faucet {address: C...}` → XLM and USDC both arrive at once (SAC transfers, no trustline).
 3. `POST /api/rfq` → `POST /api/fill/prepare {taker: C..., quote, signature}` → sign the returned auth entries with the passkey → `POST /api/relay {func, auth}`.
 
-**B. Classic wallet (Varial, the former Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source and a fee of 0. When it comes back signed, the gateway wraps it in a fee-bump and pays (up to 1500 XLM: a fill cost 0.4 XLM on 2026-12-18 and 270-620 XLM on 12-22, when testnet rent spiked).
+**B. Classic wallet (Varial, the former Freighter, xBull, Albedo, Lobstr through Stellar Wallets Kit), from a `G...` account.** Every wallet can sign a transaction envelope, not every wallet can sign Soroban auth entries, so the gateway hands the wallet a full transaction with the wallet as source and a fee of 0. When it comes back signed, the gateway wraps it in a fee-bump and pays (up to 4000 XLM: a fill cost 0.4 XLM on 2026-12-18 and 270-620 XLM on 12-22, when testnet rent spiked).
 1. `POST /api/faucet {address: G...}` → creates the account with 20 XLM. The response has `usdc.tx: null` and `usdc.trustline.xdr`.
 2. `kit.signTransaction(trustline.xdr)` → `POST /api/tx/submit {xdr}` (kind `usdc_trustline`).
 3. `POST /api/faucet {address}` again → 100 USDC (`complete: true`).
@@ -60,7 +60,7 @@ Run both steps end to end with a throwaway key: `node scripts/wallet-smoke.ts --
   "next_claim_at": "2026-12-19T15:03:00.000Z" }
 ```
 - One grant per address per 24 h. A grant whose USDC part is pending can be completed within those 24 h (call again after the trustline). After that: `429 {error: "already_claimed", next_claim_at}`.
-- Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. Per IP: 3 per hour.
+- Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. Per IP: 12 per hour.
 - Paid from the faucet treasury (`deployments/testnet-accounts.json` → `faucet_treasury`). Its XLM and USDC are rows of the runway in `/api/status` (kind `faucet_treasury`); XLM is refilled by friendbot and USDC by a swap XLM → USDC on the testnet DEX, both by the gateway, so the faucet needs no manual refill.
 
 ### `GET /api/status`

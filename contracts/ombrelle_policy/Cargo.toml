@@ -1,5 +1,5 @@
 # Own workspace: OZ stellar-accounts 0.8.0 (audited) pins soroban-sdk 28,
-# while market/oracle_guard are on 30 (CLAUDE.md risk 10). Policies only talk
+# while market/oracle_guard are on 30 (docs/architecture.md, R4). Policies only talk
 # to the smart account through the Policy interface, so the SDK split is safe.
 [workspace]
 resolver = "2"

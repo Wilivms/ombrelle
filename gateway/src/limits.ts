@@ -44,7 +44,7 @@ export const DEFAULT_LIMITS: Record<string, Bucket> = {
   write: { capacity: 10, perMinute: 10 }, // agent policy actions, fill prepare
   intent: { capacity: 5, perMinute: 3 }, // one LLM call each
   relay: { capacity: 8, perMinute: 6 }, // spends the Channels fee budget (a new user: deploy the account, 3 agent rules, a trade)
-  faucet: { capacity: 3, perMinute: 3 / 60 }, // 3 per hour per IP (plus 1 grant per address per 24 h and a daily cap)
+  faucet: { capacity: 12, perMinute: 12 / 60 }, // 12 per hour per IP: a wallet takes two calls, and judges may share an address (plus 1 grant per address per 24 h and a daily cap)
 };
 
 /** Origins the browser front may call from: Claude artifacts, localhost, and our own domains (ALLOWED_ORIGINS, comma separated, * wildcards). */

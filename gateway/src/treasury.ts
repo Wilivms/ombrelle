@@ -114,8 +114,8 @@ export async function prepareWalletTx(source: string, funcB64: string) {
   };
 }
 
-/** Most one sponsored transaction may cost the gateway (a fill was 270-620 XLM on 2026-12-22, unused rent is refunded). */
-const MAX_SPONSORED_XLM = 1500;
+/** Most one sponsored transaction may cost the gateway (a fill went from 0.4 to 620 XLM and back on 2026-12-22, unused rent is refunded). */
+const MAX_SPONSORED_XLM = 4000;
 
 /** Submit a signed transaction and wait for the result. One with a zero fee is wrapped in a fee-bump paid by `payer`. */
 export async function submitWalletTx(tx: Transaction, payer: Keypair | null) {

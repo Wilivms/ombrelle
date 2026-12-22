@@ -1,5 +1,5 @@
 # Own workspace: OZ stellar-tokens 0.8.0 (audited) pins soroban-sdk 28, while
-# market/oracle_guard are on 30 (CLAUDE.md risk 10, DECISIONS E8). The market
+# market/oracle_guard are on 30 (DECISIONS E8). The market
 # only talks to the token through its contract interface (SEP-41 + mint/burn
 # by the owner), so the SDK split is safe: the market deploys this WASM by hash.
 [workspace]

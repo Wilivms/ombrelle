@@ -559,7 +559,7 @@ proptest! {
 #[test]
 fn tokens_work_for_every_daily_expiry_until_2027_01_31() {
     // One tokenised round per day: list the next 08:00 expiry, fill, exit,
-    // settle, redeem. Ledger time stands in for faketime (CLAUDE.md).
+    // settle, redeem. Ledger time stands in for faketime.
     let m = tsetup();
     let mut day = NOW / 86_400;
     let last = 1_801_382_400 / 86_400; // 2027-01-31

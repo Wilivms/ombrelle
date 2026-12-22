@@ -1,6 +1,6 @@
 # AGENTS.md: working on Ombrelle with an AI coding agent
 
-Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and handoff). Decisions taken without the human are in `docs/DECISIONS.md`. Add to it whenever you choose between real alternatives.
+Read `README.md` (what the product is and claims), then `docs/STATUS.md` (current state and handoff). Decisions taken without the human are in `docs/DECISIONS.md`. Add to it whenever you choose between real alternatives.
 
 ## Ground rules
 - **Testnet only.** There is no mock or simulation mode in the product: if something can't be real, remove it.

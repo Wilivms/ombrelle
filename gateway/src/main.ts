@@ -153,9 +153,9 @@ const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
   return run;
 };
 
-// Sponsored fees come from the gateway's account. At the 2026-12 testnet rent one friendbot run (~10 000 XLM) covers
+// Sponsored fees come from the gateway's account. At the peak rent of 2026-12-22 one friendbot run (~10 000 XLM) covered
 // about 20 trades, so it is topped up as it drains, not once a day.
-const SPONSOR_LOW_XLM = 6000;
+const SPONSOR_LOW_XLM = 12_000; // three trades at the most one may cost
 const SPONSOR_TOP_UPS_PER_DAY = 48;
 const sponsorTopUps: number[] = [];
 async function refillSponsor() {

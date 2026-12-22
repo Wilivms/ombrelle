@@ -395,7 +395,7 @@ pgrep -fl caffeinate                    # the Mac must not sleep (caffeinate -s)
 
 ## Done
 - **Session 1**: repo, toolchain (stellar CLI 30.0.1, soroban-sdk 30.0.0, rustc 1.100.0, node 25.2.1, libfaketime), identities, recon (`docs/research.md`), architecture (`docs/architecture.md`), oracle poll logs (`docs/data/`).
-- **Decisions D1–D6** from Wiliams recorded in CLAUDE.md and architecture.md. `.env` holds ANTHROPIC_API_KEY, PYTH_API_KEY and CHANNELS_API_KEY (generated this session); `.env.example` lists the names.
+- **Decisions D1–D6** from Wiliams recorded in architecture.md. `.env` holds ANTHROPIC_API_KEY, PYTH_API_KEY and CHANNELS_API_KEY (generated this session); `.env.example` lists the names.
 - **Contracts** (Cargo workspace, soroban-sdk 30.0.0): `contracts/common`, `contracts/oracle_guard`, `contracts/market`. See architecture.md "as built" and "Divergences".
 - **Tests**: 63 Rust tests (`cargo test`, market 36 + oracle_guard 27), all passing; `cargo clippy --all-targets -D warnings` and `cargo fmt` clean.
   - oracle_guard (27): normalisation per source, median/outlier/deviation, stale source, Pyth preferred/uncorroborated/out-of-window, extended window, delayed, degraded after 24 h (Reflector CEX only), fallback order, record_fixing window + dedupe, auth, events, TTL, upgrade.
@@ -510,7 +510,7 @@ Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by t
 ## Divergences from the design
 See `docs/architecture.md` → "Divergences from the design".
 
-## Blocked on Wiliams
+## Open points
 - **Testnet rent: resolved for code/instances (2026-12-22).**
   - Funding comes from friendbot (approved).
   - The keeper extends code and instances in short steps.

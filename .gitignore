@@ -43,3 +43,6 @@ agent/data/
 quoter/data/
 contracts/ombrelle_policy/target/
 deployments/local.json
+
+# personal notes for a local coding agent; AGENTS.md is the shared one
+CLAUDE.md
