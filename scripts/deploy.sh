@@ -99,7 +99,8 @@ inv "$ADMIN" "$GUARD" set_asset --underlying 1 --asset "$(jq -cn --arg c "$CL_BT
 MARKET_CONFIG=$(jq -cn --arg u "$USDC_SAC" --arg x "$XLM_SAC" --arg g "$GUARD" '{
   usdc:$u, xlm:$x, oracle_guard:$g, max_quote_ttl_secs:600, min_time_to_expiry_secs:3600,
   max_horizon_secs:3024000, expiry_time_of_day_secs:28800, fill_cutoff_secs:60}')
-MARKET=$(deploy_or_upgrade market "$WASM_DIR/market.wasm" --admin "$ADMIN_ADDR" --config "$MARKET_CONFIG")
+# MARKET_WASM: deploy another build (the drill starts from the WASM running on testnet, then upgrades in place)
+MARKET=$(deploy_or_upgrade market "${MARKET_WASM:-$WASM_DIR/market.wasm}" --admin "$ADMIN_ADDR" --config "$MARKET_CONFIG")
 # keep the oracle address current if oracle_guard was redeployed
 inv "$ADMIN" "$MARKET" set_config --config "$MARKET_CONFIG" >/dev/null
 

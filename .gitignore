@@ -46,3 +46,6 @@ deployments/local.json
 
 # personal notes for a local coding agent; AGENTS.md is the shared one
 CLAUDE.md
+
+# examples/maker-min key, created on first run
+examples/maker-min/.maker-secret
