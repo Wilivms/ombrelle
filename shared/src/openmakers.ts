@@ -277,15 +277,16 @@ export const indexerOpenList = (indexerUrl: string, f: typeof fetch = fetch) => 
 
 // ------------------------------------------------------------------ backing
 
-/** The market's MAKER_MIN_USDC: free USDC a self-registered maker keeps in its vault. */
+/** The market's MAKER_MIN_USDC: free USDC needed to join, and left after a USDC withdrawal. Fills ignore it. */
 export const MAKER_MIN_USDC = 100n * 10_000_000n;
 
 const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 
 /**
  * What a fill would take from the maker's vault, mirroring the contract
- * (payoff.rs collateral, fill_rfq / secondary_fill): null = the vault covers it
- * and keeps MAKER_MIN_USDC free, else why not. buy_back uses the instrument's
+ * (payoff.rs collateral, fill_rfq / secondary_fill): null = the vault covers it,
+ * else why not. The bond is not checked: fills never refuse on it (DECISIONS E18).
+ * buy_back uses the instrument's
  * full collateral per unit, an upper bound of the pool share.
  */
 export function vaultShortfall(
@@ -298,16 +299,14 @@ export function vaultShortfall(
     : q.instrument.type === "CoveredCall" ? q.size
     : ceilDiv(q.size * (k2 - k1), 10_000_000n);
   const inXlm = q.instrument.type === "CoveredCall";
-  let usdc = vault.usdc;
+  const usdc = vault.usdc;
   if (q.side === 0 || q.side === 3) {
     // maker writes (buy) or returns the writer's collateral (buy_back), then receives the premium
     if (inXlm ? vault.xlm < coll : usdc < coll) return `vault holds ${inXlm ? vault.xlm : usdc}, collateral ${coll} needed`;
-    usdc = usdc - (inXlm ? 0n : coll) + q.premium;
   } else {
     if (usdc < q.premium) return `vault holds ${usdc}, premium ${q.premium} needed`;
-    usdc -= q.premium;
   }
-  return usdc < MAKER_MIN_USDC ? `vault would keep ${usdc} USDC free, ${MAKER_MIN_USDC} required` : null;
+  return null;
 }
 
 /** checkOpenQuote for liveAggregator: reads the maker's vault and the legs' strikes from the contract. */

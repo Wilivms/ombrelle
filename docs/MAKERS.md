@@ -2,21 +2,27 @@
 
 Ombrelle is an RFQ venue. A taker (a wallet, the app or the protection agent) asks every registered maker for a price. Each maker answers with a quote it signs off-chain, and the taker fills the best one on-chain with `fill_rfq`. The maker never sends a transaction to trade. It pre-funds a **vault** inside the market contract, and the contract moves premium and collateral from that vault when one of its quotes is filled.
 
-This page is the whole contract between a maker and the venue. A working ~50-line maker is in [`examples/maker-min/`](../examples/maker-min/maker.ts), and it has been filled on testnet ([tx `6d8203bb…`](https://stellar.expert/explorer/testnet/tx/6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf)).
+This page is the whole contract between a maker and the venue. Registration is **open**: anyone with 100 USDC can join, with no permission from us. A working maker that does everything in one command is in [`examples/maker-min/`](../examples/maker-min/maker.ts) (section 7). **The makers running today are all ours** (section 6), including the first one that registered itself.
 
 ## 1. Steps
 
 1. **Two ed25519 keys.**
-   - A Stellar account (the *maker address*) owns the vault and signs deposits and withdrawals.
+   - A Stellar account (the *maker address*) owns the vault and signs deposits, withdrawals and its registration.
    - A *quote key* signs quotes. It can be the same key (as in maker-min) or a separate hot key (as for the makers we run), so that the vault key can stay cold.
-2. **Registration.** The market admin calls `register_maker(maker, pubkey)`, where `pubkey` is the 32-byte raw ed25519 quote key. For now, registration is admin-gated (see [Trust assumptions](architecture.md#trust-assumptions)).
-   - Rotating the quote key is the same call with a new key.
-   - `remove_maker(maker)` deactivates the maker. Its open positions still settle, and its vault can still be withdrawn.
-3. **Vault funding.** Deposit with `maker_deposit` (section 4).
-4. **Run an RFQ endpoint** that implements section 3.
-5. **Get listed.** Add an entry to [`deployments/makers.json`](../deployments/makers.json) with your id, name, operator, address, `rfq_url` and a one-line strategy.
-   - The aggregator and the indexer read this file.
-   - An entry is used **only if** the contract holds an active quote key for that address. The aggregator verifies every signature against that on-chain key, never against anything in the file. The file can add an endpoint, never a key.
+2. **Vault funding.** Deposit at least **100 USDC** with `maker_deposit` (section 4). Deposits are accepted before you register.
+3. **Run an RFQ endpoint** that implements section 3, on a public **https** URL on port 443.
+4. **Register yourself**, in one transaction signed by the maker address:
+   ```bash
+   stellar contract invoke --network testnet --source <maker> --id $MARKET -- \
+     join_as_maker --maker <G...> --quote_key <32-byte hex ed25519 public key> --rfq_url https://quotes.example.com
+   ```
+   - It needs 100 USDC **free** in your vault (`MAKER_MIN_USDC`), and the URL must be `https://`, printable ASCII, at most 128 bytes.
+   - The 100 USDC is checked when you join and when you withdraw USDC: while listed, a withdrawal must leave 100 USDC free (`MakerBondTooLow`, #32); `leave_as_maker` first to take everything. **Fills never check it**: writing options with all of it, or being traded against, never refuses a fill or removes you. It isn't a fee, and nothing slashes it.
+   - Calling it again rotates your key and URL. `leave_as_maker(maker)` unregisters you: your open positions still settle and pay, and the whole vault can be withdrawn.
+   - You can't overwrite a maker the admin registered (`AlreadyMaker`, #30). If the admin removed you with `remove_maker`, you can't rejoin or deposit by yourself (`MakerBanned`, #29).
+5. **You are discovered from the chain.** The indexer reads your `maker_joined` event. Within a minute the gateway reads your key and URL back from the contract (`maker_key`, `maker_url`) and starts asking you, with the rules in section 3. Nothing to file with us.
+
+The makers we run are admin-registered (`register_maker`) and listed in [`deployments/makers.json`](../deployments/makers.json) with a name and a strategy. That file can add an endpoint, never a key: every signature is verified against the key the contract holds.
 
 ## 2. Quote format and signing
 
@@ -97,6 +103,14 @@ A 422 counts as a healthy answer.
   - its signature verifies against your **on-chain** key.
 - **Dropped answers.** Anything else is dropped with a reason.
 - **Cooldown.** A timeout, a transport error or a forged answer (bad signature, wrong maker or wrong market) puts the maker on a **30 s cooldown**, so one slow maker cannot slow every request.
+- **Self-registered makers** ([`shared/src/openmakers.ts`](../shared/src/openmakers.ts)) are treated as hostile until they answer correctly:
+  - your URL is fetched only over https on port 443, and every address its host resolves to must be public (no private, loopback, link-local or internal range). The connection goes to the address that was checked;
+  - redirects: only 307/308, at most 2, each checked again;
+  - **1.5 s** for the whole exchange, responses up to **16 KiB**, `content-type: application/json`;
+  - any failure or invalid answer starts a cooldown that **doubles** each time (30 s up to 15 min);
+  - each RFQ asks at most **4** self-registered makers, picked at random among the healthy ones (the team's makers are always asked);
+  - after the usual checks, your quote is dropped if your vault can't back it: the collateral for a fill you write, or the premium you pay;
+  - your `pricing` object is not shown to takers.
 - **Ranking.** Valid quotes are ranked best first: lowest premium for a buying taker, highest for a selling taker.
   - **Ties** go to the quote valid longer (more time to fill), then to the maker id in alphabetical order. Arrival order never matters.
 - **Result.** It returns all valid quotes, the winner, the dropped makers, and a one-line `why`, such as `Mistral won: lowest premium 0.2671 USDC of 3 valid quote(s) vs Ombrelle Reference 0.2790, Sirocco 0.3085`.
@@ -136,25 +150,34 @@ At expiry, anyone can call `settle` and then `claim`, and the keeper does both. 
 - **A signed quote is a firm offer** until `valid_until`. Any taker it names (or anyone, if `taker` is null) can fill it once. Keep TTLs short, and check your vault before signing: a fill that your vault can't cover fails on-chain.
 - **The settlement price is the oracle guard's,** not yours: the median of independent feeds with a TWAP, deviation checks and documented fallbacks ([architecture](architecture.md#oracle_guard-as-built)). You carry the basis between your hedge venue and that price.
 - **Admin powers** (pause, upgrade, test-mode series, maker removal) are listed in [Trust assumptions](architecture.md#trust-assumptions).
-- **Testnet resets** wipe everything. On a reset, the admin redeploys and re-registers the makers in `makers.json` (`scripts/deploy.sh`), and you re-fund your vault.
+- **Testnet resets** wipe everything. On a reset, the admin redeploys and re-registers the makers in `makers.json` (`scripts/deploy.sh`); a self-registered maker runs maker-min (or its own setup) again.
 
 ## 6. The makers we run (testnet)
 
-All are **operated by the Ombrelle team** to show competition. Each has its own keys, its own vault and its own pm2 process (`pm2 ls`).
+All are **operated by the Ombrelle team** to show competition, including the first self-registered one. Each has its own keys and its own vault.
 
 | id | name | strategy | port |
 |---|---|---|---|
 | `reference` | Ombrelle Reference | GARCH+SVI smile (XLM), Deribit SVI (BTC), Black-76; delta hedged on Noether | 8783 |
 | `mistral` | Mistral | same model, 0.6× spread, 0.25× inventory caps, unhedged | 8785 |
 | `sirocco` | Sirocco | BTC-focused: 0.5× spread on BTC, 2× on XLM, smaller caps, unhedged | 8786 |
-| `maker-min` | maker-min (example) | fixed 80 % vol, mid ± 15 % ([examples/maker-min](../examples/maker-min/maker.ts)); registered but `enabled: false` | 8787 |
+| `maker-min` | maker-min (example, 2026-12-17) | fixed 80 % vol, mid ± 15 %; admin-registered, `enabled: false` (kept for its fill proof) | 8787 |
+| `open-…` | maker-min run of 2026-12-22 | the same example, **self-registered** with `join_as_maker` through a temporary tunnel from our Mac (MAKER_RUN) | tunnel |
 
 A strategy is a `spread_mult` / `cap_mult` per asset in `makers.json`, applied by the quoter (`MAKER_ID=<id> python -m ombrelle_quoter.server`). Live state is at `GET /makers` on the indexer: on-chain key, vault balances, fills and premium volume (test-mode excluded).
 
-## 7. Run the example
+## 7. Run the example: from nothing to quoting in one command
 
 ```bash
-MAKER_SECRET=S... PORT=8787 node examples/maker-min/maker.ts   # or with the ombrelle-mmin identity in the stellar keystore
-curl -s -X POST localhost:8787/rfq -d '{"instrument":{"type":"Put","legs":[39]},"side":"buy","size":"100"}'
-ONLY=maker-min node scripts/rfq-fill.ts Put 39 buy 100          # fill it on testnet through the aggregator
+cloudflared tunnel --url http://localhost:8787                 # or any https endpoint that reaches port 8787
+node examples/maker-min/maker.ts https://<your-host>          # in a second terminal
 ```
+
+The script:
+1. creates a key (`examples/maker-min/.maker-secret`, mode 0600, git-ignored; `MAKER_SECRET` overrides) and prints only its public address;
+2. gets test funds: friendbot XLM, a USDC trustline, then XLM → USDC on the testnet DEX (`SWAP_XLM`, default 500);
+3. deposits the USDC and 3,000 XLM (for covered calls) into its vault;
+4. calls `join_as_maker` with its key and your URL;
+5. serves `POST /rfq` and `GET /health` on `PORT` (default 8787).
+
+Every step is skipped when already done, so running it again just serves. Within a minute the public gateway asks it for quotes (`POST /api/rfq`), and it shows in `GET /api/makers` with `self_registered: true`.

@@ -92,7 +92,7 @@ pub enum Error {
     AlreadyMaker = 30,
     /// The RFQ URL is not `https://…` or is longer than [`MAX_RFQ_URL_LEN`].
     InvalidUrl = 31,
-    /// A self-registered maker's free USDC would fall under [`MAKER_MIN_USDC`].
+    /// Joining with, or withdrawing USDC to, less than [`MAKER_MIN_USDC`] free.
     MakerBondTooLow = 32,
 }
 
@@ -491,7 +491,10 @@ fn add_balance(env: &Env, maker: &Address, token: &Address, delta: i128) -> Resu
     Ok(bal)
 }
 
-/// A self-registered maker must keep [`MAKER_MIN_USDC`] free in its vault.
+/// A self-registered maker's USDC withdrawal must leave [`MAKER_MIN_USDC`] free.
+/// Fills never check it: locking collateral or paying a premium the maker signed
+/// for is normal trading and never refuses a fill or de-registers a maker; whether
+/// a quote is fillable is decided by the vault balance alone (E18).
 fn ensure_bond(env: &Env, cfg: &MarketConfig, maker: &Address) -> Result<(), Error> {
     if env.storage().persistent().has(&DataKey::OpenMaker(maker.clone()))
         && balance_of(env, maker, &cfg.usdc) < MAKER_MIN_USDC
@@ -978,8 +981,11 @@ impl Market {
             return Err(Error::InvalidAmount);
         }
         let bal = add_balance(&env, &maker, &token, -amount)?;
-        // a self-registered maker leaves first to go under the minimum
-        ensure_bond(&env, &config(&env), &maker)?;
+        // a self-registered maker leaves first to take its USDC under the minimum
+        let cfg = config(&env);
+        if token == cfg.usdc {
+            ensure_bond(&env, &cfg, &maker)?;
+        }
         transfer(
             &env,
             &token,
@@ -1067,7 +1073,6 @@ impl Market {
 
         if matches!(quote.side, Side::TakerSellsLong | Side::TakerBuysBack) {
             tokens::secondary_fill(&env, &cfg, &taker, &quote)?;
-            ensure_bond(&env, &cfg, &quote.maker)?;
             return Ok(0);
         }
 
@@ -1138,7 +1143,6 @@ impl Market {
                 (quote.maker.clone(), taker.clone())
             }
         };
-        ensure_bond(&env, &cfg, &quote.maker)?;
 
         let id = next_id(&env, &DataKey::NextPosition);
         let pos = Position {

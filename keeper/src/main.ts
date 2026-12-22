@@ -93,6 +93,7 @@ if (process.env.LIFETIME !== "0") {
       ...DEFAULT_LIFETIME,
       keepUntil: process.env.LIFETIME_KEEP_UNTIL ? Date.parse(process.env.LIFETIME_KEEP_UNTIL) / 1000 : DEFAULT_LIFETIME.keepUntil,
       maxStepXlm: Number(process.env.LIFETIME_MAX_STEP_XLM ?? DEFAULT_LIFETIME.maxStepXlm),
+      everySecs: Number(process.env.LIFETIME_EVERY_SECS ?? DEFAULT_LIFETIME.everySecs),
     },
   };
 }

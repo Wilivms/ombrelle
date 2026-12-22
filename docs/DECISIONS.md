@@ -533,3 +533,29 @@ Decisions taken alone during this run. Cite them as "E1"…
 ### E17. Contract lifetime bought while rent was low (2026-12-22, 19:05 UTC)
 - Testnet rent fell back from about 5,900 XLM a day to about 7 for everything the product calls. `ExtendFootprintTTL` is permissionless, so every code and instance entry was extended to **2027-03-15** from a throwaway friendbot account, for 375 XLM in total (`node scripts/lifetime.ts --source <key> --keep-until 2027-03-15 --min-days 90 --apply`).
 - The keeper still covers what is created later (new option tokens), and the gateway still sponsors fees up to 4,000 XLM a transaction, in case rent rises again.
+
+### E18. Open maker registration (2026-12-22)
+- **What:** `join_as_maker(maker, quote_key, rfq_url)` and `leave_as_maker(maker)` on the market, signed by the maker. Joining needs **100 USDC free** in the maker's vault (`MAKER_MIN_USDC`). The URL is stored on-chain: `https://` only, printable ASCII, at most 128 bytes. Events: `maker_joined {maker, pubkey, rfq_url}` and `maker_left {maker, banned}`, plus the existing `maker` event, so key consumers need nothing new.
+- **The bond is an entry ticket, not a trading limit.** It is checked when joining (100 USDC free) and on USDC withdrawals, which must leave 100 USDC free while the maker is listed (`MakerBondTooLow`, #32); leaving first releases it. **Fills never check it.** A first version re-checked 100 USDC free after every fill: a maker that joined with exactly 100 USDC could not make its first trade, and every fill against it ate into what it could still write. Normal trading must never block or remove a maker, so the check was dropped from fills before the upgrade. Whether a quote can be filled depends only on the vault: collateral to lock, or premium to pay. A maker that loses money at settlement stays registered with a smaller vault; the gateway then stops asking it for quotes the vault can't back. There is no per-maker locked-collateral counter on-chain (existing positions have none), so "free plus locked" is not computed. The bond isn't slashable. Its job is to make spam cost something, not to insure takers (collateral already does that: every position is fully collateralised).
+- **A maker can only affect itself:**
+  - the key and URL are stored under the maker's own address and need its signature;
+  - an admin-registered maker can't be overwritten (`AlreadyMaker`, #30);
+  - vaults are per address and only their owner withdraws;
+  - a quote verifies only against the key of the maker it names;
+  - settlement and claims never read the maker registry, so leaving or being removed blocks nothing (tests in `contracts/market/src/test/makers.rs`).
+- **Admin safety action:** `remove_maker` now also bans the address (`MakerBanned`, #29). A removed maker can't rejoin or deposit by itself. Only `register_maker` by the admin lifts the ban. Its vault and positions are untouched.
+- **Existing makers unchanged:** admin-registered makers have no bond and no URL on-chain, `register_maker` keeps its signature, and the quote digest is unchanged (pinned by `existing_makers_and_the_quote_digest_are_unchanged` and the Python/TS vectors).
+- **Discovery:**
+  - the indexer stores `maker_joined` / `maker_left` events in `open_makers` and lists active ones at `GET /makers?open=1`;
+  - every minute, the gateway re-reads each listed maker's `maker_key` and `maker_url` from the contract and uses those, never the indexer's copy.
+- **Hostile URLs** (`shared/src/openmakers.ts`):
+  - https on port 443 only;
+  - every DNS answer must be a public unicast address, and the connection goes to the address that was checked;
+  - 307/308 redirects only, at most 2, each checked the same way;
+  - 1.5 s for the whole exchange, 16 KiB cap, JSON only;
+  - the cooldown doubles per failure (30 s up to 15 min);
+  - at most 4 self-registered makers are asked per RFQ, picked at random among healthy ones. The team's makers are always asked.
+  - a stranger's `pricing` blob is not relayed, and the gateway never proxies its other paths.
+- **Unbacked quotes are dropped** before ranking. The gateway reads the maker's vault and the legs' strikes from the contract and mirrors the fill: the collateral to lock, or the premium to pay, must be in the vault. Without this check, a stranger could win every RFQ with a price it can't honour and make the taker's fill fail.
+- **Retention (E16 applied):** this upgrade also brings positions and series down to expiry + **14 days** (`RETENTION_AFTER_EXPIRY_LEDGERS`). The guard was rebuilt on Linux from the same source and was not otherwise changed, so its `PERSISTENT_TTL` stays at 120 days.
+- **Rejected:** a slashable bond (nothing to slash against: collateral already covers every payout; slashing would need a judge), and an allow-list via governance (out of scope for the deadline).

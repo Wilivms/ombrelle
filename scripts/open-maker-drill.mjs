@@ -40,6 +40,8 @@ const s = invoke("ombrelle-admin", d.market, "list_test_series", { underlying: 0
 log(`test series ${s.result}`, s);
 const fill = quoteAndFill({ instrument: { Put: s.result }, side: "TakerBuys", size: 100, premium: 0.5, maker: me, signerId: id });
 log(`its quote filled: position ${fill.positionId}`, fill);
+if (invoke(id, d.market, "maker_url", { maker: me }, { send: "no" }).result !== url) throw new Error("no longer a maker after a fill");
+console.log("still a maker after the fill (fills never check the bond)");
 
 const vault = () => BigInt(invoke(id, d.market, "maker_balance", { maker: me, token: d.usdc }, { send: "no" }).result);
 const free = vault();

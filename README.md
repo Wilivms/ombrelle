@@ -41,7 +41,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
 | **Someone with a view on the price** | Buys a call spread | A gain if XLM or BTC rises, with a known maximum loss |
-| **A market maker** | Runs a small server that signs quotes ([guide](docs/MAKERS.md), [50-line example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
+| **A market maker** | Joins by itself with 100 USDC and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
 On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)).
@@ -102,7 +102,7 @@ flowchart LR
 ```
 
 ### A trade
-1. The site asks for a price. The gateway sends the request to every maker at once and waits at most 1.5 s ([`shared/src/rfq.ts`](shared/src/rfq.ts)).
+1. The site asks for a price. The gateway sends the request to every maker at once and waits at most 1.5 s ([`shared/src/rfq.ts`](shared/src/rfq.ts)). Makers that registered themselves on-chain (`join_as_maker`) are found from the chain's events and asked too, under strict rules for their URL ([`shared/src/openmakers.ts`](shared/src/openmakers.ts)).
 2. Each maker signs its quote off-chain (ed25519): option, side, size, price, expiry, nonce. The gateway checks each signature against the key the **contract** holds for that maker, then ranks the quotes.
 3. You sign once. [`fill_rfq`](contracts/market/src/lib.rs) checks the maker's signature, the deadline and the nonce, then moves premium and collateral and mints the option, all in one transaction. A quote can be filled once.
 
@@ -304,7 +304,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
   - upgrade `market` and `oracle_guard`;
   - pause new fills (settlement and claims keep working while paused);
   - list TEST MODE series (flagged on-chain, excluded from every user-facing stat, never quoted);
-  - register, rotate and remove market-maker keys. **Maker registration is admin-gated for now**, and all registered makers are operated by us. Roadmap: permissionless registration with a slashable bond;
+  - register, rotate and remove market-maker keys. A removed maker can't rejoin by itself. **Registration is also open:** any maker with 100 USDC free in its vault can `join_as_maker` (DECISIONS E18);
   - change oracle sources and parameters.
 - **Admin cannot:** move collateral, set a settlement price, or touch a maker's vault.
 - **For mainnet:** a multisig behind a timelock longer than the listing horizon, a guardian-only pause, and the test-mode and upgrade entry points removed.
@@ -313,7 +313,8 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 
 ## Known limits
 - **Testnet only, not audited.** The USDC and the options have no value.
-- **We run all the makers.** Reference, Mistral and Sirocco compete on price with separate keys and vaults, but they share an operator and a model. A new maker needs the admin to register its key.
+- **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min run from our Mac. They compete on price with separate keys and vaults, but they share an operator. No outside maker has joined yet.
+- **The 100 USDC bond isn't slashable.** It prices spam: a listed maker can't withdraw it, but it can trade with it, so it never blocks a fill. Takers are protected by full collateral, not by the bond.
 - **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys, sells and rolls; it doesn't exit early.
@@ -338,7 +339,7 @@ docs/        architecture, decisions, API, makers, calibration, deployment, stat
 ```
 
 ## Roadmap
-- Permissionless maker registration with a slashable USDC bond, then makers we don't run.
+- Makers we don't run, now that registration is open; a bond slashable for provable on-chain faults.
 - Mainnet governance: a multisig behind a timelock longer than the listing horizon.
 - An external audit.
 - A second hedge venue (Zenex) once it has a testnet.

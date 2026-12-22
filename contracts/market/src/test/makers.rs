@@ -206,37 +206,92 @@ fn a_maker_cannot_use_another_makers_vault() {
 }
 
 #[test]
-fn a_vault_under_the_minimum_blocks_only_that_maker() {
+fn joined_with_exactly_100_usdc_is_filled_and_stays_a_maker() {
     let m = setup();
-    let (b, kb) = m.open_maker(31, 150 * S);
+    let (b, kb) = m.open_maker(31, MAKER_MIN_USDC);
     let id = m.put(1_000_000);
-    // writing 1000 XLM of 0.10 puts locks 100 USDC: 150 - 100 + 1 < 100
+    // writing 1000 XLM of 0.10 puts locks all 100 USDC; the 1 USDC premium is all that is free
+    let pos = m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
+        .unwrap()
+        .unwrap();
+    assert_eq!(m.market.position(&pos).collateral, 100 * S);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), S);
+    assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)), "still a maker");
+    assert_eq!(m.market.maker_url(&b), Some(url(&m, URL)));
+    // and it keeps trading within what its vault can pay
+    let q = m.quote(Instrument::Put(id), Side::TakerSells, 10 * S, S / 2);
+    assert!(m.try_fill_as(&b, &kb, q).is_ok());
+    // a quote the vault cannot back fails for that fill only, the maker stays
     let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
-    assert_eq!(m.try_fill_as(&b, &kb, q), Err(Ok(Error::MakerBondTooLow)));
-    // buying from the taker pays the premium out of the vault: same rule
-    let q = m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, 51 * S);
-    assert_eq!(m.try_fill_as(&b, &kb, q), Err(Ok(Error::MakerBondTooLow)));
-    let q = m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, 50 * S);
-    assert!(m.try_fill_as(&b, &kb, q).is_ok(), "down to exactly 100 USDC");
-    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), MAKER_MIN_USDC);
-    // withdrawals below the minimum need leave_as_maker first
+    assert!(m.try_fill_as(&b, &kb, q).is_err());
+    assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)));
+    // a deposit tops it up: no re-join needed
+    fund(&m, &b, 200 * S);
+    let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
+    assert!(m.try_fill_as(&b, &kb, q).is_ok());
+}
+
+#[test]
+fn a_rival_trading_against_a_maker_cannot_remove_it() {
+    let m = setup();
+    let (b, kb) = m.open_maker(32, 150 * S);
+    let (rival, _) = m.open_maker(33, 1_000 * S);
+    StellarAssetClient::new(&m.env, &m.usdc.address).mint(&rival, &(1_000 * S));
+    let id = m.put(1_000_000);
+    let fill_by_rival = |q: Quote| {
+        let mut q = q;
+        q.maker = b.clone();
+        m.market.try_fill_rfq(&rival, &q, &m.sign_with(&kb, &q))
+    };
+    // small trades, both directions, until B's free USDC is gone
+    for _ in 0..14 {
+        assert!(fill_by_rival(m.quote(Instrument::Put(id), Side::TakerBuys, 100 * S, S / 10)).is_ok());
+    }
+    assert!(fill_by_rival(m.quote(Instrument::Put(id), Side::TakerSells, 10 * S, S / 10)).is_ok());
+    assert!(m.market.maker_balance(&b, &m.usdc.address) < MAKER_MIN_USDC);
+    // B is still registered with its key and URL, and its next quote that fits still fills
+    assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)));
+    assert_eq!(m.market.maker_url(&b), Some(url(&m, URL)));
+    assert!(m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 10 * S, S / 100))
+        .is_ok());
+    // the rival's own standing is unchanged too
+    assert!(m.market.maker_key(&rival).is_some());
+}
+
+#[test]
+fn a_usdc_withdrawal_under_the_minimum_needs_leaving_first() {
+    let m = setup();
+    let (b, kb) = m.open_maker(34, 150 * S);
+    StellarAssetClient::new(&m.env, &m.xlm.address).mint(&b, &(500 * S));
+    m.market.maker_deposit(&b, &m.xlm.address, &(500 * S));
     assert_eq!(
-        m.market.try_maker_withdraw(&b, &m.usdc.address, &1),
+        m.market.try_maker_withdraw(&b, &m.usdc.address, &(50 * S + 1)),
         Err(Ok(Error::MakerBondTooLow))
     );
-    // the other makers are unaffected
-    assert!(m
-        .try_fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
-        .is_ok());
-    m.market.maker_withdraw(&m.maker, &m.usdc.address, &(400_000 * S));
-    // after leaving, everything can be withdrawn
-    m.market.leave_as_maker(&b);
+    m.market.maker_withdraw(&b, &m.usdc.address, &(50 * S));
+    // XLM is not the bond
+    m.market.maker_withdraw(&b, &m.xlm.address, &(500 * S));
+    // once collateral is locked, free USDC under 100 stays until B leaves
+    let id = m.put(1_000_000);
+    let pos = m
+        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 500 * S, S))
+        .unwrap()
+        .unwrap();
     assert_eq!(
-        m.market
-            .maker_withdraw(&b, &m.usdc.address, &MAKER_MIN_USDC),
-        0
+        m.market.try_maker_withdraw(&b, &m.usdc.address, &S),
+        Err(Ok(Error::MakerBondTooLow))
     );
-    assert_eq!(m.usdc.balance(&b), MAKER_MIN_USDC);
+    // other makers are unaffected
+    m.market.maker_withdraw(&m.maker, &m.usdc.address, &(1_000 * S));
+    m.market.leave_as_maker(&b);
+    let free = m.market.maker_balance(&b, &m.usdc.address);
+    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &free), 0);
+    // its open position still settles and pays the writer's share into the vault
+    m.settle_at(11_000_000_000_000);
+    m.market.claim(&pos);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 50 * S);
 }
 
 #[test]

@@ -149,6 +149,23 @@ test("keeper short of XLM: hourly retries, the step is paid within the hour of a
   assert.equal(k.state.lifetime!.targets[0].alert ?? null, null);
 });
 
+test("the rent in the report is at most an hour old: a price drop shows within the hour", async () => {
+  const c = fake();
+  c.live.delete("cc");
+  c.rate.set("aa", 5876); // yesterday's spike
+  const chain = new FakeChain();
+  const k = new Keeper(chain, new FakePyth(chain), DEFAULT_CONFIG, emptyState(), () => {});
+  k.lifetime = { chain: c, targets: async () => TARGETS.slice(0, 1), cfg: DEFAULT_LIFETIME };
+  let t = T0;
+  const at = async (dt: number) => { t += dt; c.t = t; chain.now = t; await k.tick(t); };
+  await at(0);
+  assert.equal(Math.round(k.state.lifetime!.targets[0].rent_per_day_xlm!), 5876);
+  c.rate.set("aa", 7);
+  await at(3600);
+  assert.equal(Math.round(k.state.lifetime!.targets[0].rent_per_day_xlm!), 7);
+  assert.equal(k.state.lifetime!.checked_at, t);
+});
+
 test("an upgrade (new code hash) is picked up within 10 minutes, not at the next daily pass", async () => {
   const c = fake();
   c.live.delete("cc");

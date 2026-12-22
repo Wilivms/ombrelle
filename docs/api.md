@@ -20,8 +20,8 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 |---|---|
 | `GET /api/status` | aggregated health of every service, last settlement (sources + median), next expiry, makers online, fund runway (below) |
 | `GET /api/indexer/<health\|series\|expiries\|positions\|settlements\|stats\|makers\|custodians\|quoter\|tokens\|exits\|redemptions>[/…]` | the indexer API of this file, same query parameters |
-| `GET /api/makers`, `GET /api/makers/:id/<health\|book\|model\|surface>` | maker registry + live health, and each maker's read endpoints |
-| `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every maker, verifies each signed quote against the maker's on-chain key, returns `winner`, `quotes`, `dropped`, `why` |
+| `GET /api/makers`, `GET /api/makers/:id/<health\|book\|model\|surface>` | maker registry + live health (the team's makers, then self-registered ones with `self_registered: true`), and the read endpoints of **the team's** makers (a self-registered maker's paths are never proxied: `404`) |
+| `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every team maker plus up to 4 self-registered ones, verifies each signed quote against the maker's on-chain key, drops a self-registered maker's quote its vault can't back, returns `winner`, `quotes`, `dropped`, `why` |
 | `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
 | `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed, plus the deployment of a passkey smart account (`createContractV2` of the Smart Account Kit WASM only) |
 | `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source and a fee of 0 |
@@ -70,7 +70,10 @@ Cached 15 s.
   "services": { "gateway": {"ok": true}, "indexer": {"ok": true, "latest_ledger": 6313052, "last_ingest": 1797588917, "latency_ms": 12},
                 "keeper": {"ok": true, "last_tick_age_s": 14}, "agent": {"ok": true, "active_policies": 4, "last_cycle": "..."} },
   "makers_online": "3/3",
-  "makers": [ {"id": "reference", "name": "Ombrelle Reference", "address": "G...", "enabled": true, "online": true, "degraded": true, "latency_ms": 90, "error": null} ],
+  "open_makers": { "listed": 1, "online": 1 },
+  "makers": [ {"id": "reference", "name": "Ombrelle Reference", "address": "G...", "enabled": true, "online": true, "degraded": true, "latency_ms": 90, "error": null, "self_registered": false},
+              {"id": "open-gcqzxm4ab", "name": "abc.trycloudflare.com (self-registered)", "address": "G...", "enabled": true, "online": true, "degraded": null, "latency_ms": null,
+               "error": null, "self_registered": true, "rfq_url": "https://abc.trycloudflare.com", "last_ok_at": "...", "failures": 0, "cooling_down_until": null} ],
   "last_settlement": { "asset": "XLM", "expiry": 1797580800, "price": "0.11730903000000", "rule": "median", "used": [ {"source": "reflector_cex", "price": "...", "ts": 1797580800} ], "rejected": [], "tx_hash": "..." },
   "next_expiry": { "asset": "XLM", "expiry": 1797667200, "expiry_iso": "2026-12-19T08:00:00.000Z", "series": 16 },
   "runway": { "computed_at": "...", "target": "2027-01-31T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [],
@@ -89,6 +92,7 @@ Cached 15 s.
                                  "rent_per_day_xlm": 2009.4, "done": false, "last_extension_tx": "956c3662…", "alert": null } ] }
   ```
 - `ok` is true when every service is up and the runway reaches the target.
+- `makers_online` counts the team's makers only. Self-registered makers (`join_as_maker`, DECISIONS E18) are in `makers` with `self_registered: true` and counted in `open_makers`, and they never make `ok` false. Their `online` is the RFQ aggregator's own view, because the gateway never probes a stranger's URL: answered within the last 15 min and not cooling down. A maker that hasn't been asked yet shows `online: false` and `last_ok_at: null`.
 - Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
 
 The sections below describe each service's own API (local ports in development).
@@ -249,7 +253,17 @@ Every maker, from the off-chain registry ([`deployments/makers.json`](../deploym
   "fills": 1, "open_positions": 1, "premium_volume_usdc": "0.2670874", "last_fill_at": "...", "test_fills_excluded": 0 } ],
   "excludes_test_mode": true }
 ```
-`verified` means the maker is in the config **and** the contract holds an active quote key for it. A maker registered on-chain but missing from the config is listed with `id: null`. The RFQ aggregator reads the key with a live `maker_key` call, not from this endpoint.
+`verified` means the contract holds an active quote key for the maker **and** either the maker is in the config or it registered itself and is still active. A maker registered on-chain by the admin but missing from the config is listed with `id: null`. The RFQ aggregator reads the key with a live `maker_key` call, not from this endpoint.
+
+**Self-registered makers** (`join_as_maker`, DECISIONS E18) come from the `maker_joined` and `maker_left` events. Each one adds these fields to the entry above:
+```json
+{ "id": "open-gcqzxm4ab", "name": "abc.trycloudflare.com (self-registered)", "operator": "self-registered (join_as_maker)",
+  "rfq_url": "https://abc.trycloudflare.com", "enabled": true, "strategy": null,
+  "self_registered": true, "banned": false, "joined_at": "2026-12-22T...", "verified": true }
+```
+- `id` is `open-` + the first 5 and last 4 characters of the address, lower case. `name` is the URL's host. Nothing a maker writes besides its URL is shown.
+- `rfq_url` is `null` once the maker has left or been removed. `banned: true` means the admin removed it.
+- `GET /makers?open=1` is the gateway's discovery list: active self-registered makers only, as `{ "makers": [ { "id", "name", "address", "pubkey", "rfq_url", "joined_at", "updated_at" } ] }`. The gateway re-reads the key and URL from the contract before using them.
 
 ## Makers (quoter): `http://localhost:8783`, `:8785`, `:8786`
 Each maker is one process of the same server (`quoter/`, Python 3.12, FastAPI), selected by `MAKER_ID` from `deployments/makers.json`. The port comes from the entry's `rfq_url` (or `QUOTER_PORT`). The HTTP contract every maker implements, ours or not, is in [MAKERS.md](MAKERS.md#3-rfq-http-contract). Below, `8783` is the reference maker. Quotes are signed by the maker's quote key and are valid for **30 s**. CORS is `*`.

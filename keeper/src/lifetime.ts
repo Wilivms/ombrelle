@@ -49,7 +49,8 @@ export const DEFAULT_LIFETIME: LifetimeConfig = {
   minDays: 4,
   stepDays: 3,
   maxStepXlm: 25_000,
-  everySecs: DAY,
+  // re-priced hourly: testnet rent moves by 100x in a day, and /api/status shows this report
+  everySecs: 3600,
 };
 
 export interface TargetStatus {

@@ -16,6 +16,7 @@ Please use **GitHub private vulnerability reporting**: <https://github.com/Wiliv
 | Anyone | call every permissionless entry point (`list_series`, `record_fixing`, `submit_pyth`, `finalize`, `settle_*`, `claim`, `extend_ttl`), order and time transactions, deploy look-alike contracts, call the public gateway | move anyone's funds, change a settlement price, fill a quote that wasn't signed for them, block settlement or claims |
 | Taker (user, smart account) | fill a signed quote, claim its positions | fill twice with one quote, pay less than the quote, lock less collateral than max loss |
 | Market maker | sign quotes, deposit and withdraw its vault | quote from another maker's vault, withdraw locked collateral |
+| Self-registered maker (anyone with 100 USDC) | `join_as_maker` / `leave_as_maker`, rotate its own key and URL, answer RFQs | replace another maker's key, use another vault, block settlement or claims, rejoin after the admin removed it, make a taker's fill fail by winning with a quote its vault can't back, make the gateway reach a private or internal address |
 | Protection agent | call `fill_rfq` for a user's smart account | exceed the user-signed limits (they are enforced on-chain by `market_limits` + `transfer_to`, not by the LLM), move funds anywhere but the market |
 | Oracle sources | publish prices | settle a series alone (except the documented 24 h degraded rule), with a value older than its max age |
 | Admin key | configure, pause, upgrade, register makers | — **trusted**; see Known limitations |
@@ -48,9 +49,25 @@ The method followed Trail of Bits' `audit-context-building`, `entry-point-analyz
   - Premium and collateral move in the same invocation as the position record.
   - Token addresses come from config, never from the caller (only USDC and native XLM SACs).
 - **TTL and archival.**
-  - Series, positions, open-interest and settlement records are kept alive until expiry + 60 days. Balances get 120 days on each write.
+  - Series, positions, open-interest and settlement records are kept alive until expiry + 14 days (60 days before the 2026-12-22 upgrade, DECISIONS E16). Balances get 120 days on each write.
   - The keeper's daily `extend_ttl` refreshes them, and it alone extends the contracts' code and instances, in short steps (DECISIONS E12). Tests cover TTL extension.
 - **Upgrade.** Admin-gated `update_current_contract`. Storage keys are typed (one `DataKey` enum per contract).
+
+**Open maker registration** (2026-12-22, DECISIONS E18)
+- **Contract.**
+  - `join_as_maker` and `leave_as_maker` `require_auth` the maker they name. Key and URL are stored under that address only.
+  - An admin-registered maker can't be overwritten (`AlreadyMaker`). An address the admin removed is banned from joining and depositing (`MakerBanned`) until the admin registers it again.
+  - The 100 USDC bond is checked when joining and on USDC withdrawals only (`MakerBondTooLow`): a listed maker can't take its USDC under 100 free without leaving first. Fills never check it, so normal trading, including a rival trading against a maker, never refuses a fill or de-registers anyone (tests `joined_with_exactly_100_usdc_is_filled_and_stays_a_maker`, `a_rival_trading_against_a_maker_cannot_remove_it`, `a_usdc_withdrawal_under_the_minimum_needs_leaving_first`).
+  - Settlement and claims never read the maker registry.
+  - Tests: `contracts/market/src/test/makers.rs`, one per property: auth, URL bounds, key replacement, another vault, a vault under the minimum, leaving, removal, pause, digest unchanged.
+- **Gateway** (`shared/src/openmakers.ts`, tests in `shared/test/openmakers.test.ts`).
+  - The URL is fetched only on https:443.
+  - Every DNS answer must be public, and the socket connects to the checked address (no rebinding).
+  - It follows only 307/308 redirects, at most 2, each re-checked.
+  - 1.5 s and 16 KiB limits, JSON only.
+  - Doubling cooldown, at most 4 strangers per RFQ.
+  - Quotes are verified against the on-chain key, then dropped unless the maker's vault backs them.
+  - `/api/makers/:id/*` proxies the team's makers only.
 
 **oracle_guard** (`contracts/oracle_guard`)
 - **Sources.**
@@ -100,8 +117,8 @@ False positives, rejected with evidence:
 
 ## Known limitations
 
-- **The admin key is fully trusted.** It is one ed25519 key (`ombrelle-admin`). It can upgrade both contracts, repoint the oracle sources and the market's `oracle_guard`, pause fills, and register or rotate maker keys, which includes the key that spends a maker's vault. Production would need a multisig or smart account with a timelock on `upgrade`, `set_config` and `register_maker`, plus maker co-signature on key changes.
-- **Maker registration is admin-gated.** Only registered makers' signatures are accepted. The registry is not permissionless.
+- **The admin key is fully trusted.** It is one ed25519 key (`ombrelle-admin`). It can upgrade both contracts, repoint the oracle sources and the market's `oracle_guard`, pause fills, register or rotate maker keys (including the key that spends a maker's vault, by re-registering it), and remove makers. Production would need a multisig or smart account with a timelock on `upgrade`, `set_config` and `register_maker`, plus maker co-signature on key changes.
+- **Open maker registration has no slashing.** Anyone with 100 USDC can join, and the bond only prices spam. Collateral, not the bond, guarantees every payout. A maker can still quote badly or go offline: it only loses its own order flow. **The makers listed at launch are ours** (Reference, Mistral, Sirocco and the maker-min run), which DECISIONS E18 explains.
 - **Oracles are testnet feeds.** Reflector, Chainlink, RedStone and Pyth on testnet are measured to be sparse: Chainlink gaps up to 4.7 h on XLM and 7.8 h on BTC, and no Pyth XLM entitlement. Settlement quality is bounded by them. The 24 h degraded rule relies on Reflector alone.
 - **TEST MODE series.** `list_test_series` lets the admin list off-grid series with short expiries, flagged `test: true`. Indexers and UIs exclude them by default.
 - **Agent pause/cancel/activate.** These go through the gateway with the internal token but no end-user signature. They only stop or start the off-chain agent. What the agent can do is bounded by the on-chain policy, and revoking it on-chain (`remove_context_rule` through `/api/relay`, signed by the user) is authoritative.

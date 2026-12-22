@@ -112,18 +112,20 @@ test("discovery: the indexer says who, the contract says which key and URL", asy
   assert.deepEqual(Object.fromEntries(r.skipped.map((s) => [s.address, s.reason])), { [b]: "no key on chain", [c]: "https only", [d]: "no URL on chain" });
 });
 
-test("vault backing mirrors the contract: collateral first, then 100 USDC must stay free", () => {
+test("vault backing mirrors the contract: collateral or premium must be in the vault; the 100 USDC bond never blocks a fill", () => {
   const S = 10_000_000n;
   const put = (side: number, premium: bigint) => ({ instrument: { type: "Put", legs: [1] }, side, size: 1000n * S, premium });
   // put 0.10 x 1000 XLM locks 100 USDC
   assert.equal(vaultShortfall(put(0, S), [S / 10n], { usdc: 200n * S, xlm: 0n }), null);
-  assert.match(vaultShortfall(put(0, S), [S / 10n], { usdc: 150n * S, xlm: 0n })!, /keep 510000000 USDC free/);
+  // a maker that joined with exactly 100 USDC can write it all
+  assert.equal(vaultShortfall(put(0, S), [S / 10n], { usdc: MAKER_MIN_USDC, xlm: 0n }), null);
+  assert.match(vaultShortfall(put(0, S), [S / 10n], { usdc: MAKER_MIN_USDC - 1n, xlm: 0n })!, /collateral 1000000000 needed/);
   assert.match(vaultShortfall(put(0, S), [S / 10n], { usdc: 50n * S, xlm: 0n })!, /collateral 1000000000 needed/);
-  assert.equal(vaultShortfall(put(1, 50n * S), [S / 10n], { usdc: 150n * S, xlm: 0n }), null);
-  assert.ok(vaultShortfall(put(2, 51n * S), [S / 10n], { usdc: 150n * S, xlm: 0n }));
+  assert.equal(vaultShortfall(put(1, 150n * S), [S / 10n], { usdc: 150n * S, xlm: 0n }), null);
+  assert.match(vaultShortfall(put(2, 151n * S), [S / 10n], { usdc: 150n * S, xlm: 0n })!, /premium 1510000000 needed/);
   const cc = { instrument: { type: "CoveredCall", legs: [1] }, side: 0, size: 1000n * S, premium: S };
-  assert.equal(vaultShortfall(cc, [S / 10n], { usdc: MAKER_MIN_USDC, xlm: 1000n * S }), null);
-  assert.ok(vaultShortfall(cc, [S / 10n], { usdc: MAKER_MIN_USDC, xlm: 999n * S }));
+  assert.equal(vaultShortfall(cc, [S / 10n], { usdc: 0n, xlm: 1000n * S }), null);
+  assert.ok(vaultShortfall(cc, [S / 10n], { usdc: 0n, xlm: 999n * S }));
   const spread = { instrument: { type: "CallSpread", legs: [1, 2] }, side: 0, size: 1000n * S, premium: 0n };
   assert.equal(vaultShortfall(spread, [S / 10n, (S * 12n) / 100n], { usdc: 120n * S, xlm: 0n }), null); // locks 20
 });

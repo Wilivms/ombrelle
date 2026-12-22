@@ -47,7 +47,8 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 - **Option tokens and early exit** (live since 2026-12-22, DECISIONS E8–E9): a fill mints LONG to the holder and SHORT to the writer, SEP-41 tokens specific to the instrument, backed by one collateral pool per instrument. Before expiry the holder can sell LONG to a maker or buy SHORT back through the same signed-quote path (`fill_rfq` with sides `sell_long` / `buy_back`), or burn a LONG+SHORT pair for its collateral (`redeem_pair`). After settlement, `redeem_long` / `redeem_short` (owner-signed, optional muxed `to`) or the permissionless `redeem_for` pay each leg `left × amount / supply`.
 - **Payout to a muxed address (CAP-84, Protocol 30)**: `claim_to(position, to: MuxedAddress)` is the owner-signed variant of `claim`. `to` must be the holder's or writer's own address (`C…`/`G…`), optionally muxed with an id (`W…:id` / `M…:id`), and never the maker. The owner's payout goes through the USDC SAC `transfer` with the muxed `to`, so the SAC event carries `to_muxed_id`. The market also emits `muxed_payout {position, owner, muxed_id, amount, token}`. The other party is paid exactly as by `claim`, and nothing muxed is stored. A custodial smart account thus receives each client's payout like an ordinary tagged deposit.
 - **Storage/TTL**: positions, series and settlements are persistent, kept alive until expiry + 60 days on write; balances for 120 days. No user call pays to extend a contract's code or instance: the keeper does it in short steps (DECISIONS E12).
-- **Admin**: `set_config`, `set_params`, `set_paused` (fills and listing only; claims always work), `register_maker`/`remove_maker`, `upgrade`, `set_admin`. Hand-written, not OZ: see "Divergences" below.
+- **Open maker registration** (live since 2026-12-22, DECISIONS E18): `join_as_maker(maker, quote_key, rfq_url)` signed by the maker, with 100 USDC free in its vault (`MAKER_MIN_USDC`). The URL is stored on-chain (`https://`, ≤ 128 bytes, `maker_url`). `leave_as_maker(maker)` undoes it. The bond is checked when joining and on USDC withdrawals (100 USDC must stay free while listed); fills never check it, so normal trading never blocks or removes a maker. Events: `maker_joined`, `maker_left`, plus the existing `maker`. Settlement and claims never read the registry, so leaving or being removed blocks nothing.
+- **Admin**: `set_config`, `set_params`, `set_paused` (fills and listing only; claims always work), `register_maker`/`remove_maker` (removal also bans self-registration), `upgrade`, `set_admin`. Hand-written, not OZ: see "Divergences" below.
 
 ### oracle_guard (as built)
 `record_fixing` and `finalize` implement the rules below. Extra parameters not in the original design:
@@ -113,13 +114,22 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 - Property tests: put–call parity, monotonicity / convexity in strike, bounds `max(F−K,0)·DF ≤ C ≤ F·DF`, Greeks sign checks.
 
 ### Multi-maker RFQ (as built)
-- **Registry:** [`deployments/makers.json`](../deployments/makers.json) lists each maker's id, name, operator, address, RFQ URL and strategy. An entry is used only if `maker_key(address)` on the market returns a key. The indexer serves the join with vaults and fills at `GET /makers`.
+- **Registry, two sources:**
+  - the team's makers are in [`deployments/makers.json`](../deployments/makers.json) (id, name, operator, address, RFQ URL, strategy). An entry is used only if `maker_key(address)` on the market returns a key;
+  - self-registered makers come from chain events: the indexer stores `maker_joined` / `maker_left` (`GET /makers?open=1`), and the gateway re-reads `maker_key` and `maker_url` from the contract every minute.
+  - The indexer serves both, joined with vaults and fills, at `GET /makers`.
+- **Self-registered makers are hostile until proven otherwise** ([`shared/src/openmakers.ts`](../shared/src/openmakers.ts)):
+  - https:443 only, every DNS answer public, the socket pinned to the checked address;
+  - 307/308 redirects re-checked, at most 2;
+  - 1.5 s, 16 KiB, JSON only;
+  - a cooldown that doubles per failure, at most 4 asked per RFQ;
+  - quotes verified like everyone's, then dropped if the maker's vault can't back them.
 - **Aggregator** (`shared/src/rfq.ts`, used by the agent and `scripts/rfq-fill.ts`):
   - parallel fan-out, 1.5 s timeout per maker;
   - local check of every quote: request match, expiry, maker, market, and the signature against the on-chain key;
   - ranked best first; ties go to the longer validity, then the maker id;
   - 30 s cooldown for makers that time out, fail or forge.
-- **Makers we run:** one quoter process per maker (`MAKER_ID`). Each strategy is a spread and cap multiplier per asset over the same model. The Reference maker is hedged; Mistral (tight, small caps) and Sirocco (BTC-focused) are unhedged, with smaller caps. Third-party makers follow [MAKERS.md](MAKERS.md).
+- **Makers we run:** one quoter process per maker (`MAKER_ID`). Each strategy is a spread and cap multiplier per asset over the same model. The Reference maker is hedged; Mistral (tight, small caps) and Sirocco (BTC-focused) are unhedged, with smaller caps. Third-party makers follow [MAKERS.md](MAKERS.md) and join with `node examples/maker-min/maker.ts <https URL>`. **The first self-registered maker was ours too** (the maker-min run of 2026-12-22).
 
 ### Agent
 > **As built (2026-12-17):** see `docs/DECISIONS.md` C1–C5. Claude Opus 5.5 returns `decision` (policy / clarify / refuse) plus a draft; code validates it; activation checks the on-chain rule A; the executor runs every 5 min.
@@ -188,9 +198,9 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
   - *Mainnet:* the entry point is removed.
 - **Register / remove / rotate market-maker keys** (`register_maker`, `remove_maker`).
   - *Why:* RFQ quotes are verified against the maker's registered ed25519 key, so a leaked key must be revocable.
-  - *Risk:* the admin decides who may make markets (permissioned RFQ). It **cannot** move a maker's vault funds; only the maker can withdraw.
-  - *Today:* registration is **admin-gated**. All four registered makers (Reference, Mistral, Sirocco, maker-min) are operated by the Ombrelle team; they compete on price but are not independent parties.
-  - *Roadmap:* **permissionless registration with a bond**. A maker posts a USDC bond to self-register. The bond is slashable only for provable on-chain faults, never for losing trades, and an unused key can be withdrawn after a cool-down. The admin keeps only an emergency remove.
+  - *Risk:* the admin can still register a maker or remove one (removal bans it from rejoining by itself). Re-registering an existing maker address with another key would let that key spend the maker's vault, which is the trusted-admin limitation in SECURITY.md. A maker that joined by itself can't be overwritten by `join_as_maker`.
+  - *Today:* registration is **open** (`join_as_maker`, 100 USDC free in the vault). The makers listed at launch are **all operated by the Ombrelle team**: Reference, Mistral and Sirocco (admin-registered), and the maker-min run (self-registered). They compete on price but are not independent parties.
+  - *Roadmap:* a slashable bond for provable on-chain faults, and a timelocked multisig admin.
   - *Mainnet (until then):* registration goes through the timelock; removal (a safety action) stays immediate.
 - **Change config / per-asset params** (`set_config`, `set_params`).
   - Covers quote TTL, fill cutoff, listing horizon, size limits and OI caps.
@@ -211,7 +221,7 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
 
 ### Off-chain components
 These cannot move user funds.
-- **Makers (reference, Mistral, Sirocco, any third party):** a maker signs quotes, but a quote only executes if the taker signs the fill. Its maker vault is its own money.
+- **Makers (reference, Mistral, Sirocco, any third party):** a maker signs quotes, but a quote only executes if the taker signs the fill. Its maker vault is its own money. A self-registered maker's URL is only fetched under the hostile-URL rules above, and the gateway never proxies anything else to it.
 - **Maker registry (`deployments/makers.json`) and RFQ aggregator:** the file only lists endpoints and display names. Every quote's signature is checked against the key the **contract** holds for that maker, both by the aggregator before choosing and by `fill_rfq` on-chain. A wrong or malicious entry can hide a maker from the aggregator, but it can't make a forged quote fill. Takers can always fill any validly signed quote directly.
 - **`claim_to`** can only send a payout to the caller's own address (any muxed id). It cannot redirect someone else's payout or a maker's vault credit (`InvalidPayoutAddress`, tested). The keeper leaves accounts listed as self-claiming custodians alone for 24 h after expiry, then claims normally, so no payout can stay stuck.
 - **Keeper:** it holds no special role. Every call it makes (`record_fixing`, `submit_pyth`, `finalize`, `settle_series`, `claim`, `extend_ttl`) is permissionless, so anyone can run one.

@@ -2,6 +2,7 @@ name: tests
 on:
   push: { branches: [main] }
   pull_request:
+  workflow_dispatch:
 permissions: { contents: read }
 concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: true }
 
@@ -51,9 +52,8 @@ jobs:
 
   # Is the code in this repo the code running on testnet? Build with the
   # toolchain the deployed WASM report (Rust 1.100.0, stellar CLI 30.0.1),
-  # SHA-256 compared with deployments/testnet.json. Linux checks market,
-  # oracle_guard, option_token and transfer_to; the market_limits policy was
-  # built on macOS and is immutable, so the macOS job checks it.
+  # SHA-256 compared with deployments/testnet.json for all five contracts.
+  # The deployed hashes are x86_64 Linux builds (this runner).
   verify-build:
     runs-on: ubuntu-latest
     env: { STELLAR_CLI: 30.0.1 }
@@ -62,13 +62,15 @@ jobs:
       - name: Stellar CLI
         run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
       - run: scripts/verify-build.sh
+      # the exact x86_64 builds, for uploading to testnet (kept even if a hash differs)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wasm-x86_64-linux
+          path: |
+            target/wasm32v1-none/release/market.wasm
+            target/wasm32v1-none/release/oracle_guard.wasm
+            contracts/option_token/target/wasm32v1-none/release/option_token.wasm
+            contracts/ombrelle_policy/target/wasm32v1-none/release/market_limits_policy.wasm
+            contracts/ombrelle_policy/target/wasm32v1-none/release/transfer_to_policy.wasm
 
-  verify-build-macos:
-    runs-on: macos-14
-    env: { STELLAR_CLI: 30.0.1 }
-    steps:
-      - uses: actions/checkout@v4
-      - name: Stellar CLI
-        run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-aarch64-apple-darwin.tar.gz" | sudo tar xz -C /usr/local/bin stellar
-      - run: brew list jq >/dev/null 2>&1 || brew install jq
-      - run: scripts/verify-build.sh
