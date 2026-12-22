@@ -506,3 +506,17 @@ Decisions taken alone during this run. Cite them as "E1"…
 - Wiliams approved (2026-12-22) funding new friendbot accounts (testnet only) and merging them into the admin to pay rent.
 - Accounts are created as `ombrelle-fund-N` and merged with account-merge right after funding, a few seconds apart (friendbot rate limits).
 - Every payment is listed in STATUS with its tx hash and fee.
+- **E12 addendum (2026-12-22, from the testnet upgrade):**
+  - A transaction's own fee is a uint32 (max 429.5 XLM). One 3-day step on the market code costs ~6k XLM, so the keeper sends larger steps as a fee-bump: inner fee 0, the int64 `resourceFee` in its Soroban data, paid by the keeper. This is what the stellar CLI does for large uploads.
+  - After an alert (step refused, balance short) the keeper retries hourly.
+  - The gateway tops the keeper up from friendbot every 6 h while its runway is short.
+
+### E15. After tokenisation, the agent's cover is what the account still holds
+- **Problem:**
+  - Once `set_token_wasm` is set, every fill is stored as `tokenized`, and the keeper migrates older positions the same way.
+  - The agent counted only `open` positions, so it would have bought cover again every cycle until the on-chain caps stopped it.
+- **Choice:**
+  - A tokenised position counts for `min(position size, LONG held)` (SHORT for a covered call the account wrote). The balance is allotted to the newest fills first.
+  - Tokens sold back early or sent away stop counting. The agent then rolls for the uncovered part, which is the right behaviour: the owner gave the protection up.
+  - The key is the indexer's `instrument_key` (`Put:12`, `CallSpread:1:2`).
+- **Live sequence:** tokens were enabled on testnet at 16:28 UTC. The agent was powered off ~16:44–16:49 while the fix shipped (ef6de35 from the front session, f8ffc74). There was no duplicate fill.

@@ -100,6 +100,83 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
     - 777e5853 1,250 XLM puts to 12-26 [552b97b5…](https://stellar.expert/explorer/testnet/tx/552b97b5a85ea71274cde924fc3b8b67af042387f0e0eb5b27f626d3b59bc280).
 - **Lifetime (E12):** contract fix + keeper lifetime pass are in f988113, not yet on testnet (the upgrade is step 3). `node scripts/lifetime.ts` prints the current plan.
 
+**2026-12-22 evening: Phase 3 attempt 2, option tokens LIVE on testnet (in-place upgrade)**
+- **Pricing before paying** (`scripts/upgrade-cost.ts`, 15:10 UTC):
+  - uploads: market 12.2k, guard 6.8k, option_token 2.4k XLM;
+  - rent per day: market 1,785, guard 975, token 460 XLM;
+  - total to 2027-02-05: 141.7k XLM.
+  Instead of one long extension, the keeper extends in short steps, so we pay as rent falls or rises.
+- **Local drill** (scripts/drill-local.sh):
+  - steps 1–9 passed: deploy, list, TEST cycle, option tokens end to end.
+  - Step 10 (lifetime) caught two keeper bugs, both fixed (5aa6e7e):
+    - fee read (`feeCharged` is an Int64 in stellar-sdk 17.5);
+    - local RPC needed `allowHttp`.
+  - Step 10 was then re-run on the same chain: real extensions on all 9 entries.
+- **Rollback targets:** market `679a0a490ad55ac49c1faaf1613738ff27a254bc267975c0995d8c4d38fa3d62`, guard `b51d661769edf0b707586f93b4bb0b49ec54f01305b224e792b6129640d404bc`. Both stay on chain until ~2027-02-16.
+- **Before/after state:**
+  - `scripts/chain-state.ts` was dumped before the upgrade and diffed after it;
+  - 0 entries removed;
+  - the only changes are the TEST series and new fills (vaults, OI of series 241).
+- **Upgrade** (16:10–16:12 UTC, outside the fixing window, `OPTION_TOKENS=0 scripts/deploy.sh`):
+
+  | Step | Tx | Fee |
+  |---|---|---|
+  | guard upload d5f06724 | [50aec96b…](https://stellar.expert/explorer/testnet/tx/50aec96b9a095a7af16f6e98aa97c2f5630c6c518b99ae22f7d4b3db5011be42) | 6,830.68 XLM |
+  | guard upgrade | [b91c4d2b…](https://stellar.expert/explorer/testnet/tx/b91c4d2bd54c39151984538ac88f45ab1462444817ee3ec6ae969833f996e56d) | 0.0004 XLM |
+  | market upload c5a9f0e9 | [0b678265…](https://stellar.expert/explorer/testnet/tx/0b6782656228629c58abaf6d2a353d490cde6063ee3e3295db16b90c0f83abc6) | 12,231.17 XLM |
+  | market upgrade | [3a812c05…](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) | 0.0004 XLM |
+  | `set_config` | [061308a9…](https://stellar.expert/explorer/testnet/tx/061308a98009f29cc695a80f21eb42b5e64a5c41e50c5dc877e7f6a37261b609) | 0.0005 XLM (attempt 1: 82,857) |
+  | option_token upload 4848a91a | [1ed3bf1c…](https://stellar.expert/explorer/testnet/tx/1ed3bf1cda7fd20f706d071d2611a354506b55367219204f6813f36bb1a515a2) | 2,381.05 XLM |
+  | `set_token_wasm` (tokens on, 16:28) | [866ed03f…](https://stellar.expert/explorer/testnet/tx/866ed03fba9d7e3799c7461c513feeeee85088ff179d256fa1dfaf710229b718) | 17.89 XLM |
+
+- **New code extended from the 7 days of an upload to 13 days:**
+  - market [956c3662…](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) 10,488.59 XLM;
+  - guard [3e900938…](https://stellar.expert/explorer/testnet/tx/3e9009382fc27ccc97d81a2cf00e9b24a3177a6ed03a021a5d2884c29c7fa796) 5,857.85 XLM;
+  - token [fd0bf074…](https://stellar.expert/explorer/testnet/tx/fd0bf074dd7b3d121b884150900da61f7533545b7f61d8349bc9cd22d689786d) 2,109.57 XLM.
+
+  A transaction fee is a uint32 (max 429.5 XLM), so steps above that go in a fee-bump (3d6c18e).
+- **Total paid today for Phase 3:** 21,443 XLM upload + 18,456 XLM extensions.
+- **TEST series 320 (no tokens, new code):**
+
+  | Step | Tx | Fee |
+  |---|---|---|
+  | list | [e6a4cd69…](https://stellar.expert/explorer/testnet/tx/e6a4cd6963947a4a2103c7e7db786f5ed5cfbf3ab72b1d027b893ffafe78cd54) | 142 XLM |
+  | fill | [8324c7b4…](https://stellar.expert/explorer/testnet/tx/8324c7b48d2ad561d1d73b84b1e1e0fc26ed4e335863e098fd5b6255b55466e5) | 266 XLM |
+  | fixings | [a2ef3a4b…](https://stellar.expert/explorer/testnet/tx/a2ef3a4beb0a41f72473fb40a135983647b49684daaa7b892ff7f11ee6be6abe) [430034ae…](https://stellar.expert/explorer/testnet/tx/430034ae5d511ca894cc76d7cd1561e05a31799100c8f99f9d529f824f48c130) | 0.3–0.5 XLM |
+  | settle | [2b04bd62…](https://stellar.expert/explorer/testnet/tx/2b04bd622b8b8e45f498b6cf77465a6f3efde8e4d70641adda062d59c524c160) | 396 XLM |
+  | claim | [424d5fb8…](https://stellar.expert/explorer/testnet/tx/424d5fb8aeacf494be2bec7b5de9a44863411ae6cdd0d1f0d55daf534c699c38) | 0.001 XLM |
+
+  - No call paid a code or instance bump; the code TTL was 13 days, under the old 30-day threshold.
+  - Fills cost the same on the old code this morning: [10cff0a8…](https://stellar.expert/explorer/testnet/tx/10cff0a80d07f0de6b18541b51f84a004ddb1129087c375b73f67a80bc14ac20) 326 XLM, [552b97b5…](https://stellar.expert/explorer/testnet/tx/552b97b5a85ea71274cde924fc3b8b67af042387f0e0eb5b27f626d3b59bc280) 269 XLM.
+  - What remains is rent on the data entries a call writes (positions and series: expiry + 60 days; balances and fixings: 120 days) at today's rent. See "Blocked on Wiliams".
+- **Tokenised TEST series 321 on testnet** (`scripts/token-series.mjs`, steps in `deployments/testnet-tokens.json`):
+
+  | Step | Tx | Fee |
+  |---|---|---|
+  | buy (deploys LONG/SHORT `oXLM-P-0.1127-22DEC26-L/S`) | [276ba516…](https://stellar.expert/explorer/testnet/tx/276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91) | 483 XLM |
+  | SEP-41 transfer | [2dd81fda…](https://stellar.expert/explorer/testnet/tx/2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca) | |
+  | early exit to the maker | [72582043…](https://stellar.expert/explorer/testnet/tx/725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80) | |
+  | write | [da198531…](https://stellar.expert/explorer/testnet/tx/da1985315870bedadb21e522621a0f8b9e9dd6d9f42da6f73ebe5c5e3a9ed392) | |
+  | buy-back | [706b83a9…](https://stellar.expert/explorer/testnet/tx/706b83a914eb725b864e082cd5e4ed45a1d5520ba9f547d79e529340fc28f607) | |
+  | redeem_pair | [5081fc40…](https://stellar.expert/explorer/testnet/tx/5081fc401f7778c5d9e1fb86b2b081945b58e6e8e62859daa5a8845f5e67ad47) | |
+  | settle | [35e810f1…](https://stellar.expert/explorer/testnet/tx/35e810f16c08abad0f5859b9b9fe2d8b759768ee8e206bea4569b3e929e32326) | |
+  | redeem to a muxed address | [787c2695…](https://stellar.expert/explorer/testnet/tx/787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1) | |
+  | redeem | [1db134a6…](https://stellar.expert/explorer/testnet/tx/1db134a633c916f3f05776a4f1f4134f044ed60b70a51e75c5b0c3e81321dfd2) | |
+  | keeper `redeem_for` the maker's SHORT | [4a7b538b…](https://stellar.expert/explorer/testnet/tx/4a7b538b30d7d0181953fd1782b177be6dc749478dc8cf390427e45ff9e180ae) | |
+
+  The pool ended empty.
+- **Incident avoided (E15):**
+  - After `set_token_wasm`, the agent still read only `status=open` positions. Tokenised fills and migrated positions are `tokenized`, so it would have re-bought cover every cycle.
+  - The agent was powered off (~16:44–16:49 UTC) before any migration.
+  - Another session's fix (ef6de35) plus a spread-key fix (f8ffc74) were deployed.
+  - Decisions after restart: all 4 policies "already protected", no duplicate fill.
+- **Migration:** the keeper converts open positions of live expiries with `tokenize_position` (hourly, never near a fixing window). The txs are listed under "Migration" below once they land.
+- **Rent outlook (keeper `/health` → `/api/status.lifetime`, 16:30 UTC):**
+  - 4,669 XLM/day;
+  - ~116k XLM to keep everything alive to 2027-02-05.
+  - Funding: the gateway tops the keeper up from friendbot every 6 h when its runway is short (6b71472).
+  - Done by hand today: +30k XLM to the keeper ([8b7181bb…](https://stellar.expert/explorer/testnet/tx/8b7181bbb1c0a4c0a07655efb8f5154abe9eeacf65804f55aaf00cd10f9c6828) [2be821e0…](https://stellar.expert/explorer/testnet/tx/2be821e0ca0577379e509d634e20a924fc04f52120231fe0796662e131bd9039) [f161736d…](https://stellar.expert/explorer/testnet/tx/f161736d863c90d152c49c96d98800028690b550ce5c936420df4cb5720a46b1)), +40k XLM to the admin (4 merges, 15:16 UTC).
+
 ## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
 - **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
 - 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.
@@ -344,8 +421,9 @@ The decision log is in `agent/data/decisions.jsonl` and at `GET /policies/:id/de
 ## Contract IDs (testnet)
 | Contract | ID | WASM hash |
 |---|---|---|
-| oracle_guard | [`CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) | `966b3e42…a595a2ea` |
-| market | [`CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) | `0daf0a80…ad960016` |
+| oracle_guard | [`CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) | `d5f06724…d972f3ef` (since 2026-12-22; rollback `b51d6617…`) |
+| market | [`CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) | `c5a9f0e9…feaf1daa` (since 2026-12-22; rollback `679a0a49…`) |
+| option_token (code, deployed by the market per instrument) | — | `4848a91a…28ad6fb1` |
 
 These IDs are also in `deployments/testnet.json`. The maker is `ombrelle-mm` (GBXDBMMA…7XGA); its quote-signing key is `ombrelle-mm-signer`.
 
@@ -381,7 +459,15 @@ Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by t
 See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
-- **Testnet rent (2026-12-22)**: ~58k XLM is needed to keep the policy code alive through Jan 31 and to keep market and guard code above their 30-day bump threshold. Option tokens on testnet would need ~50–100k XLM more (new market code + token code). This needs a decision: fund extra accounts from friendbot, ship tokens local-only, or wait for rent to fall. See Run E Phase 3.
+- **Testnet rent: resolved for code/instances (2026-12-22).**
+  - Funding comes from friendbot (approved).
+  - The keeper extends code and instances in short steps.
+  - Option tokens are live.
+- **Open question: data-entry rent per call.**
+  - At today's rent a fill costs ~270 XLM, a listing ~140, a settlement ~400.
+  - The cause is that positions and series are kept to expiry + 60 days, and balances and fixings for 120 days.
+  - Cutting those to e.g. expiry + 14 days would cut per-fill rent by ~3/4. It needs a market + guard re-upload: ~19k XLM, plus restarting the code extensions.
+  - Not done without your go-ahead.
 - Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next
