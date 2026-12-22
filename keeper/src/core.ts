@@ -200,7 +200,9 @@ export class Keeper {
       await this.step("ttl", () => this.extendTtl(now));
     }
     const lt = this.lifetime;
-    if (lt && now - (this.state.lifetime?.checked_at ?? 0) >= lt.cfg.everySecs) {
+    // after an alert (e.g. balance short of a step, waiting for the gateway's friendbot top-up) retry hourly
+    const ltEvery = this.state.lifetime?.targets.some((c) => c.alert) ? Math.min(3600, lt?.cfg.everySecs ?? 3600) : lt?.cfg.everySecs ?? 0;
+    if (lt && now - (this.state.lifetime?.checked_at ?? 0) >= ltEvery) {
       await this.step("lifetime", async () => {
         this.state.lifetime = await lifetimePass(lt.chain, await lt.targets(), lt.cfg, now, (level, msg, f) => this.log(level, msg, f), this.state.lifetime);
       });

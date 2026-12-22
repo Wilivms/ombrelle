@@ -76,8 +76,10 @@ async function refreshRunway() {
     }
     const tops: Record<string, number> = (await kv?.get<Record<string, number>>("top_ups")) ?? {};
     for (const r of needsTopUp(runway)) {
-      // fee payers at most daily; the faucet treasury every 6 h (one friendbot run = ~10 000 XLM)
-      if (now - (tops[r.account] ?? 0) < (r.kind === "faucet_treasury" ? 6 * 3600 - 60 : 86_400)) continue;
+      // fee payers at most daily; the faucet treasury and the keeper (it pays code/instance rent,
+      // ~4k XLM/day at the 2026-12 testnet rent, DECISIONS E12/E14) every 6 h. One friendbot run = ~10 000 XLM.
+      const every = r.kind === "faucet_treasury" || r.id === "keeper" ? 6 * 3600 - 60 : 86_400;
+      if (now - (tops[r.account] ?? 0) < every) continue;
       try {
         const t = await friendbotTopUp(r.account);
         tops[r.account] = now;

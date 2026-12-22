@@ -127,3 +127,24 @@ test("every day through 2027-01-31: entries never drop under 3 days, never paid 
   const spent = c.paid.filter((p) => p.id === "aa").reduce((a, p) => a + p.fee, 0);
   assert.ok(spent > 1500 * 35 && spent < 1500 * 42, `market code rent ${spent}`);
 });
+
+test("keeper short of XLM: hourly retries, the step is paid within the hour of a top-up, nothing runs out", async () => {
+  const c = fake();
+  c.live.delete("cc");
+  c.live.set("aa", c.ledger() + 3.5 * DL); // due now
+  c.balance = 100; // cannot pay
+  const chain = new FakeChain();
+  const k = new Keeper(chain, new FakePyth(chain), DEFAULT_CONFIG, emptyState(), () => {});
+  k.lifetime = { chain: c, targets: async () => TARGETS.slice(0, 1), cfg: DEFAULT_LIFETIME };
+  let t = T0;
+  const at = async (dt: number) => { t += dt; c.t = t; chain.now = t; await k.tick(t); };
+  await at(0);
+  assert.equal(c.paid.length, 0);
+  assert.match(k.state.lifetime!.targets[0].alert!, /balance too low/);
+  await at(6 * 3600); // the gateway's 6-hourly friendbot top-up lands
+  c.balance = 20_000;
+  await at(3600);
+  assert.equal(c.paid.length, 1, "paid within the hour, not the next day");
+  assert.ok((c.live.get("aa")! - c.ledger()) / DL > 6);
+  assert.equal(k.state.lifetime!.targets[0].alert ?? null, null);
+});
