@@ -273,11 +273,11 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
           throw new HttpError(400, { error: "bad_request", detail: "{ func: base64 HostFunction, auth: base64 SorobanAuthorizationEntry[] }" });
         if (deps.relayDeploy && isAccountDeploy(b.func)) {
           deps.log("relay_deploy", { ip });
-          return { status: 200, body: await deps.relayDeploy(b.func, b.auth) };
+          return { status: 200, body: { success: true, ...(await deps.relayDeploy(b.func, b.auth)) } };
         }
         const inv = checkRelay(b.func, cfg);
         deps.log("relay", { ip, contract: inv.contract, fn: inv.fn });
-        return { status: 200, body: await deps.relay(b.func, b.auth, inv) };
+        return { status: 200, body: { success: true, ...(await deps.relay(b.func, b.auth, inv)) } }; // `success` = the Smart Account Kit relayer shape
       }
       if (area === "tx" && rest[0] === "prepare" && rest.length === 1) {
         limit("write", ip);

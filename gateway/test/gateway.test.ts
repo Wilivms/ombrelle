@@ -215,7 +215,7 @@ test("relay: deploys the passkey account WASM only, any other contract creation 
   assert.equal(isAccountDeploy("nope"), false);
   const gw = await gateway({}, { relayDeploy: async () => ({ hash: "deployed" }) });
   const post = (func: string) => call(gw, "/api/relay", { method: "POST", body: JSON.stringify({ func, auth: [] }) });
-  assert.equal(((await (await post(good)).json()) as any).hash, "deployed");
+  assert.deepEqual(await (await post(good)).json(), { success: true, hash: "deployed" });
   assert.equal((await post(bad)).status, 403);
 });
 
