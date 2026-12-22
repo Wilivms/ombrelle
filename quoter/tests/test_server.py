@@ -73,8 +73,12 @@ def test_rejections_are_422_with_a_reason():
     assert r.json()["detail"]["error"] == "bad_request"
 
 
-def test_secondary_sides_on_option_tokens():
-    # sell_long is priced like a primary sell (the maker's bid), buy_back like a buy (its ask)
+def test_secondary_sides_on_option_tokens(monkeypatch):
+    # sell_long is priced like a primary sell (the maker's bid), buy_back like a buy (its ask).
+    # The clock is frozen so the four quotes see the same time to expiry even on a slow
+    # machine (under faketime one RFQ can take seconds and move the price in the last digit).
+    t0 = chain.now()
+    monkeypatch.setattr(chain, "now", lambda: t0)
     c, st = client()
     put = next(s for s in st.series_list if s.kind == "put" and abs(s.strike - 0.11) < 1e-9)
     inst = {"type": "Put", "legs": [put.id]}
