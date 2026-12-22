@@ -1,0 +1,187 @@
+{
+  "network": "local",
+  "market": "CBNL25JUHJBE3SSPRVZOV4TFWGPODYWFEULE2TJ4KWKY5CUKBWOBQONU",
+  "started_at": "2026-12-18T15:47:45.255Z",
+  "steps": [
+    {
+      "step": "listed TEST put 0.1224 series 3, expiry 2026-12-18T16:00:00.000Z",
+      "tx": "2725a20015054294d55ff5a82a02b8fd4508d68ca082e603218ae27c1aaa1ac4"
+    },
+    {
+      "step": "user1 bought 100 (position 2): oXLM-P-0.1224-18DEC26-L / oXLM-P-0.1224-18DEC26-S",
+      "tx": "d50cbb19d46d42a79ca1a77f6cbabf8443cf321f681656102cc727cf71c5a60e",
+      "balances": {
+        "user1": [
+          100,
+          0
+        ],
+        "user2": [
+          0,
+          0
+        ],
+        "maker": [
+          0,
+          100
+        ]
+      },
+      "pool": {
+        "collateral": 12.24,
+        "long_supply": 100,
+        "short_supply": 100,
+        "fixed": false
+      }
+    },
+    {
+      "step": "user1 transferred 30 LONG to user2 (plain SEP-41 transfer)",
+      "tx": "770b9274cdf8eb5c3c7ba292c461688457c776c9fb09e8a68e6d4fc4b0f4e248",
+      "balances": {
+        "user1": [
+          70,
+          0
+        ],
+        "user2": [
+          30,
+          0
+        ],
+        "maker": [
+          0,
+          100
+        ]
+      },
+      "pool": {
+        "collateral": 12.24,
+        "long_supply": 100,
+        "short_supply": 100,
+        "fixed": false
+      }
+    },
+    {
+      "step": "user1 sold 20 LONG back to the maker (TakerSellsLong); the maker's pairs net into its vault",
+      "tx": "1380c39a21e2211090b6fabd0a59b97b0e6277c3e7138e97ef7d031e3f2aada0",
+      "balances": {
+        "user1": [
+          50,
+          0
+        ],
+        "user2": [
+          30,
+          0
+        ],
+        "maker": [
+          0,
+          80
+        ]
+      },
+      "pool": {
+        "collateral": 9.792,
+        "long_supply": 80,
+        "short_supply": 80,
+        "fixed": false
+      }
+    },
+    {
+      "step": "user1 wrote 20 (TakerSells): SHORT to user1, LONG to the maker, netted",
+      "tx": "8539d6a20a8454720b84dba4f30fb12e4124b0730c83e165dc095014d91c21ef",
+      "balances": {
+        "user1": [
+          50,
+          20
+        ],
+        "user2": [
+          30,
+          0
+        ],
+        "maker": [
+          0,
+          60
+        ]
+      },
+      "pool": {
+        "collateral": 9.792,
+        "long_supply": 80,
+        "short_supply": 80,
+        "fixed": false
+      }
+    },
+    {
+      "step": "user1 bought back 10 SHORT (TakerBuysBack): collateral returned, premium paid",
+      "tx": "3dbf16dce15dafd2685649e3acdd290d5c391b6b76be28c5700894a19c38dcbf",
+      "balances": {
+        "user1": [
+          50,
+          10
+        ],
+        "user2": [
+          30,
+          0
+        ],
+        "maker": [
+          0,
+          70
+        ]
+      },
+      "pool": {
+        "collateral": 9.792,
+        "long_supply": 80,
+        "short_supply": 80,
+        "fixed": false
+      }
+    },
+    {
+      "step": "user1 redeemed 10 LONG+SHORT pairs before expiry: 1.224 USDC back",
+      "tx": "8017f23a227beec2ff55fe046eb20e43020a941d9d4d63edd932ac2a51546813",
+      "balances": {
+        "user1": [
+          40,
+          0
+        ],
+        "user2": [
+          30,
+          0
+        ],
+        "maker": [
+          0,
+          70
+        ]
+      },
+      "pool": {
+        "collateral": 8.568,
+        "long_supply": 70,
+        "short_supply": 70,
+        "fixed": false
+      }
+    },
+    {
+      "step": "record_fixing (pre-expiry)",
+      "tx": "1278857eeea5bf46990fdf4c9aa70be94680d934cd501570465b7d0edc2a8c12"
+    },
+    {
+      "step": "settled at 0.12 (1)",
+      "tx": "98b3f276bf04dac4ab0d4d963a02b8b8827c0183d107d2055cd8b01e07ab975e"
+    },
+    {
+      "step": "user1 redeemed 40 LONG to its muxed address MDVBXUCD… (id 7): 0.096 USDC",
+      "tx": "c0a5ed6739c3351dada843667686c23f1fa3ce7aa99c72948e4825a099ed3079"
+    },
+    {
+      "step": "user2 redeemed 30 LONG: 0.072 USDC",
+      "tx": "9505b529e138b909791bf524982891124aa87d566fd1942da67b868640e501d7"
+    },
+    {
+      "step": "keeper redeemed the maker's SHORT into its vault (redeem_for): [0,8.4]",
+      "tx": "6e6997baceb04c31f9f5d9c492a5ba8ed557a3ddbf737fe4304ce4404fd09ad4"
+    }
+  ],
+  "series": 3,
+  "instrument": {
+    "Put": 3
+  },
+  "expiry": "2026-12-18T16:00:00.000Z",
+  "long_token": "CDQN5FQSWZU6DQZ4F2WMIXT5QSENFYLKLNDOBEE5ZVAESS56HSWQP7QW",
+  "short_token": "CCAHSQ3D2I4A2F2RQTWWB6UI6PVR7VZVTVJAR4O6XNGESEXBNZL7UDAU",
+  "long_name": "oXLM-P-0.1224-18DEC26-L",
+  "short_name": "oXLM-P-0.1224-18DEC26-S",
+  "settlement_price": 0.12,
+  "finished_at": "2026-12-18T16:02:47.592Z",
+  "ok": true
+}

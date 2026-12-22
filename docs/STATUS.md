@@ -29,7 +29,10 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
 - Hedge fix (E3), deployed to mm-reference:
   - Noether position 22708 was closed in [1b8294db…](https://stellar.expert/explorer/testnet/tx/1b8294dbfe20081cdf32dbee13f9f56f9101324f286c4e28d7e6fa342097ff35).
   - The new XLM short, 22718 (335.75 XLM, equal to the book delta), was opened in [08df9574…](https://stellar.expert/explorer/testnet/tx/08df95744d23acb56e0f033047e2a03df339a7961ce54bd83b933ec38b7a198a).
-- Pending: the 2026-12-19 08:00 UTC series is the first real expiry on the new WASM; its settlement tx goes in the Aiven section below.
+- First real expiry on the new WASM, 2026-12-19 08:00 UTC, settled by the Aiven keeper alone:
+  - XLM (`median`): [7f4ce793…](https://stellar.expert/explorer/testnet/tx/7f4ce7939151b6995883312881c211743ec4db47db36b95a8f4c88a8fcb60de7);
+  - BTC (`pyth_preferred`): [589193cf…](https://stellar.expert/explorer/testnet/tx/589193cfcb31bf403fb05fa529b8a67083712a4695569236b7cea5829d2d0414).
+  - Every daily expiry since then (20, 21 and 22 Dec) has also been settled unattended.
 
 **Phase 1: judge onboarding, live on the Aiven gateway**
 - `POST /api/faucet` gives 20 XLM + 100 Circle test USDC (E4). The treasury `GBTR7YRQ7XLF6AN3ZYJJP6GS6F4NBCJEH6JVIG2GZOYD3R47SJ4LZTPL` refills itself (E5) and appears in `/api/status` → runway.
@@ -52,7 +55,7 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
 - 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.
 - **Cutover was 2026-12-18 ~10:27 UTC.** On the Mac, pm2 `keeper agent quoter quoter-mistral quoter-sirocco` are **stopped, not deleted**. The Mac indexer still runs read-only. To roll back, follow DEPLOY.md → Rollback (`migrate-to-postgres.ts --reverse`, then `pm2 start`). Never run keeper or agent in both places.
 - Verified through Aiven: a real fill relayed via Channels (`48277eae46e1b2e80fce2d50a981e1c5c85aa29ef6e1dd8c1bd3e3e14d64b8f7`), 3/3 makers, `/api/status` ok, keeper and agent leases held, agent cycle ran.
-- **First settlement by the Aiven keeper alone:** XLM 2026-12-19 08:00 UTC (series 16 and the open positions). Tx hash: _pending, to be added after the window_.
+- **First settlement by the Aiven keeper alone:** XLM 2026-12-19 08:00 UTC, tx `7f4ce7939151b6995883312881c211743ec4db47db36b95a8f4c88a8fcb60de7` (BTC: `589193cf…`).
 - Runway (`scripts/runway.ts`, also in `/api/status`): every account lasts past 2027-01-31 with no manual refill. The tightest is admin, 68 days at 140 XLM/day. The keeper tops up with friendbot daily.
 - Redeploy drill on a local quickstart network passed (982 s): deploy, register makers, fund, list, fill, settle, claim. See `scripts/drill-local.sh` and DEPLOY.md.
 - Security review: `SECURITY.md`. Fixes S1 (oracle_guard settles without the Reflector TWAP only after T+extend), S2 (first post-T push value kept) and S3 (paged expiry position lists) are in commit 538e9c4, with tests. They have been live on testnet since the 2026-12-18 in-place upgrade (run E, above).
