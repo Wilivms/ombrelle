@@ -256,8 +256,10 @@ function row(p: Position): string {
 
 function history(closed: Position[]): string {
   const line = (p: Position) => {
-    const paid = p.strategy === "earn" ? 0 : p.premium;
-    const got = (p.strategy === "earn" ? p.premium : 0) + p.payout;
+    // a covered call is paid first; buying it back, or ending above the strike, is what it costs
+    const earn = p.strategy === "earn";
+    const paid = earn ? Math.max(0, -p.payout) : p.premium;
+    const got = earn ? p.premium : p.payout;
     return `<tr><td><strong style="font-weight:600">${title(p)}</strong></td><td data-l="Paid, USDC">${usd(paid)}</td><td data-l="Received, USDC">${usd(got)}</td><td data-l="Expiry">${p.closedEarly ? "closed early" : day(p.expiry)}</td><td data-l="Result, USDC">${signed(got - paid)}</td><td data-l="Proof">${link(txUrl(p.tx), p.tx.slice(0, 6))}</td></tr>`;
   };
   return `<div class="head"><h2>Past positions</h2><p>Settled by the contract after each fixing, or sold back before expiry.</p></div><div class="lay pack"><table class="stk"><thead><tr><th>Position</th><th>Paid, USDC</th><th>Received, USDC</th><th>Expiry</th><th>Result, USDC</th><th>Proof</th></tr></thead><tbody>${closed.map(line).join("")}</tbody></table></div>`;

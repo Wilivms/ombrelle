@@ -6,7 +6,12 @@ _Last update: 2026-12-18 (session 5, run E: upgrade, judge onboarding, calibrati
 - Live at https://ombrelle.vercel.app (Vercel project `ombrelle`, root `app/`, deployed on every push to `main`).
 - **The Aiven services must run a commit ≥ `3d1112c`**: older gateways refuse the Vercel origin (CORS 403) and have no `/api/indexer/tokens`; older makers answer 422 to `sell_long` / `buy_back`.
 - Checked on testnet from localhost: passkey account, put, covered call and call spread bought or sold through the relay, agent rules installed and removed on-chain, classic-wallet fill with a sponsored fee.
-- Still to check once the services are redeployed: the same flows from the Vercel origin, early exit, agent activation from the Protect page.
+- Checked on the live site after the redeploy (desktop and phone sizes, virtual passkey, nothing bypassed):
+  - account created and funded, put bought ([92668bf5…](https://stellar.expert/explorer/testnet/tx/92668bf532ff69c1a4a71dbb4c8b4e173448383086933d0aa19257b4a9e70745)) and sold back before expiry ([fbbfc7c0…](https://stellar.expert/explorer/testnet/tx/fbbfc7c0101ab79dee59deff155ca404ebc9039a2d5669df7bd25d3a08995d92));
+  - covered call sold and bought back, call spread bought, session restored after a reload;
+  - Protect page: sentence → 2 signatures → agent active, and its first put (position 44) landed seconds later;
+  - classic wallet: `scripts/wallet-smoke.ts`, 389.5 XLM of network fee paid by the gateway.
+- Not checked: real wallet extensions (Freighter…) and a physical passkey (Touch ID, Face ID).
 
 ## Run E (2026-12-18 →): upgrade, judge onboarding, calibration, option tokens
 Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
