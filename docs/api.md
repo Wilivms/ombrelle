@@ -77,6 +77,17 @@ Cached 15 s.
               "rows": [ { "id": "keeper", "kind": "fee_payer", "account": "G...", "asset": "XLM", "balance": 9959.83, "burn_per_day": 13.39,
                           "basis": "fees it paid over 72 h (40.17 XLM)", "days": 743.5, "lasts_until": "2028-12-...", "reaches_target": true, "action": null } ] } }
 ```
+- `lifetime` (keeper, DECISIONS E12): every code and instance entry the product calls, with:
+  - `days_left`;
+  - `next_step_days` and `next_step_cost_xlm` (simulated now);
+  - `rent_per_day_xlm`, and `alert` when a step was refused.
+  The top level adds `keeper_balance_xlm`, `rent_per_day_xlm`, `runway_days` and `to_keep_until_xlm` (XLM still needed to keep everything to `keep_until`). The keeper extends an entry under 4 days by 3 days with `ExtendFootprintTTL`, and fee-bumps steps over 429.5 XLM.
+  ```json
+  "lifetime": { "checked_at": "...", "keep_until": "2027-02-05T00:00:00.000Z", "keeper_balance_xlm": 38327.44, "rent_per_day_xlm": 5125.18,
+                "runway_days": 7.5, "to_keep_until_xlm": 127409.34,
+                "contracts": [ { "label": "market code", "id": "c5a9f0e9…", "days_left": 13, "next_step_days": 3, "next_step_cost_xlm": 6028.21,
+                                 "rent_per_day_xlm": 2009.4, "done": false, "last_extension_tx": "956c3662…", "alert": null } ] }
+  ```
 - `ok` is true when every service is up and the runway reaches the target.
 - Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
 
@@ -121,7 +132,7 @@ Upcoming expiries that have listed series (test excluded unless `include_test=1`
 ### `GET /positions`
 Query parameters (all optional):
 - `account=G...` matches holder or writer.
-- `status=open|claimed`
+- `status=open|claimed|tokenized`. `tokenized` positions are held as LONG/SHORT option tokens (`/tokens`) and are redeemed instead of claimed.
 - `asset`
 - `include_test=1`
 - `limit`
@@ -252,7 +263,10 @@ Request:
 ```
 - `type` is one of `Put`, `CoveredCall`, `CallSpread` or `PutSpread`.
 - `legs` are series ids. Spreads take `[K1, K2]` with K1 < K2.
-- `side` is the **taker's** side: `buy` or `sell`.
+- `side` is the **taker's** side:
+  - `buy` or `sell` opens or adds.
+  - On instruments with option tokens, `sell_long` sells LONG back to the maker (early exit) and `buy_back` buys SHORT back (collateral returned).
+  - The quote's numeric `side` is 0, 1, 2 or 3 in that order.
 - `size` is in underlying units, within the market's `[min_size, max_size_per_fill]`.
 - `taker` is optional. When set, only that address can fill the quote.
 
