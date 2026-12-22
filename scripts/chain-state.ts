@@ -10,7 +10,7 @@
 // token balances, config, params and the paused flag. Read-only.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Contract, loadDeployment, MARKET_ERRORS, retry, ROOT } from "../shared/src/chain.ts";
+import { Contract, GUARD_ERRORS, loadDeployment, MARKET_ERRORS, retry, ROOT } from "../shared/src/chain.ts";
 
 const dep = loadDeployment();
 const makers = JSON.parse(readFileSync(join(ROOT, "deployments", "makers.json"), "utf8")).makers as { id: string; address: string }[];
@@ -19,6 +19,8 @@ const rawMarket = await Contract.connect(dep.market, MARKET_ERRORS, SOURCE);
 // public RPC sheds load ("preflight queue full"): retry transient errors, never contract errors
 const market = { read: (m: string, a: Record<string, unknown> = {}) => retry(m, () => rawMarket.read(m, a), 6, 3000) };
 const tok = async (id: string) => { const c = await Contract.connect(id, {}, SOURCE); return { read: (m: string, a: Record<string, unknown>) => retry(m, () => c.read(m, a), 6, 3000) }; };
+const rawGuard = await Contract.connect(dep.oracle_guard, GUARD_ERRORS, SOURCE);
+const guard = { read: (m: string, a: Record<string, unknown> = {}) => retry(m, () => rawGuard.read(m, a), 6, 3000) };
 const usdc = await tok(dep.usdc);
 const xlm = await tok(dep.xlm);
 
@@ -56,6 +58,13 @@ for (const k of expiries) {
   settlements[k] = plain(await market.read("settlement", { underlying, expiry: BigInt(e) }));
   expiryPositions[k] = plain(await market.read("expiry_positions", { underlying, expiry: BigInt(e) }));
 }
+// the oracle guard's own state for every listed expiry (fixings + settlement)
+const guardFixings: Record<string, unknown> = {};
+for (const k of expiries) {
+  const [u, e] = k.split(":");
+  const a = { underlying: Number(u), expiry: BigInt(e) };
+  guardFixings[k] = { fixing: plain(await guard.read("fixing", a)), settlement: plain(await guard.read("settlement", a)) };
+}
 const openInterest: Record<string, string> = {};
 for (const id of Object.keys(series)) openInterest[id] = String(await market.read("open_interest", { series_id: Number(id) }));
 const vaults: Record<string, unknown> = {};
@@ -79,5 +88,12 @@ const state = {
   settlements,
   expiry_positions: expiryPositions,
   open_interest: openInterest,
+  guard: {
+    id: dep.oracle_guard,
+    admin: await guard.read("admin"),
+    config: plain(await guard.read("config")),
+    assets: { XLM: plain(await guard.read("asset", { underlying: 0 })), BTC: plain(await guard.read("asset", { underlying: 1 })) },
+    expiries: guardFixings,
+  },
 };
 console.log(JSON.stringify(state, null, 1));
