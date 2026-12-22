@@ -4,11 +4,12 @@
 // Takers are stored as a pseudonym, never in clear.
 import { createHash } from "node:crypto";
 import { migrate, type Db } from "../../shared/src/db.ts";
+import type { TakerSide } from "../../shared/src/quote.ts";
 
 export interface RfqRecord {
   ts: number; // unix seconds
   instrument: { type: string; legs: number[] };
-  side: "buy" | "sell";
+  side: TakerSide;
   size: string;
   taker: string | null; // pseudonym
   winner: string | null; // maker id
@@ -55,7 +56,7 @@ export class PgRfqLog implements RfqLog {
 }
 
 /** The gateway's RFQ response → a log record. */
-export function toRecord(req: { instrument: any; side: "buy" | "sell"; size: string; taker: string | null }, res: any, ts: number): RfqRecord {
+export function toRecord(req: { instrument: any; side: TakerSide; size: string; taker: string | null }, res: any, ts: number): RfqRecord {
   return {
     ts,
     instrument: { type: req.instrument.type, legs: (req.instrument.legs ?? []).map(Number) },

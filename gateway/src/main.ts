@@ -11,7 +11,7 @@ import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import { loadDeployment, loadEnv, log, ROOT } from "../../shared/src/chain.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
-import { quoteFromJson, quoteToJson, simulateRaw } from "../../shared/src/quote.ts";
+import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
 import { computeRunway, friendbotTopUp, gatherRunway, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
@@ -177,7 +177,7 @@ const handler = createGateway(
       const m = reg.makers.find((x) => x.address === q.maker);
       if (!m) throw new Error("quote maker is not a registered maker");
       const res: RfqResponse = { quote: q, signature: Buffer.from(b.signature, "hex"), market: d.market, premium: "", unitPrice: "", pricing: {}, degraded: false };
-      const req = { instrument: q.instrument, side: q.side === 0 ? ("buy" as const) : ("sell" as const), size: (Number(q.size) / 1e7).toString(), taker: q.taker };
+      const req = { instrument: q.instrument, side: sideName(q.side), size: (Number(q.size) / 1e7).toString(), taker: q.taker };
       verifyQuote(res, req, d.market, m.pubkey, Date.now() / 1000, m.address); // throws QuoteInvalid
       const inv = fillInvocation(d.market, b.taker, res);
       const { auth, latest } = await prepareAuth(inv, feePayerAddress);

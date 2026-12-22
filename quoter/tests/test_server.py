@@ -71,3 +71,24 @@ def test_rejections_are_422_with_a_reason():
     assert r.json()["detail"]["error"] == "size_out_of_range"
     r = c.post("/rfq", json={"instrument": {"type": "Put", "legs": [put.id]}, "side": "buy", "size": "100", "taker": "nope"})
     assert r.json()["detail"]["error"] == "bad_request"
+
+
+def test_secondary_sides_on_option_tokens():
+    # sell_long is priced like a primary sell (the maker's bid), buy_back like a buy (its ask)
+    c, st = client()
+    put = next(s for s in st.series_list if s.kind == "put" and abs(s.strike - 0.11) < 1e-9)
+    inst = {"type": "Put", "legs": [put.id]}
+    out = {}
+    for side in ("buy", "sell", "sell_long", "buy_back"):
+        r = c.post("/rfq", json={"instrument": inst, "side": side, "size": "100"})
+        assert r.status_code == 200, (side, r.text)
+        out[side] = r.json()
+    assert [out[s]["quote"]["side"] for s in ("buy", "sell", "sell_long", "buy_back")] == [0, 1, 2, 3]
+    assert out["sell_long"]["unit_price"] == out["sell"]["unit_price"]
+    assert out["buy_back"]["unit_price"] == out["buy"]["unit_price"]
+    q = out["buy_back"]["quote"]
+    quote = Quote(maker=q["maker"], instrument_type="Put", legs=tuple(q["instrument"]["legs"]), side=3, size=int(q["size"]),
+                  premium=int(q["premium"]), valid_until=q["validUntil"], nonce=int(q["nonce"]), taker=None, underlying=0, expiry=q["expiry"])
+    assert digest(M, quote, chain.PASSPHRASE).hex() == out["buy_back"]["digest"]
+    r = c.post("/rfq", json={"instrument": inst, "side": "redeem", "size": "100"})
+    assert r.status_code == 422

@@ -104,6 +104,9 @@ test("body limit: 413 over maxBody, 400 on bad JSON or bad shape", async () => {
   assert.equal((await call(gw, "/api/rfq", { method: "POST", headers: { "content-type": "application/json" }, body: big })).status, 413);
   assert.equal((await call(gw, "/api/rfq", { method: "POST", body: "{nope" })).status, 400);
   assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ side: "buy" }) })).status, 400);
+  for (const side of ["sell_long", "buy_back"])
+    assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [7] }, side, size: 100 }) })).status, 200, side);
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [7] }, side: "redeem", size: 100 }) })).status, 400);
   const ok = await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [7] }, side: "buy", size: 100 }) });
   assert.equal(ok.status, 200);
   assert.deepEqual((await ok.json()).echo, { instrument: { type: "Put", legs: [7] }, side: "buy", size: "100", taker: null });
@@ -150,6 +153,8 @@ test("relay: only market fills/claims and smart-account rule management are rela
   assert.deepEqual(checkRelay(invokeB64(MARKET, "fill_rfq"), cfg), { contract: MARKET, fn: "fill_rfq" });
   assert.deepEqual(checkRelay(invokeB64(ACCOUNT, "remove_context_rule"), cfg), { contract: ACCOUNT, fn: "remove_context_rule" });
   assert.throws(() => checkRelay(invokeB64(MARKET, "set_admin"), cfg), /HTTP 403/);
+  for (const fn of ["redeem_long", "redeem_short", "redeem_pair", "tokenize_position"]) assert.equal(checkRelay(invokeB64(MARKET, fn), cfg).fn, fn);
+  assert.throws(() => checkRelay(invokeB64(MARKET, "redeem_for"), cfg), /HTTP 403/, "the keeper pays for redeem_for itself");
   assert.throws(() => checkRelay(invokeB64(ACCOUNT, "transfer"), cfg), /HTTP 403/);
   assert.throws(() => checkRelay("AAAA", cfg), /HTTP 400/);
   const gw = await gateway();

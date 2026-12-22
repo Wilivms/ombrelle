@@ -2,7 +2,7 @@
 // maker signature + the request it answers), aggregate several makers, and
 // build the fill_rfq invocation. The HTTP contract is in docs/MAKERS.md.
 import { Address, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { fillArgs, quoteDigest, quoteFromJson, type InstrumentType, type Quote } from "./quote.ts";
+import { fillArgs, quoteDigest, quoteFromJson, SIDE, takerPays, type InstrumentType, type Quote, type TakerSide } from "./quote.ts";
 import type { Invocation } from "./smartaccount.ts";
 import type { Maker } from "./makers.ts";
 
@@ -10,7 +10,7 @@ export const QUOTER_URL = process.env.QUOTER_URL ?? "http://localhost:8783";
 
 export interface RfqRequest {
   instrument: { type: InstrumentType; legs: number[] };
-  side: "buy" | "sell"; // taker's side
+  side: TakerSide; // taker's side
   size: string; // decimal, underlying units
   taker?: string | null;
 }
@@ -66,7 +66,7 @@ export function verifyQuote(res: RfqResponse, req: RfqRequest, market: string, m
   if (maker && q.maker !== maker) problems.push("maker");
   if (res.market !== market) problems.push("market");
   if (q.instrument.type !== req.instrument.type || q.instrument.legs.join() !== req.instrument.legs.join()) problems.push("instrument");
-  if (q.side !== (req.side === "buy" ? 0 : 1)) problems.push("side");
+  if (q.side !== SIDE[req.side]) problems.push("side");
   if (q.size !== BigInt(Math.round(Number(req.size) * 1e7))) problems.push("size");
   if ((q.taker ?? null) !== (req.taker ?? null)) problems.push("taker");
   if (q.validUntil <= nowSecs) problems.push("expired");
@@ -124,9 +124,9 @@ const fmt = (x: bigint) => (Number(x) / 1e7).toFixed(4);
  * highest. Ties go to the quote valid longer (more time to fill), then to the
  * maker id in alphabetical order, so the order never depends on arrival time.
  */
-export function rankQuotes<T extends { quote: { premium: bigint; validUntil: number }; makerId: string }>(quotes: T[], side: "buy" | "sell"): T[] {
+export function rankQuotes<T extends { quote: { premium: bigint; validUntil: number }; makerId: string }>(quotes: T[], side: TakerSide): T[] {
   return [...quotes].sort((a, b) => {
-    const d = side === "buy" ? a.quote.premium - b.quote.premium : b.quote.premium - a.quote.premium;
+    const d = takerPays(side) ? a.quote.premium - b.quote.premium : b.quote.premium - a.quote.premium;
     if (d !== 0n) return d < 0n ? -1 : 1;
     if (a.quote.validUntil !== b.quote.validUntil) return b.quote.validUntil - a.quote.validUntil;
     return a.makerId < b.makerId ? -1 : a.makerId > b.makerId ? 1 : 0;
@@ -217,11 +217,11 @@ class TimeoutError extends Error {
   }
 }
 
-export function explain(side: "buy" | "sell", ranked: MakerQuote[], dropped: Dropped[]): string {
+export function explain(side: TakerSide, ranked: MakerQuote[], dropped: Dropped[]): string {
   const drops = dropped.length ? `; dropped: ${dropped.map((d) => `${d.makerName} (${d.kind}${d.kind === "rejected" ? ` ${d.reason.split(":")[0]}` : ""})`).join(", ")}` : "";
   if (!ranked.length) return `no valid quote${drops}`;
   const [w, ...rest] = ranked;
-  const what = side === "buy" ? "lowest premium" : "highest premium";
+  const what = takerPays(side) ? "lowest premium" : "highest premium";
   const tie = rest.length && rest[0].quote.premium === w.quote.premium ? " (tie broken by longer validity, then maker id)" : "";
   const vs = rest.length ? ` vs ${rest.map((r) => `${r.makerName} ${fmt(r.quote.premium)}`).join(", ")}` : " (only valid quote)";
   return `${w.makerName} won: ${what} ${fmt(w.quote.premium)} USDC of ${ranked.length} valid quote(s)${vs}${tie}${drops}`;

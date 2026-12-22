@@ -196,9 +196,16 @@ class InstrumentIn(BaseModel):
     legs: list[int] = Field(min_length=1, max_length=2)
 
 
+SIDE_CODE = {"buy": 0, "sell": 1, "sell_long": 2, "buy_back": 3}  # market Side enum
+
+
 class RfqIn(BaseModel):
     instrument: InstrumentIn
-    side: Literal["buy", "sell"]  # taker's side
+    # taker's side. Primary: buy (maker writes) / sell (maker buys). Secondary, on option tokens:
+    # sell_long (a LONG holder sells it back: priced like sell, maker pays the bid) and
+    # buy_back (a SHORT holder buys its obligation back: priced like buy, the maker takes the
+    # SHORT and returns the pool collateral from its vault, so it needs the same collateral)
+    side: Literal["buy", "sell", "sell_long", "buy_back"]
     size: str  # decimal, underlying units
     taker: str | None = None
 
@@ -299,7 +306,7 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
                 raise QuoteRejected("size_out_of_range", f"size must be in [{int(mp['min_size']) / 1e7}, {int(mp['max_size_per_fill']) / 1e7}]")
             spot = st.spot_of(inst.asset)
             p = st.engine.price(inst, spot, now, st.book)
-            taker_buys = req.side == "buy"
+            taker_buys = req.side in ("buy", "buy_back")
             st.engine.check(inst, taker_buys, size, p, st.book, now)
             unit = p.ask if taker_buys else p.bid
             premium = to_stroops(unit * size, up=taker_buys)
@@ -308,7 +315,7 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
         except QuoteRejected as e:
             chain.log("quote_rejected", reason=e.reason, detail=e.detail, req=req.model_dump())
             raise HTTPException(status_code=422, detail={"error": e.reason, "detail": e.detail})
-        q = Quote(maker=st.maker, instrument_type=inst.type, legs=tuple(s.id for s in inst.legs), side=0 if taker_buys else 1,
+        q = Quote(maker=st.maker, instrument_type=inst.type, legs=tuple(s.id for s in inst.legs), side=SIDE_CODE[req.side],
                   size=size7, premium=premium, valid_until=int(now) + QUOTE_TTL, nonce=st.next_nonce(), taker=req.taker,
                   underlying=UNDERLYING[inst.asset], expiry=inst.expiry)
         sig = sign(st.market, q, chain.PASSPHRASE, st.signer)

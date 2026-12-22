@@ -113,6 +113,8 @@ for (const kind of ["sqlite", "postgres"] as const) {
     const stats = await get("/stats");
     assert.equal(stats.open_interest.XLM, "800.0000000", "LONG supply until settlement");
     assert.equal(stats.locked_collateral.USDC, "88.0000000");
+    const inv = await get(`/quoter/inventory?maker=${MAKER}`);
+    assert.deepEqual(inv.net.map((n: any) => [n.series.id, n.net_size]), [[1, "-800.0000000"]], "maker is short its SHORT balance");
 
     for (const e of AFTER) await st.apply(e, decode(e));
     const t2 = (await get("/tokens")).tokens[0];

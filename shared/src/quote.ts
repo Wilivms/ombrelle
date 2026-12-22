@@ -5,13 +5,21 @@ import { Address, hash, Keypair, nativeToScVal, rpc, TransactionBuilder, Operati
 import { PASSPHRASE, rpcServer } from "./chain.ts";
 
 export const QUOTE_DOMAIN = "ombrelle.quote.v1";
-export const SIDE = { buy: 0, sell: 1 } as const; // taker's side
+// taker's side. 0/1 open a position; 2/3 trade option tokens on the secondary market:
+// sell_long = a LONG holder sells it to the maker, buy_back = a SHORT holder pays the
+// maker to take its SHORT (and gets its collateral share back)
+export const SIDE = { buy: 0, sell: 1, sell_long: 2, buy_back: 3 } as const;
+export type TakerSide = keyof typeof SIDE;
+export const TAKER_SIDES = Object.keys(SIDE) as TakerSide[];
+/** The taker pays the premium on buy and buy_back, receives it on sell and sell_long. */
+export const takerPays = (s: TakerSide) => s === "buy" || s === "buy_back";
+export const sideName = (n: number): TakerSide => TAKER_SIDES[n] ?? (() => { throw new Error(`unknown side ${n}`); })();
 export type InstrumentType = "Put" | "CoveredCall" | "CallSpread" | "PutSpread";
 
 export interface Quote {
   maker: string;
   instrument: { type: InstrumentType; legs: number[] };
-  side: 0 | 1;
+  side: 0 | 1 | 2 | 3;
   size: bigint; // 7 dp underlying
   premium: bigint; // 7 dp USDC, total
   validUntil: number;

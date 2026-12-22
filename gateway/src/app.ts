@@ -25,6 +25,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
+import { TAKER_SIDES } from "../../shared/src/quote.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
@@ -48,7 +49,9 @@ export interface GatewayConfig {
 }
 
 export const DEFAULT_ACCOUNT_FNS = ["add_context_rule", "remove_context_rule", "update_context_rule_valid_until", "update_context_rule_name", "add_policy", "remove_policy", "add_signer", "remove_signer"];
-export const DEFAULT_MARKET_FNS = ["fill_rfq", "claim", "claim_to"];
+// option tokens: the holder redeems its own LONG/SHORT (redeem_for is the keeper's, it pays its own fees);
+// tokenize_position is permissionless and turns a claimable position into tokens before expiry
+export const DEFAULT_MARKET_FNS = ["fill_rfq", "claim", "claim_to", "redeem_long", "redeem_short", "redeem_pair", "tokenize_position"];
 
 /** Chain and maker I/O, injected so tests can run without a network. */
 export interface Deps {
@@ -235,8 +238,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       if (area === "rfq") {
         limit("rfq", ip);
         const b = await readBody(req, cfg.maxBody);
-        if (!b?.instrument?.type || !Array.isArray(b.instrument.legs) || !["buy", "sell"].includes(b.side) || !(Number(b.size) > 0))
-          throw new HttpError(400, { error: "bad_request", detail: "{ instrument: { type, legs }, side: buy|sell, size, taker? }" });
+        if (!b?.instrument?.type || !Array.isArray(b.instrument.legs) || !(TAKER_SIDES as string[]).includes(b.side) || !(Number(b.size) > 0))
+          throw new HttpError(400, { error: "bad_request", detail: "{ instrument: { type, legs }, side: buy|sell|sell_long|buy_back, size, taker? }" });
         const rq = { instrument: b.instrument, side: b.side, size: String(b.size), taker: b.taker ?? null };
         const res = await deps.rfq(rq);
         if (deps.rfqLog) await deps.rfqLog.add(toRecord(rq, res, Math.floor(deps.now() / 1000))).catch((e) => deps.log("rfq_log_failed", { error: String(e?.message ?? e).slice(0, 200) }));

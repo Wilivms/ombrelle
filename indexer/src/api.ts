@@ -467,6 +467,22 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         else if (p.instrument === "CallSpread") add(p.leg1, sign * size), add(p.leg2, -sign * size); // long K1 call, short K2 call
         else if (p.instrument === "PutSpread") add(p.leg2, sign * size), add(p.leg1, -sign * size); // long K2 put, short K1 put
       }
+      // tokenised instruments: the maker's exposure is its LONG minus SHORT token balance (its own
+      // positions turn 'tokenized' and drop out above, so nothing is counted twice)
+      const nowSec = ctx.now();
+      const toks = await store.all<any>(
+        `SELECT t.kind, t.leg1, t.leg2, COALESCE(bl.balance, '0') AS lb, COALESCE(bs.balance, '0') AS sb
+           FROM option_tokens t JOIN series s ON s.id = t.leg1
+           LEFT JOIN token_balances bl ON bl.token = t.long_token AND bl.holder = ?
+           LEFT JOIN token_balances bs ON bs.token = t.short_token AND bs.holder = ?
+          WHERE t.expiry > ?${includeTest ? "" : " AND s.test = 0"}`, maker, maker, nowSec);
+      for (const t of toks) {
+        const v = BigInt(t.lb) - BigInt(t.sb);
+        if (v === 0n) continue;
+        if (t.kind === "Put" || t.kind === "CoveredCall") add(t.leg1, v);
+        else if (t.kind === "CallSpread") add(t.leg1, v), add(t.leg2, -v);
+        else if (t.kind === "PutSpread") add(t.leg2, v), add(t.leg1, -v);
+      }
       const sm = await seriesMap(store, [...net.keys()]);
       const lockedRows = await store.all<any>(
         `SELECT collateral_token, SUM(CAST(collateral AS BIGINT)) AS c FROM positions WHERE status = 'open' AND writer = ?${testClause} GROUP BY collateral_token ORDER BY collateral_token`, maker);
