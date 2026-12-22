@@ -119,3 +119,4 @@ Docs: Reflector https://reflector.network/docs · RedStone https://docs.redstone
 13. **Channels relayer fee cap** per API key per 24 h (number unpublished): keep a self-funded fee-bump fallback.
 14. **faketime does not work on SIP-protected `/bin/*` binaries on macOS**: run date tests through node/python.
 15. **Uptime through Jan 2027**: keeper, quoter, agent and indexer need 24/7 hosting, not this Mac.
+16. **Testnet rent spike (measured 2026-12-22)**: a 58 KB WASM upload cost 9.5k XLM (vs ~100 on 12-17), and extending a code entry costs ~350–1,500 XLM/day. New code gets 7 days of TTL, and `bump_instance` extends code to 60 days when under 30, so an in-place upgrade makes every fill pay ~80k XLM. Watch code TTLs (market/guard threshold ~2027-01-17, policies ~2026-12-30).

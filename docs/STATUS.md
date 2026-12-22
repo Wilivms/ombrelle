@@ -50,6 +50,38 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
   - SVI RMSE 0.75 vol pts against the Deribit marks.
 - Caveats are at the top of the report.
 
+**Phase 3: option tokens — code done, testnet upgrade attempt 1 ROLLED BACK (2026-12-22)**
+- Code is in the repo and tested:
+  - market, option_token, keeper, indexer, quoter, gateway and shared, through commit cc5a904;
+  - local drill step 9 is a tokenised series end to end (`deployments/local-tokens.json`);
+  - decisions E8–E10.
+- **Attempt 1, 2026-12-22 14:19–14:30 UTC** (outside any fixing window; next fixing 12-23 08:00).
+  - Pre-checks:
+    - `chain-state.ts` dump taken;
+    - every past expiry that has positions is settled;
+    - expiries with no positions are never settled, by design.
+  - Rollback target recorded before starting: market `679a0a490ad55ac49c1faaf1613738ff27a254bc267975c0995d8c4d38fa3d62`. The guard was unchanged (`b51d6617…`).
+  - Steps:
+    - `OPTION_TOKENS=0 scripts/deploy.sh` uploaded market `32086dde…` in [b351a5d8…](https://stellar.expert/explorer/testnet/tx/b351a5d8) for a fee of **9,515.89 XLM**. The same kind of upload cost 90–130 XLM on 12-16…18.
+    - It then upgraded in [decc0117…](https://stellar.expert/explorer/testnet/tx/decc0117c20e5ee5189cb58108be556f478b0be474e957556595b71f36dfe5c8).
+    - The next call, `set_config`, was priced at **82,857 XLM** and failed (TxInsufficientBalance, nothing charged).
+  - Cause:
+    - Testnet rent is now very expensive.
+    - A freshly uploaded code entry gets the minimum 7-day TTL. The market's `bump_instance` (in fill_rfq, maker_deposit, extend_ttl and set_config) extends the instance **and its code** to 60 days when under 30.
+    - On the new code, every fill would therefore have paid ~82k XLM of rent.
+  - Rollback to `679a0a49…` in [61749d9a…](https://stellar.expert/explorer/testnet/tx/61749d9a98814cd69531bb683c5949762ceca7ef5723f9dec827871aa3cd3da5). `set_config` is priced at 0.001 XLM again.
+  - State dumps before and after are identical.
+  - Option tokens are **not live on testnet**.
+- **Rent audit, same day** (TTL left in days): market code 56 / instance 54, guard 56 / 54, oracles 113–180, verifiers ~178.
+  - The policy contracts (`market_limits`, `transfer_to`) had only **1.4 days** of TTL on code and instance, and the demo and custodian smart accounts 1.4–1.8 days on their instances.
+  - Extended by the admin:
+    - policy instances and both smart accounts to 45 days (~120 XLM): [d34d2011…](https://stellar.expert/explorer/testnet/tx/d34d20112fa3179ea57e408cf1d5d4ce6004b9a230040adfb156fff292c6bb83), [70233dbb…](https://stellar.expert/explorer/testnet/tx/70233dbb5dcdb56c7f03fbdfc55c25b33792ec0d8f9239d1c5466b1837f34172), [0c1f9442…](https://stellar.expert/explorer/testnet/tx/0c1f9442de3ba22895d13b7ecae27f8ff909d115a43cca413c38f74a1d9abd02), [da5d526f…](https://stellar.expert/explorer/testnet/tx/da5d526fb19d9ab389c96539c7c90f18feea615cc5a80a1b1d1615be1090d11c);
+    - **policy code only to ~2026-12-30** (8 days, ~4.6k XLM): [95ae9eca…](https://stellar.expert/explorer/testnet/tx/95ae9eca1e694c44f8ac6b0b90fc94032dd37585707168b1cdc0172362a2ab9a), [4e88749e…](https://stellar.expert/explorer/testnet/tx/4e88749e34f116dc8753809eb5bfe4a12abb725d0e2cc9afe25392a4b0793ed5).
+  - Still open, at today's prices (simulated):
+    - Policy code through Jan 31 needs ~30k XLM more.
+    - Market and guard code are alive until ~2027-02-16, but their 30-day bump threshold is hit on **~2027-01-17**. From then on every fill, fixing and settlement would pay a ~30-day code extension (~30k XLM each). Extending both codes now to ≥ 2027-03-02 costs ~28k XLM.
+  - The admin holds 5.2k XLM. See "Blocked on Wiliams".
+
 ## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
 - **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
 - 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.
@@ -331,6 +363,7 @@ Positions 1 and 2 expired 2026-12-17 08:00 UTC and were settled and claimed by t
 See `docs/architecture.md` → "Divergences from the design".
 
 ## Blocked on Wiliams
+- **Testnet rent (2026-12-22)**: ~58k XLM is needed to keep the policy code alive through Jan 31 and to keep market and guard code above their 30-day bump threshold. Option tokens on testnet would need ~50–100k XLM more (new market code + token code). This needs a decision: fund extra accounts from friendbot, ship tokens local-only, or wait for rent to fall. See Run E Phase 3.
 - Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next
