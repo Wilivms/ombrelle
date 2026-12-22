@@ -12,7 +12,7 @@ const id = process.argv[2] ?? "ombrelle-drill-maker";
 const url = process.argv[3] ?? "https://drill-maker.example/rfq";
 const d = deployment();
 const me = address(id);
-const key = Keypair.fromSecret(secret(id)).rawPublicKey().toString("hex");
+const key = Buffer.from(Keypair.fromSecret(secret(id)).rawPublicKey()).toString("hex");
 const U = (x) => String(BigInt(Math.round(x * 1e7)));
 const log = (label, r) => console.log(`${label}${r?.hash ? ` ${explorer(r.hash)}` : ""}`);
 const refused = (label, fn, code) => {

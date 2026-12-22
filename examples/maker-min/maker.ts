@@ -48,7 +48,7 @@ async function setup() {
   if ((await vault(d.xlm)) === 0n && (await bal("native")) > VAULT_XLM + KEEP_XLM)
     say("deposit XLM", { tx: (await market.send("maker_deposit", { maker: me, token: d.xlm, amount: BigInt(VAULT_XLM) * 10_000_000n })).hash });
   const onChain = await market.read("maker_url", { maker: me });
-  if (onChain !== url) say("join_as_maker", { tx: (await market.send("join_as_maker", { maker: me, quote_key: key.rawPublicKey(), rfq_url: url })).hash });
+  if (onChain !== url) say("join_as_maker", { tx: (await market.send("join_as_maker", { maker: me, quote_key: Buffer.from(key.rawPublicKey()), rfq_url: url })).hash });
   say("ready", { vault_usdc: Number(await vault(d.usdc)) / 1e7, vault_xlm: Number(await vault(d.xlm)) / 1e7 });
 }
 
