@@ -19,11 +19,11 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | Route | What |
 |---|---|
 | `GET /api/status` | aggregated health of every service, last settlement (sources + median), next expiry, makers online, fund runway (below) |
-| `GET /api/indexer/<health\|series\|expiries\|positions\|settlements\|stats\|makers\|custodians\|quoter>[/…]` | the indexer API of this file, same query parameters |
+| `GET /api/indexer/<health\|series\|expiries\|positions\|settlements\|stats\|makers\|custodians\|quoter\|tokens\|exits\|redemptions>[/…]` | the indexer API of this file, same query parameters |
 | `GET /api/makers`, `GET /api/makers/:id/<health\|book\|model\|surface>` | maker registry + live health, and each maker's read endpoints |
 | `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every maker, verifies each signed quote against the maker's on-chain key, returns `winner`, `quotes`, `dropped`, `why` |
 | `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
-| `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed |
+| `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed, plus the deployment of a passkey smart account (`createContractV2` of the Smart Account Kit WASM only) |
 | `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source |
 | `POST /api/tx/submit` | classic wallets: `{xdr}` signed → `{kind, hash, status}`. Accepts exactly one operation: a relayable market call (same allow-list as `/api/relay`) or a trustline to Circle testnet USDC for the transaction's own source. Fee bumps and anything else: `403` |
 | `POST /api/faucet` | `{address: G... or C...}` → 20 XLM + 100 test USDC (below) |
@@ -31,8 +31,8 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `POST /api/agent/intent` | `{sentence}` → structured policy (LLM) |
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|pause\|cancel>` | protection-agent policies |
 
-- **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 5/min, agent intent 3/min (burst 5), faucet 3/hour.
+- **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
+- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 3/hour.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
 
@@ -326,9 +326,9 @@ Numbers in policy objects are decimal strings (sizes, budgets) or fractions of s
 
 ### `POST /intent`
 ```json
-{ "sentence": "protect half my XLM until March", "account": "C... (optional, default: the demo smart account)", "rules": { "market": 1, "usdc": 2, "xlm": 3 } }
+{ "sentence": "protect half my XLM until March", "account": "C... (optional, default: the demo smart account)" }
 ```
-`rules` holds the smart account's context-rule ids: A (market), B (USDC transfer to the market), C (XLM transfer to the market). It is required unless `account` is the demo account.
+The demo account has standing rules: A (market), B (USDC transfer to the market), C (XLM transfer to the market). For any other account the draft comes back with `coverage_problems`, `agent_signer` and `rule_name`. The owner then signs the rules (one `add_context_rule` per contract, the market rule named `rule_name`) and passes their ids to `activate`.
 
 The response depends on `decision`:
 - **`policy`**: a draft was stored.
@@ -364,7 +364,8 @@ Policy rules:
 - The executor never picks an expiry past min(`end`, on-chain `max_expiry`).
 
 ### `POST /policies/:id/activate`
-- Moves a `draft` or `paused` policy to `active` and returns the policy object.
+- Moves a `draft` or `paused` policy to `active`, runs it at once and returns the policy object.
+- Body for a draft on a passkey account: `{ "rules": { "market": 4, "usdc": 5 } }`, the ids of the rules the owner just signed. **409** `rule_not_for_this_policy` if the market rule's name is not this policy's `rule_name`, so nobody can activate a policy on someone else's account.
 - **409** `{ "error": "onchain_limits_missing", "problems": [...], "required_limits": {...} }` if the account's rule A does not cover the policy.
 
 ### `POST /policies/:id/pause`, `POST /policies/:id/cancel`

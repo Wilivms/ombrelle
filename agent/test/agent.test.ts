@@ -12,6 +12,7 @@ import { runPolicy } from "../src/executor.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
 import type { Chain, Rules } from "../src/chainio.ts";
+import { heldPositions } from "../src/chainio.ts";
 import { explain, rankQuotes } from "../../shared/src/rfq.ts";
 import { SimulationError } from "../../shared/src/smartaccount.ts";
 import { CTX, SENTENCES } from "./sentences.ts";
@@ -146,6 +147,9 @@ class FakeChain implements Chain {
   async balances() {
     return { XLM: 2500, USDC: 198 };
   }
+  async ruleName(_account?: string, _rule?: number): Promise<string | null> {
+    return null;
+  }
   async installed() {
     return { ...this.installedLimits, maxExpiry: this.now() + 30 * DAY };
   }
@@ -263,6 +267,35 @@ test("API: activation refused when the on-chain rule does not cover the policy",
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.collar_two_weeks })).body;
   assert.match(r.coverage_problems.join(), /sell_covered_call/);
   await assert.rejects(call(ctx, "POST", `/policies/${r.policy.id}/activate`), (e: HttpError) => e.status === 409);
+});
+
+test("API: a new account drafts first, then activate binds the rules its owner signed", async () => {
+  const ctx = await apiCtx();
+  let kicked = 0;
+  Object.assign(ctx, { agentSigner: "GAGENT", onActivated: () => kicked++ });
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march, account: "CNEW" })).body;
+  assert.equal(r.decision, "policy");
+  assert.equal(r.agent_signer, "GAGENT");
+  assert.equal(r.installed_limits, null);
+  assert.match(r.coverage_problems.join(), /not installed/);
+  const act = (body?: unknown) => call(ctx, "POST", `/policies/${r.policy.id}/activate`, body);
+  await assert.rejects(act(), (e: HttpError) => e.status === 409, "no rule on the account yet");
+  for (const rules of [{}, { market: 0 }, { market: "1" }, { market: 1, usdc: -7 }]) await assert.rejects(act({ rules }), (e: HttpError) => e.status === 400, JSON.stringify(rules));
+  await assert.rejects(act({ rules: { market: 4, usdc: 5 } }), (e: HttpError) => e.status === 409 && (e.body as any).error === "rule_not_for_this_policy");
+  (ctx.chain as any).ruleName = async (a: string, id: number) => (a === "CNEW" && id === 4 ? r.rule_name : null);
+  const ok: any = (await act({ rules: { market: 4, usdc: 5 } })).body;
+  assert.equal(ok.status, "active");
+  assert.deepEqual(ok.rules, { market: 4, usdc: 5, xlm: -1 });
+  assert.equal(kicked, 1);
+  await assert.rejects(act({ rules: { market: 9 } }), (e: HttpError) => e.status === 409, "an active policy keeps its rules");
+});
+
+test("held positions: tokenised fills are cover, for what the account still holds of the token", () => {
+  const p = (id: string, status: string, size: string, leg: number, taker = "CA") =>
+    ({ id, status, size, taker, instrument: "Put", asset: "XLM", expiry: 9, taker_side: "buy", legs: [{ id: leg, strike: "0.1" }], open_tx: "t" + id });
+  const rows = [p("5", "tokenized", "100", 7), p("4", "tokenized", "50", 7), p("3", "open", "10", 6), p("2", "claimed", "10", 5), p("1", "tokenized", "10", 8), p("0", "open", "1", 6, "CB")];
+  const held = heldPositions(rows, [{ instrument_key: "Put:7", balance: { long: "120.0000000", short: "0" } }], "CA");
+  assert.deepEqual(held.map((h) => [h.id, h.size]), [["5", 100], ["4", 20], ["3", 10]]); // 30 of 150 sold back; "1" fully sold
 });
 
 test("store: the Postgres backend round-trips policies and decisions (PGlite)", async () => {

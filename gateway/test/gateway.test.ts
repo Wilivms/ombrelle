@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test, after } from "node:test";
 import { createServer, type Server } from "node:http";
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
-import { checkRelay, createGateway, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
+import { checkRelay, createGateway, isAccountDeploy, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
 import { clientIp, originMatcher, RateLimiter } from "../src/limits.ts";
 
 const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -65,12 +65,13 @@ const call = (base: string, path: string, init: RequestInit & { headers?: Record
 
 test("CORS: Claude artifact origins and localhost are allowed, others get no CORS headers; preflight", async () => {
   const gw = await gateway();
-  for (const o of ["https://claude.ai", "https://abc.claude.ai", "https://x-1.claudeusercontent.com", "http://localhost:3000"]) {
+  for (const o of ["https://claude.ai", "https://abc.claude.ai", "https://x-1.claudeusercontent.com", "http://localhost:3000", "https://ombrelle.vercel.app", "https://ombrelle-git-main-blitz-bet.vercel.app"]) {
     const r = await call(gw, "/api/indexer/stats", { headers: { origin: o } });
     assert.equal(r.headers.get("access-control-allow-origin"), o, o);
   }
   const bad = await call(gw, "/api/indexer/stats", { headers: { origin: "https://evil.example" } });
   assert.equal(bad.headers.get("access-control-allow-origin"), null);
+  assert.equal((await call(gw, "/api/indexer/stats", { headers: { origin: "https://ombrelle-evil.vercel.app" } })).headers.get("access-control-allow-origin"), null);
   const sneaky = await call(gw, "/api/indexer/stats", { headers: { origin: "https://claude.ai.evil.example" } });
   assert.equal(sneaky.headers.get("access-control-allow-origin"), null);
   const pre = await call(gw, "/api/rfq", { method: "OPTIONS", headers: { origin: "https://abc.claude.ai" } });
@@ -200,4 +201,28 @@ test("deps errors: a bad quote is a 400, an upstream failure a 502", async () =>
   assert.deepEqual(((await r.json()) as any).problems, ["signature"]);
   assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [1] }, side: "buy", size: 1 }) })).status, 502);
   assert.equal(Keypair.random().publicKey().length, 56);
+});
+
+test("relay: deploys the passkey account WASM only, any other contract creation is refused", async () => {
+  const create = (wasm: string) =>
+    xdr.HostFunction.hostFunctionTypeCreateContractV2(new xdr.CreateContractArgsV2({
+      contractIdPreimage: xdr.ContractIdPreimage.contractIdPreimageFromAddress(new xdr.ContractIdPreimageFromAddress({ address: new Address(ACCOUNT).toScAddress(), salt: Buffer.alloc(32, 3) as any })),
+      executable: xdr.ContractExecutable.contractExecutableWasm(Buffer.from(wasm, "hex") as any), constructorArgs: [],
+    })).toXDR("base64");
+  const good = create("c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1"), bad = create("ab".repeat(32));
+  assert.equal(isAccountDeploy(good), true);
+  assert.equal(isAccountDeploy(bad), false);
+  assert.equal(isAccountDeploy("nope"), false);
+  const gw = await gateway({}, { relayDeploy: async () => ({ hash: "deployed" }) });
+  const post = (func: string) => call(gw, "/api/relay", { method: "POST", body: JSON.stringify({ func, auth: [] }) });
+  assert.equal(((await (await post(good)).json()) as any).hash, "deployed");
+  assert.equal((await post(bad)).status, 403);
+});
+
+test("activate forwards the owner's rule ids to the agent; option-token reads are proxied", async () => {
+  const gw = await gateway();
+  seen.length = 0;
+  assert.equal((await call(gw, "/api/agent/policies/p1/activate", { method: "POST", body: JSON.stringify({ rules: { market: 4, usdc: 5 } }) })).status, 200);
+  assert.deepEqual(JSON.parse(seen.find((s) => s.path === "agent/policies/p1/activate")!.body), { rules: { market: 4, usdc: 5 } });
+  for (const p of ["tokens?holder=CX", "exits", "redemptions?holder=CX"]) assert.equal((await call(gw, `/api/indexer/${p}`)).status, 200, p);
 });

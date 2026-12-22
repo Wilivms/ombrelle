@@ -43,7 +43,7 @@ export const DEFAULT_LIMITS: Record<string, Bucket> = {
   rfq: { capacity: 20, perMinute: 20 }, // asks every maker
   write: { capacity: 10, perMinute: 10 }, // agent policy actions, fill prepare
   intent: { capacity: 5, perMinute: 3 }, // one LLM call each
-  relay: { capacity: 5, perMinute: 5 }, // spends the Channels fee budget
+  relay: { capacity: 8, perMinute: 6 }, // spends the Channels fee budget (a new user: deploy the account, 3 agent rules, a trade)
   faucet: { capacity: 3, perMinute: 3 / 60 }, // 3 per hour per IP (plus 1 grant per address per 24 h and a daily cap)
 };
 
@@ -56,6 +56,10 @@ export function originMatcher(extra = process.env.ALLOWED_ORIGINS ?? "") {
     "http://localhost:*",
     "http://127.0.0.1:*",
     "https://localhost:*",
+    // the front end (app/) on Vercel: production and this project's preview URLs
+    "https://ombrelle.vercel.app",
+    "https://ombrelle-*-blitz-bet.vercel.app",
+    "https://ombrelle-blitz-bet.vercel.app",
     ...extra.split(",").map((s) => s.trim()).filter(Boolean),
   ].map((p) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+(?:\\.[a-z0-9-]+)*") + "$", "i"));
   return (origin: string | undefined) => !!origin && patterns.some((r) => r.test(origin));

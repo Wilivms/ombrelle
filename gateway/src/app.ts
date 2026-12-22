@@ -8,7 +8,7 @@
 //   GET  /api/calibration[?full=1]       pricing calibration report (docs/calibration.md), refreshed every 6 h
 //   GET  /api/rfqs[?since=&limit=]       every RFQ the gateway ran and each maker's answer (takers pseudonymised)
 //   POST /api/fill/prepare               build fill_rfq for a verified quote, return the auth entries to sign
-//   POST /api/relay                      submit a user-signed market / smart-account call (Channels, gasless)
+//   POST /api/relay                      submit a user-signed market / smart-account call, or deploy a passkey account (Channels, gasless)
 //   POST /api/tx/prepare                 classic wallets: a market call as a full transaction, source = the wallet
 //   POST /api/tx/submit                  classic wallets: submit that transaction (or the USDC trustline) once signed
 //   POST /api/faucet                     20 XLM + 100 test USDC per address per 24 h (daily cap)
@@ -26,6 +26,7 @@ import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Tran
 import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { TAKER_SIDES } from "../../shared/src/quote.ts";
+import { SAK } from "../../shared/src/smartaccount.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
@@ -59,6 +60,8 @@ export interface Deps {
   rfq(req: any): Promise<any>;
   prepareFill(body: any): Promise<any>;
   relay(func: string, auth: string[], invocation: { contract: string; fn: string }): Promise<any>;
+  /** deploy a passkey smart account (createContractV2 of the Smart Account Kit WASM), gasless */
+  relayDeploy?(func: string, auth: string[]): Promise<any>;
   makers(): Promise<{ id: string; name: string; address: string; rfq_url: string; enabled?: boolean }[]>;
   runway(): Promise<any> | any;
   /** classic wallets: simulate + assemble a market call with the wallet as transaction source */
@@ -86,7 +89,7 @@ export class HttpError extends Error {
   }
 }
 
-const INDEXER_PATHS = new Set(["health", "series", "expiries", "positions", "settlements", "stats", "makers", "custodians", "quoter"]);
+const INDEXER_PATHS = new Set(["health", "series", "expiries", "positions", "settlements", "stats", "makers", "custodians", "quoter", "tokens", "exits", "redemptions"]);
 const MAKER_PATHS = new Set(["health", "book", "model", "surface"]);
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
@@ -132,6 +135,20 @@ export function decodeInvocation(funcB64: string): { contract: string; fn: strin
   } catch {
     throw new HttpError(400, { error: "bad_func", detail: "cannot read the invoked contract" });
   }
+}
+
+/** Is this host function the deployment of a passkey smart account (the audited OZ account WASM, nothing else)? */
+export function isAccountDeploy(funcB64: string, wasmHash = SAK.accountWasmHash): boolean {
+  let hf: any;
+  try {
+    hf = xdr.HostFunction.fromXDR(funcB64, "base64");
+  } catch {
+    return false;
+  }
+  if (hf.type !== "hostFunctionTypeCreateContractV2") return false;
+  const ex = hf.createContractV2?.executable;
+  const h = ex?.type === "contractExecutableWasm" ? ex.wasmHash : null;
+  return !!h && Buffer.from(h.value ?? h).toString("hex") === wasmHash;
 }
 
 /** Decode a base64 HostFunction and check it is a call the relay accepts. */
@@ -254,6 +271,10 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         const b = await readBody(req, cfg.maxBody);
         if (typeof b.func !== "string" || !Array.isArray(b.auth) || b.auth.some((a: unknown) => typeof a !== "string") || b.auth.length > 8)
           throw new HttpError(400, { error: "bad_request", detail: "{ func: base64 HostFunction, auth: base64 SorobanAuthorizationEntry[] }" });
+        if (deps.relayDeploy && isAccountDeploy(b.func)) {
+          deps.log("relay_deploy", { ip });
+          return { status: 200, body: await deps.relayDeploy(b.func, b.auth) };
+        }
         const inv = checkRelay(b.func, cfg);
         deps.log("relay", { ip, contract: inv.contract, fn: inv.fn });
         return { status: 200, body: await deps.relay(b.func, b.auth, inv) };
@@ -306,7 +327,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         }
         if (rest[0] === "policies" && rest.length === 3 && ["activate", "pause", "cancel"].includes(rest[2])) {
           limit("write", ip);
-          return upstream(cfg.agentUrl, `/policies/${encodeURIComponent(rest[1])}/${rest[2]}`, { method: "POST", headers: internal });
+          const b = await readBody(req, cfg.maxBody); // activate: { rules } = the context rules the owner just signed
+          return upstream(cfg.agentUrl, `/policies/${encodeURIComponent(rest[1])}/${rest[2]}`, { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
         }
       }
       throw new HttpError(404, { error: "not_found" });

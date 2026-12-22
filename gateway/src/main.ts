@@ -190,6 +190,19 @@ const handler = createGateway(
         note: "sign each auth entry for the taker (signature expiration ≈ latest_ledger + 60), then POST /api/relay { func, auth }",
       };
     },
+    async relayDeploy(func, authB64) {
+      const hf = xdr.HostFunction.fromXDR(func, "base64");
+      const auth = authB64.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
+      try {
+        const r = await submitChannels(hf, auth);
+        return { hash: r.hash, status: r.status, via: "channels" };
+      } catch (e: any) {
+        if (!feePayer) throw e;
+        log("warn", "channels refused, paying the fee ourselves", { error: String(e?.message ?? e).slice(0, 200) });
+        const r = await submitDirect(hf, auth, feePayer);
+        return { hash: r.hash, status: r.status, via: "gateway_fee_payer" };
+      }
+    },
     async relay(func, authB64) {
       const inv = toInvocation(func);
       const auth = authB64.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));

@@ -23,11 +23,39 @@ export interface Rules {
   xlm: number;
 }
 
+/**
+ * The account's live positions from the indexer's rows (newest first). A tokenised position counts for what the
+ * account still holds of its token (the owner may have sold it back), handed out to the newest fills first.
+ */
+export function heldPositions(rows: any[], tokens: any[], account: string): (PositionInfo & { openTx: string })[] {
+  const left = new Map<string, number>();
+  for (const t of tokens) {
+    left.set(`${t.instrument_key}:buy`, Number(t.balance?.long ?? 0));
+    left.set(`${t.instrument_key}:sell`, Number(t.balance?.short ?? 0));
+  }
+  const out: (PositionInfo & { openTx: string })[] = [];
+  for (const p of rows) {
+    if (p.taker !== account || (p.status !== "open" && p.status !== "tokenized")) continue;
+    let size = Number(p.size);
+    if (p.status === "tokenized") {
+      const key = `${p.instrument}:${p.legs.map((l: any) => l.id).join(",")}:${p.taker_side}`;
+      const have = left.get(key) ?? 0;
+      size = Math.min(size, have);
+      left.set(key, have - size);
+      if (size <= 1e-7) continue;
+    }
+    out.push({ id: p.id, instrument: p.instrument, asset: p.asset, expiry: p.expiry, size, takerSide: p.taker_side, strike: Number(p.legs[0].strike), openTx: p.open_tx });
+  }
+  return out;
+}
+
 export interface Chain {
   now(): number;
   spot(asset: "XLM" | "BTC"): Promise<number>;
   balances(account: string): Promise<{ XLM: number; USDC: number }>;
   installed(account: string, rule: number): Promise<InstalledLimits>;
+  /** name of a context rule: the owner signs it with the policy id in it */
+  ruleName(account: string, rule: number): Promise<string | null>;
   series(asset: "XLM" | "BTC"): Promise<SeriesInfo[]>;
   positions(account: string): Promise<(PositionInfo & { openTx: string })[]>;
   /** every maker's verified quote for `req`, ranked; `winner` is the best for the taker */
@@ -67,6 +95,15 @@ export class LiveChain implements Chain {
     return { XLM, USDC };
   }
 
+  async ruleName(account: string, rule: number) {
+    try {
+      const r = scValToNative(await simulateRaw(account, "get_context_rule", [nativeToScVal(rule, { type: "u32" })], this.d.admin));
+      return String(r.name);
+    } catch {
+      return null; // no such rule
+    }
+  }
+
   async installed(account: string, rule: number): Promise<InstalledLimits> {
     const v = scValToNative(await simulateRaw(this.d.policy_market_limits, "state", [new Address(account).toScVal(), nativeToScVal(rule, { type: "u32" })], this.d.admin));
     const l = v.limits;
@@ -88,13 +125,12 @@ export class LiveChain implements Chain {
   }
 
   async positions(account: string) {
-    const j = await getJson(`${INDEXER_URL}/positions?account=${account}&status=open&limit=1000`);
-    return j.positions
-      .filter((p: any) => p.taker === account)
-      .map((p: any) => ({
-        id: p.id, instrument: p.instrument, asset: p.asset, expiry: p.expiry, size: Number(p.size),
-        takerSide: p.taker_side, strike: Number(p.legs[0].strike), openTx: p.open_tx,
-      }));
+    // a fill on an instrument with option tokens is stored as `tokenized`, not `open`: both are live cover
+    const [pos, tok] = await Promise.all([
+      getJson(`${INDEXER_URL}/positions?account=${account}&limit=1000`),
+      getJson(`${INDEXER_URL}/tokens?holder=${account}&status=live&limit=1000`),
+    ]);
+    return heldPositions(pos.positions, tok.tokens, account);
   }
 
   quote(req: RfqRequest) {

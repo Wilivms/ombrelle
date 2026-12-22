@@ -160,6 +160,9 @@ export const hostFn = (i: Invocation) =>
     new xdr.InvokeContractArgs({ contractAddress: new Address(i.contract).toScAddress(), functionName: i.fn, args: i.args }),
   );
 
+/** An invocation, or a ready host function (deploying a smart account). */
+const asHostFn = (x: Invocation | xdr.HostFunction) => ("contract" in x ? hostFn(x as Invocation) : (x as xdr.HostFunction));
+
 /**
  * Simulate `inv` with `source` as the (fee) source and return the auth entries
  * to sign. `ruleIds(contexts)` maps the contexts to context rule ids.
@@ -224,12 +227,12 @@ export function contractErrors(events: any[]): { contract: string; code: number 
 }
 
 /** Submit with a funded classic account paying fees (re-simulated with the signed auth). */
-export async function submitDirect(inv: Invocation, auth: xdr.SorobanAuthorizationEntry[], feePayer: Keypair, opts: { skipSimulation?: xdr.SorobanTransactionData } = {}) {
+export async function submitDirect(inv: Invocation | xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[], feePayer: Keypair, opts: { skipSimulation?: xdr.SorobanTransactionData } = {}) {
   const server = rpcServer();
   const acct = await server.getAccount(feePayer.publicKey());
   const builder = () =>
     new TransactionBuilder(new Account(acct.accountId(), acct.sequenceNumber()), { fee: "1000000", networkPassphrase: PASSPHRASE })
-      .addOperation(Operation.invokeHostFunction({ func: hostFn(inv), auth }))
+      .addOperation(Operation.invokeHostFunction({ func: asHostFn(inv), auth }))
       .setTimeout(120);
   let built;
   if (opts.skipSimulation) {
@@ -262,10 +265,10 @@ export async function sorobanDataFor(inv: Invocation, auth: xdr.SorobanAuthoriza
 }
 
 /** Gasless submit through OpenZeppelin Channels (fees paid by the relayer). */
-export async function submitChannels(inv: Invocation, auth: xdr.SorobanAuthorizationEntry[], apiKey = process.env.CHANNELS_API_KEY) {
+export async function submitChannels(inv: Invocation | xdr.HostFunction, auth: xdr.SorobanAuthorizationEntry[], apiKey = process.env.CHANNELS_API_KEY) {
   if (!apiKey) throw new Error("CHANNELS_API_KEY not set");
   const client = new ChannelsClient({ baseUrl: `https://channels.openzeppelin.com/${NETWORK}`, apiKey });
-  const r = await client.submitSorobanTransaction({ func: hostFn(inv).toXDR("base64"), auth: auth.map((a) => a.toXDR("base64")) });
+  const r = await client.submitSorobanTransaction({ func: asHostFn(inv).toXDR("base64"), auth: auth.map((a) => a.toXDR("base64")) });
   return { hash: r.hash, status: r.status, id: r.transactionId };
 }
 

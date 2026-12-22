@@ -45,6 +45,9 @@ class SimChain implements Chain {
   async balances() {
     return { XLM: 10_000, USDC: 500 };
   }
+  async ruleName(_account?: string, _rule?: number): Promise<string | null> {
+    return null;
+  }
   async installed() {
     return { ...this.limits, history: this.history.map((h) => ({ ...h })), latestLedger: this.ledger() };
   }

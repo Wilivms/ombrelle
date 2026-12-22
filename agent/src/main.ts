@@ -42,6 +42,7 @@ const ctx: Ctx = {
   chain, store, model: new ClaudeIntentModel(),
   defaults: { account: agentDep.smart_account, rules: { market: agentDep.rules.A_market, usdc: agentDep.rules.B_usdc, xlm: agentDep.rules.C_xlm } },
   startedAt: new Date().toISOString(), lastCycle: () => lastCycle,
+  agentSigner: agentDep.agent_signer, onActivated: () => void tick(),
 };
 createServer((req, res) => void serve(ctx, req, res)).listen(PORT, HOST, () =>
   console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "started", port: PORT, interval_s: EVERY / 1000, store: store.backend.kind })),
