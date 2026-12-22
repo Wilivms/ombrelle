@@ -124,6 +124,9 @@ for (const kind of ["sqlite", "postgres"] as const) {
     const r = await get(`/redemptions?holder=${CAROL}`);
     assert.equal(r.redemptions[0].muxed_id, "5");
     assert.equal(r.redemptions[0].payout, "3.0000000");
+    const cust = await get(`/custodians/${CAROL}/payouts`);
+    assert.deepEqual(cust.clients.map((c: any) => [c.muxed_id, c.totals.USDC, c.positions]), [["5", "3.0000000", ["redeem:Put:1"]]]);
+    assert.ok(cust.clients[0].payout_to.startsWith("M"));
     assert.equal((await get("/stats")).open_interest.XLM, "0.0000000");
     assert.equal((await get("/exits")).early_exits.length, 1);
   });

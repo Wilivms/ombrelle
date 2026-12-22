@@ -444,3 +444,13 @@ Decisions taken alone during this run. Cite them as "E1"…
     - Tokens a holder burns directly on the token contract forfeit their share; it is never paid to anyone else.
     - No AMM or pool trades these tokens. The only exit before expiry is a maker's signed quote (`TakerSellsLong`, `TakerBuysBack`) or `redeem_pair`.
 - **Why:** these rules make transfers, early exits and migrations safe without changing the storage layout of existing positions or the quote digest. The migration test runs every instrument both ways (claims, and tokenise then redeem) and gets identical balances for every party.
+
+### E10. The protection agent does not close positions early
+- **Choice:**
+  - The agent keeps buying and holding to expiry. It never sends `TakerSellsLong` or `TakerBuysBack`.
+  - The on-chain `market_limits` policy stays v1. Its allow-mask covers `instrument*2 + side` for sides 0–1 only. A quote with side 2 or 3 fails to decode in the policy, so a user's rule rejects it. The agent therefore cannot close early even if its code were changed.
+- **Why:**
+  - **The policy cannot be upgraded.** By design (agent authority, risk 6), nobody can widen a rule a user already signed. Early close would need a v2 policy contract with new mask bits, and every user would have to remove their rule and install a new one.
+  - **The policies don't need it.** "Protect until March" and "sell a covered call every week" are both hold-to-expiry strategies. An early close would only help when re-rolling a strike, and the agent rolls at expiry instead.
+  - **It would cost safety.** A sell-back moves the user's own LONG tokens. Allowing it widens what an agent key can do, for a feature no policy needs.
+- **What users can do:** close early themselves from the app, with their passkey (`/api/rfq` `sell_long` / `buy_back`, then relay). The owner signer is not limited by the agent's rule.

@@ -6,6 +6,7 @@
 // plus ISO strings, assets are "XLM" | "BTC". Test-mode series and anything
 // attached to them are excluded unless ?include_test=1.
 import type { Store } from "./store.ts";
+import { muxedStrkey } from "../../shared/src/muxed.ts";
 
 export const ASSET = ["XLM", "BTC"] as const;
 const KIND = ["call", "put"] as const;
@@ -392,6 +393,19 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         totals[t] = (totals[t] ?? 0n) + BigInt(r.amount);
         clients.set(k, c);
       }
+      // option tokens: redemptions the address made to its own (muxed) address count the same way
+      const reds = await store.all<any>(
+        `SELECT r.* FROM redemptions r JOIN option_tokens t ON t.instrument = r.instrument JOIN series s ON s.id = t.leg1
+          WHERE r.holder = ? AND r.to_vault = 0${includeTest ? "" : " AND s.test = 0"} ORDER BY r.at, r.event_id`, addr);
+      for (const r of reds) {
+        const k = r.muxed_id ?? "none";
+        const c = clients.get(k) ?? { muxed_id: r.muxed_id as string | null, payout_to: r.muxed_id ? muxedStrkey(addr, r.muxed_id) : addr, positions: [] as string[], totals: {} as Record<string, bigint> };
+        const t = tokenName(ctx, r.token);
+        c.positions.push(`redeem:${r.instrument}`);
+        c.totals[t] = (c.totals[t] ?? 0n) + BigInt(r.payout);
+        totals[t] = (totals[t] ?? 0n) + BigInt(r.payout);
+        clients.set(k, c);
+      }
       const decs = (o: Record<string, bigint>) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, dec(v)]));
       const byId = [...clients.values()].sort((x, y) => (x.muxed_id === null ? 1 : y.muxed_id === null ? -1 : BigInt(x.muxed_id) < BigInt(y.muxed_id) ? -1 : 1));
       return {
@@ -401,6 +415,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           clients: byId.map((c) => ({ muxed_id: c.muxed_id, payout_to: c.payout_to, payouts: c.positions.length, positions: c.positions, totals: decs(c.totals) })),
           totals: decs(totals),
           payouts: rows.map((r) => ({ ...payoutOut(ctx, r), test: !!r.test })),
+          redemptions: reds.map(redeemOut),
           excludes_test_mode: !includeTest,
         },
       };

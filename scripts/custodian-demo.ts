@@ -237,11 +237,24 @@ if (!st) throw new Error("settlement did not finalise; run the script again late
 round.settlement_price = Number(st.price) / 1e7;
 save();
 
-// ---------------------------------------------- 5. claim_to(W... per client)
+// ---------------------------------- 5. claim_to / redeem_long (W... per client)
 for (const leg of round.legs) {
   if (leg.claim_tx) continue;
   const p = await market.read("position", { id: BigInt(leg.position) });
-  if (p.status !== 0 && p.status !== "Open" && !(Array.isArray(p.status) && p.status[0] === "Open")) {
+  const status = Array.isArray(p.status) ? p.status[0] : p.status;
+  if (status === 2 || status === "Tokenized") {
+    // option tokens: the custodian holds every client's LONG in one balance per series and
+    // redeems each client's amount to that client's W... address (CAP-84, same muxed id in
+    // the USDC transfer event as with claim_to)
+    const instrument = xdr.ScVal.scvVec([xdr.ScVal.scvSymbol("Put"), xdr.ScVal.scvU32(leg.series)]);
+    const args = [Address.fromString(ACCOUNT).toScVal(), instrument, nativeToScVal(BigInt(p.size), { type: "i128" }), Address.fromString(leg.payout_to).toScVal()];
+    const payout = scValToNative(await simulateRaw(d.market, "redeem_long", args, feePayer.publicKey())) as bigint;
+    const r = await asCustodian({ contract: d.market, fn: "redeem_long", args });
+    Object.assign(leg, { payout: Number(payout) / 1e7, claim_tx: r.hash, claim_fn: "redeem_long" });
+    tx(`redeem_long(${Number(p.size) / 1e7} LONG, ${leg.payout_to.slice(0, 8)}…:${leg.client_id}) paid ${leg.payout} USDC to client ${leg.client_id}`, r.hash);
+    continue;
+  }
+  if (status !== 0 && status !== "Open") {
     leg.claim_tx = null;
     leg.claim_note = "already claimed by plain claim (keeper grace period passed)";
     continue;
