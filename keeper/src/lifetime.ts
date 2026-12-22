@@ -11,7 +11,7 @@
 //   with the daily rent and the keeper's XLM runway (/health -> /api/status);
 // * a step whose simulated cost is over `maxStepXlm` is not paid: it raises
 //   an alert instead (a bad simulation priced one call at 82,857 XLM).
-import { Account, Address, Keypair, Operation, rpc, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Account, Address, FeeBumpTransaction, Keypair, Operation, rpc, SorobanDataBuilder, Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 
 export const LEDGER_SECS = 5;
 const DAY = 86_400;
@@ -196,14 +196,43 @@ export class RpcLifetime implements LifetimeChain {
     if (rpc.Api.isSimulationError(sim)) throw new Error(`extend simulation failed: ${sim.error.slice(0, 200)}`);
     return { tx, sim };
   }
+  /**
+   * The signed extension. A transaction's own fee is a uint32 (max 429.5 XLM),
+   * and one step on a large code entry costs more at the 2026-12 testnet rent:
+   * the inner transaction then carries fee 0 and the real resourceFee (int64)
+   * in its Soroban data, inside a fee-bump paid by the same account (what the
+   * stellar CLI does for large uploads).
+   */
+  private async signed(t: Target, extendTo: number, sim: rpc.Api.SimulateTransactionSuccessResponse): Promise<Transaction | FeeBumpTransaction> {
+    const data = sim.transactionData.build();
+    const resourceFee = BigInt((data as any).resourceFee); // stellar-sdk 17.5: XDR structs are plain objects with bigint fields
+    const acct = await this.server.getAccount(this.kp.publicKey());
+    const source = new Account(acct.accountId(), acct.sequenceNumber());
+    const op = Operation.extendFootprintTtl({ extendTo });
+    if (resourceFee + 1000n <= 4_294_967_295n) {
+      const tx = new TransactionBuilder(source, { fee: "1000", networkPassphrase: this.passphrase }).setSorobanData(data).addOperation(op).setTimeout(120).build();
+      tx.sign(this.kp);
+      return tx;
+    }
+    (data as any).resourceFee = 0n;
+    const draft = new TransactionBuilder(source, { fee: "0", networkPassphrase: this.passphrase }).setSorobanData(data).addOperation(op).setTimeout(120).build();
+    const env = draft.toEnvelope();
+    const body: any = (env as any).v1.tx;
+    body.ext.sorobanData.resourceFee = resourceFee;
+    body.fee = 0;
+    const inner = new Transaction(env, this.passphrase);
+    inner.sign(this.kp);
+    const bump = TransactionBuilder.buildFeeBumpTransaction(this.kp, "1000", inner, this.passphrase);
+    bump.sign(this.kp);
+    return bump;
+  }
   async extendCost(t: Target, extendTo: number) {
     const { sim } = await this.build(t, extendTo);
     return Number((sim as any).minResourceFee) / 1e7;
   }
   async extend(t: Target, extendTo: number) {
-    const { tx, sim } = await this.build(t, extendTo);
-    const built = rpc.assembleTransaction(tx, sim).build();
-    built.sign(this.kp);
+    const { sim } = await this.build(t, extendTo);
+    const built = await this.signed(t, extendTo, sim as rpc.Api.SimulateTransactionSuccessResponse);
     const sent = await this.server.sendTransaction(built);
     if (sent.status === "ERROR") throw new Error(`extend send failed: ${JSON.stringify(sent.errorResult ?? sent).slice(0, 200)}`);
     const res: any = await this.server.pollTransaction(sent.hash, { attempts: 30 });
