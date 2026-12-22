@@ -148,3 +148,23 @@ test("keeper short of XLM: hourly retries, the step is paid within the hour of a
   assert.ok((c.live.get("aa")! - c.ledger()) / DL > 6);
   assert.equal(k.state.lifetime!.targets[0].alert ?? null, null);
 });
+
+test("an upgrade (new code hash) is picked up within 10 minutes, not at the next daily pass", async () => {
+  const c = fake();
+  c.live.delete("cc");
+  c.live.set("dd", c.ledger() + 7 * DL); // the new market code, fresh upload
+  c.rate.set("dd", 1500);
+  const chain = new FakeChain();
+  const k = new Keeper(chain, new FakePyth(chain), DEFAULT_CONFIG, emptyState(), () => {});
+  let targets: Target[] = TARGETS.slice(0, 3);
+  k.lifetime = { chain: c, targets: async () => targets, cfg: DEFAULT_LIFETIME };
+  let t = T0;
+  const at = async (dt: number) => { t += dt; c.t = t; chain.now = t; await k.tick(t); };
+  await at(0);
+  assert.ok(!k.state.lifetime!.targets.some((x) => x.id === "dd"));
+  targets = [{ label: "market code", kind: "code", wasmHash: "dd" }, ...TARGETS.slice(1, 3)];
+  await at(601);
+  const dd = k.state.lifetime!.targets.find((x) => x.id === "dd");
+  assert.ok(dd, "new code hash in the report");
+  assert.equal(Math.round(dd!.days_left!), 7);
+});

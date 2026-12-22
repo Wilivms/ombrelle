@@ -172,6 +172,7 @@ export class Keeper {
   healthy = true;
   /** contract lifetime (code + instance TTL) maintenance; null = off */
   lifetime: { chain: LifetimeChain; targets: () => Promise<Target[]>; cfg: LifetimeConfig } | null = null;
+  private lifetimeTargetsAt = 0;
   constructor(chain: Chain, pyth: PythSource, cfg: KeeperConfig, state: KeeperState, log: LogFn) {
     this.chain = chain;
     this.pyth = pyth;
@@ -202,9 +203,21 @@ export class Keeper {
     const lt = this.lifetime;
     // after an alert (e.g. balance short of a step, waiting for the gateway's friendbot top-up) retry hourly
     const ltEvery = this.state.lifetime?.targets.some((c) => c.alert) ? Math.min(3600, lt?.cfg.everySecs ?? 3600) : lt?.cfg.everySecs ?? 0;
+    // a new code hash (upgrade), a new token contract or a new account is checked within 10 minutes, not the next day
+    let fresh: Target[] | null = null;
+    if (lt && this.state.lifetime && now - this.lifetimeTargetsAt >= 600) {
+      this.lifetimeTargetsAt = now;
+      try {
+        fresh = await lt.targets();
+        const known = new Set(this.state.lifetime.targets.map((t) => `${t.kind}:${t.id}`));
+        if (fresh.some((t) => !known.has(`${t.kind}:${t.kind === "code" ? t.wasmHash : t.contract}`))) this.state.lifetime.checked_at = 0;
+      } catch {
+        fresh = null;
+      }
+    }
     if (lt && now - (this.state.lifetime?.checked_at ?? 0) >= ltEvery) {
       await this.step("lifetime", async () => {
-        this.state.lifetime = await lifetimePass(lt.chain, await lt.targets(), lt.cfg, now, (level, msg, f) => this.log(level, msg, f), this.state.lifetime);
+        this.state.lifetime = await lifetimePass(lt.chain, fresh ?? (await lt.targets()), lt.cfg, now, (level, msg, f) => this.log(level, msg, f), this.state.lifetime);
       });
     }
     this.lastTick = now;

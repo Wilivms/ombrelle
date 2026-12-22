@@ -94,8 +94,25 @@ Key transactions. The full list is in `docs/STATUS.md`; links go to `https://ste
 | `examples/maker-min` (50-line maker) quote filled | `6d8203bba9f205cfb65d5d2df19a778cad792295199802bf22664c8ac0a525cf` |
 | Market upgraded in place with `claim_to` (CAP-84 muxed payouts) | `cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d` |
 | **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | `67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193` |
+| Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | `3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0` |
+| **Option tokens**: a buy mints LONG to the buyer, SHORT to the maker (`oXLM-P-0.1127-22DEC26-L/S`, SEP-41) | `276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91` |
+| LONG sent to another wallet with a plain SEP-41 `transfer` | `2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca` |
+| Early exit: LONG sold back to a maker by RFQ (`sell_long`) | `725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80` |
+| After expiry: LONG redeemed to a muxed address (`redeem_long`) | `787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1` |
+| Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | `956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936` |
 
 The keeper lists new series every day (08:00 UTC expiries, about 5 days ahead) and settles every expiry. It keeps running through January 2027.
+
+**Options are tokens.**
+- Every position is two SEP-41 tokens, deployed by the market for each instrument: LONG (the right to the payout) and SHORT (the obligation, backed by the locked collateral).
+- Both trade, transfer and sit in any wallet or contract.
+- Before expiry, a holder can sell LONG back by RFQ, buy SHORT back, or redeem a LONG+SHORT pair for its collateral.
+- After settlement, each leg is redeemed for its share of the pool. The keeper does it for maker vaults.
+- Tokens were enabled on testnet on 2026-12-22. The keeper converts the open positions of live expiries with the permissionless, value-neutral `tokenize_position`.
+
+**Contract lifetime.**
+- Since the December 2026 testnet rent spike, no user call extends a code or instance TTL.
+- The keeper keeps every code and instance entry alive in short `ExtendFootprintTTL` steps. Days left, next-step cost and XLM runway per contract are public in `/api/status` → `lifetime` (DECISIONS E12).
 
 ## Built on Bell (Protocol 30): payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.

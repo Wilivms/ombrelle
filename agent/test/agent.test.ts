@@ -200,7 +200,11 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
   const fill = ds.find((d) => d.kind === "fill")!;
   assert.ok(fill, JSON.stringify(ds));
   assert.equal(chain.fills.length, 1);
-  assert.ok(fill.alternatives!.length >= 2);
+  // every eligible candidate is asked: one protective strike (0.098) per expiry >= 3.5 days out.
+  // How many expiries qualify depends on the time of day (scripts/date-test.sh runs 00:10 … 23:55).
+  const eligible = expiries(chain.now()).filter((e) => e >= chain.now() + ROLL_MIN_TENOR).length;
+  assert.ok(eligible >= 1);
+  assert.equal(fill.alternatives!.length, eligible);
   // rolls use expiries >= 3.5 days out when listed (the short ones the fake quoter refuses are not even asked)
   assert.ok(fill.alternatives!.every((a) => a.expiry >= chain.now() + ROLL_MIN_TENOR - 1));
   assert.match(fill.reason, /lowest premium per day/);
