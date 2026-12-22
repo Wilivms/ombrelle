@@ -49,9 +49,11 @@ jobs:
       - run: uv run pytest -q
         env: { PYTHONPATH: src }
 
-  # Is the code in this repo the code running on testnet? Linux build with the
+  # Is the code in this repo the code running on testnet? Build with the
   # toolchain the deployed WASM report (Rust 1.100.0, stellar CLI 30.0.1),
-  # SHA-256 compared with deployments/testnet.json for all five contracts.
+  # SHA-256 compared with deployments/testnet.json. Linux checks market,
+  # oracle_guard, option_token and transfer_to; the market_limits policy was
+  # built on macOS and is immutable, so the macOS job checks it.
   verify-build:
     runs-on: ubuntu-latest
     env: { STELLAR_CLI: 30.0.1 }
@@ -59,4 +61,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Stellar CLI
         run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
+      - run: scripts/verify-build.sh
+
+  verify-build-macos:
+    runs-on: macos-14
+    env: { STELLAR_CLI: 30.0.1 }
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stellar CLI
+        run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-aarch64-apple-darwin.tar.gz" | sudo tar xz -C /usr/local/bin stellar
+      - run: brew list jq >/dev/null 2>&1 || brew install jq
       - run: scripts/verify-build.sh
