@@ -453,4 +453,4 @@ Decisions taken alone during this run. Cite them as "E1"…
   - **The policy cannot be upgraded.** By design (agent authority, risk 6), nobody can widen a rule a user already signed. Early close would need a v2 policy contract with new mask bits, and every user would have to remove their rule and install a new one.
   - **The policies don't need it.** "Protect until March" and "sell a covered call every week" are both hold-to-expiry strategies. An early close would only help when re-rolling a strike, and the agent rolls at expiry instead.
   - **It would cost safety.** A sell-back moves the user's own LONG tokens. Allowing it widens what an agent key can do, for a feature no policy needs.
-- **What users can do:** close early themselves from the app, with their passkey (`/api/rfq` `sell_long` / `buy_back`, then relay). The owner signer is not limited by the agent's rule.
+- **What users can do:** close early themselves, signing with their own owner key or passkey: request `/api/rfq` with side `sell_long` or `buy_back`, then submit through `/api/fill/prepare` and `/api/relay`. The agent's rule does not limit the owner signer.
