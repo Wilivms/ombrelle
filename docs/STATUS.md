@@ -2,6 +2,12 @@
 
 _Last update: 2026-12-18 (session 5, run E: upgrade, judge onboarding, calibration, option tokens). Deadline: 2026-12-29 20:00 UTC._
 
+## Front end (2026-12-22)
+- Live at https://ombrelle.vercel.app (Vercel project `ombrelle`, root `app/`, deployed on every push to `main`).
+- **The Aiven services must run a commit ≥ `3d1112c`**: older gateways refuse the Vercel origin (CORS 403) and have no `/api/indexer/tokens`; older makers answer 422 to `sell_long` / `buy_back`.
+- Checked on testnet from localhost: passkey account, put, covered call and call spread bought or sold through the relay, agent rules installed and removed on-chain, classic-wallet fill with a sponsored fee.
+- Still to check once the services are redeployed: the same flows from the Vercel origin, early exit, agent activation from the Protect page.
+
 ## Run E (2026-12-18 →): upgrade, judge onboarding, calibration, option tokens
 Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
 

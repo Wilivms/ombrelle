@@ -22,8 +22,8 @@ test("open positions count in full; tokenised ones up to the held LONG/SHORT bal
   ];
   const held = [tok("Put:10", 1250, 0), tok("CoveredCall:11", 0, 1000), tok("Put:12", 500, 0)];
   const c = coverFromIndexer(A, open, tokenized, held);
-  assert.deepEqual(c.map((x) => [x.id, x.size]).sort((a, b) => a[0] - b[0]), [[1, 1500], [2, 1250], [3, 1000]]);
-  assert.equal(c.find((x) => x.id === 3)!.takerSide, "sell");
+  assert.deepEqual(c.map((x) => [Number(x.id), x.size]).sort((a, b) => a[0] - b[0]), [[1, 1500], [2, 1250], [3, 1000]]);
+  assert.equal(c.find((x) => Number(x.id) === 3)!.takerSide, "sell");
 });
 
 test("tokens sold or transferred away no longer count; partial balance goes to the newest position", () => {
