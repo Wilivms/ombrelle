@@ -231,11 +231,20 @@ export class RpcLifetime implements LifetimeChain {
     return Number((sim as any).minResourceFee) / 1e7;
   }
   async extend(t: Target, extendTo: number) {
-    const { sim } = await this.build(t, extendTo);
-    const built = await this.signed(t, extendTo, sim as rpc.Api.SimulateTransactionSuccessResponse);
-    const sent = await this.server.sendTransaction(built);
-    if (sent.status === "ERROR") throw new Error(`extend send failed: ${JSON.stringify(sent.errorResult ?? sent).slice(0, 200)}`);
-    const res: any = await this.server.pollTransaction(sent.hash, { attempts: 30 });
+    // a busy network answers TRY_AGAIN_LATER or never includes the tx (poll NOT_FOUND):
+    // rebuild (fresh sequence and simulation) and resend, up to 3 times
+    let res: any;
+    let sent: any;
+    let built: any;
+    for (let attempt = 1; ; attempt++) {
+      const { sim } = await this.build(t, extendTo);
+      built = await this.signed(t, extendTo, sim as rpc.Api.SimulateTransactionSuccessResponse);
+      sent = await this.server.sendTransaction(built);
+      if (sent.status === "ERROR") throw new Error(`extend send failed: ${JSON.stringify(sent.errorResult ?? sent).slice(0, 200)}`);
+      res = sent.status === "TRY_AGAIN_LATER" ? { status: "TRY_AGAIN_LATER" } : await this.server.pollTransaction(sent.hash, { attempts: 60 });
+      if (res.status === "SUCCESS" || attempt >= 3 || (res.status !== "NOT_FOUND" && res.status !== "TRY_AGAIN_LATER")) break;
+      await new Promise((r) => setTimeout(r, 5000));
+    }
     if (res.status !== "SUCCESS") throw new Error(`extend ${sent.hash} ${res.status}`);
     // feeCharged is a method on some SDK builds and a plain Int64 on others (stellar-sdk 17.5: the latter)
     const fc = res.resultXdr?.feeCharged;

@@ -8,7 +8,8 @@
 //   4. POST /api/rfq (a put on the next XLM expiry) → POST /api/fill/prepare → POST /api/tx/prepare
 //      → sign the envelope → POST /api/tx/submit: fill_rfq with the G... account as taker and tx source
 //
-//   node scripts/wallet-smoke.ts [--base https://merry-measured-bulldog.eur-1.aiven.app] [--size 10]
+//   node scripts/wallet-smoke.ts [--base https://merry-measured-bulldog.eur-1.aiven.app] [--size 10] [--maker <maker id or prefix>]
+//   --maker fills that maker's quote from the same RFQ instead of the winner (e.g. --maker open- for a self-registered maker)
 import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 
 const arg = (k: string, d: string) => {
@@ -17,6 +18,7 @@ const arg = (k: string, d: string) => {
 };
 const BASE = arg("--base", process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app").replace(/\/$/, "");
 const SIZE = Number(arg("--size", "10"));
+const MAKER = arg("--maker", "");
 const EXPLORER = "https://stellar.expert/explorer/testnet/tx/";
 
 async function call(path: string, body?: unknown) {
@@ -63,9 +65,12 @@ console.log(`RFQ: buy ${SIZE} XLM put ${put.strike} expiring ${next.expiry_iso} 
 const rfq = await call("/api/rfq", { instrument: { type: "Put", legs: [put.id] }, side: "buy", size: SIZE, taker: wallet.publicKey() });
 if (!rfq.winner) throw new Error(`no quote: ${JSON.stringify(rfq.dropped)}`);
 console.log(`  ${rfq.why}`);
-const fill = await call("/api/fill/prepare", { taker: wallet.publicKey(), quote: rfq.winner.quote, signature: rfq.winner.signature });
+const chosen = MAKER ? rfq.quotes.find((q: any) => String(q.maker_id).startsWith(MAKER)) : rfq.winner;
+if (!chosen) throw new Error(`no valid quote from maker ${MAKER}: ${JSON.stringify(rfq.dropped)}`);
+if (MAKER) console.log(`  filling ${chosen.maker} (${chosen.maker_id}) at ${chosen.premium} USDC`);
+const fill = await call("/api/fill/prepare", { taker: wallet.publicKey(), quote: chosen.quote, signature: chosen.signature });
 const prepared = await call("/api/tx/prepare", { source: wallet.publicKey(), func: fill.func });
 const done = await call("/api/tx/submit", { xdr: sign(prepared.xdr, wallet) });
 if (done.status !== "SUCCESS") throw new Error(`fill ${done.status} ${done.hash}`);
 console.log(`filled from a classic wallet (${done.kind}, ${prepared.sponsored_fee_xlm?.toFixed(1)} XLM fee paid by the gateway) ${EXPLORER}${done.hash}`);
-console.log(JSON.stringify({ wallet: wallet.publicKey(), faucet_xlm_tx: f1.xlm.tx, fill_tx: done.hash, series: put.id, maker: rfq.winner.maker, premium: rfq.winner.premium }));
+console.log(JSON.stringify({ wallet: wallet.publicKey(), faucet_xlm_tx: f1.xlm.tx, fill_tx: done.hash, series: put.id, maker: chosen.maker, maker_id: chosen.maker_id, maker_address: chosen.address, premium: chosen.premium }));
