@@ -1,0 +1,67 @@
+import { $, $$, still } from "./ui.ts";
+
+export const PAGES = ["home", "trade", "protect", "positions", "ledger"] as const;
+export type Page = (typeof PAGES)[number];
+const isPage = (s: string): s is Page => (PAGES as readonly string[]).includes(s);
+
+export const page = () => document.body.dataset.p as Page;
+let draw: (p: Page) => void = () => {};
+let openAfter: number | undefined;
+let started = false;
+
+/** Open a page. `openParasolAfter` (ms): the parasol opens again once the beach has travelled there. */
+export function go(p: Page, o: { openParasolAfter?: number } = {}) {
+  openAfter = o.openParasolAfter;
+  location.hash = p;
+}
+
+/** The header turns white once the sea is out of sight. */
+const markScroll = () => document.body.classList.toggle("past", scrollY > (page() === "home" ? innerHeight * 0.72 : 40));
+
+/** The content steps aside while the beach travels underneath (beach.js listens to `ombrelle:page`). */
+function route() {
+  const hash = location.hash.slice(1);
+  const to: Page = isPage(hash) ? hash : "home";
+  const from = page();
+  const moved = started && from !== to;
+  const dir = Math.sign(PAGES.indexOf(to) - PAGES.indexOf(from));
+  started = true;
+
+  const show = () => {
+    const scroll = scrollY;
+    document.body.dataset.p = to;
+    for (const a of $$<HTMLAnchorElement>("nav a")) {
+      if (a.hash === `#${to}`) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+    if (moved) scrollTo(0, 0);
+    markScroll();
+    draw(to);
+    dispatchEvent(new CustomEvent("ombrelle:page", { detail: { scroll } }));
+    if (openAfter) dispatchEvent(new CustomEvent("ombrelle:open", { detail: openAfter }));
+    openAfter = undefined;
+    if (moved && !still)
+      $(`#${to}`).animate(
+        [
+          { opacity: 0, transform: `translateX(${dir * 70}px)` },
+          { opacity: 1, transform: "none" },
+        ],
+        { duration: 560, delay: 240, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
+      );
+  };
+  if (!moved || still) return show();
+  $(`#${from}`).animate(
+    [
+      { opacity: 1, transform: "none" },
+      { opacity: 0, transform: `translateX(${-dir * 50}px)` },
+    ],
+    { duration: 170, easing: "ease-in" },
+  ).onfinish = show;
+}
+
+export function startRouter(onPage: (p: Page) => void) {
+  draw = onPage;
+  addEventListener("hashchange", route);
+  addEventListener("scroll", markScroll, { passive: true });
+  route();
+}

@@ -13,7 +13,7 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 | `agent/` | TypeScript (Node ≥22) | Smart Account Kit + Channels client are TS. LLM (Claude) turns text → policy JSON; executor requests RFQs and fills |
 | `keeper/` | TypeScript | Fixings, settlement, TTL extension, series auto-listing, alerts; shares RPC code with the indexer |
 | `indexer/` | TypeScript + PostgreSQL (Aiven for PostgreSQL) | getEvents cursor ingestion beyond the 7-day retention |
-| `app/` | Next.js (TS) | Trade, Protect (agent), Dashboard. Server routes proxy Channels (API key server-side) |
+| `app/` | TypeScript + Vite, static on Vercel | Trade, Protect (agent), Positions, Ledger. Calls only the gateway, which holds every key; `src/options.ts` (pure logic, tested), `src/wallet/` (passkey, classic), `src/pages/`, `src/beach.js` (WebGL scene) |
 
 ## Contracts
 
@@ -143,7 +143,7 @@ Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, m
 ## Hosting: Aiven (decided 2026-12-16, not deployed yet)
 - **Aiven Runtime** (Aiven Apps, https://aiven.io/docs/products/runtime) deploys containers from a GitHub repo using a `compose.aiven.yaml` / Containerfile manifest. One long-running service each for `keeper`, `quoter`, `agent` and `indexer`. Redeploys pull the latest commit. There are no pre-deploy hooks, so migrations run at container start. The product is in limited availability; confirm access on Wiliams' account.
 - **Aiven for PostgreSQL** for the indexer (auto-detected from the compose `postgres` image; https://aiven.io/docs/products/runtime/connect-services-to-apps). Postgres replaces SQLite, because Runtime containers have no durable local disk to rely on.
-- `app/` (Next.js) can also run on Aiven Runtime.
+- `app/` is a static site on Vercel (project `ombrelle`), deployed on every push to `main` that touches it.
 - Secrets go in Aiven service env vars, never in the repo.
 
 ## Risks and open questions

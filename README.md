@@ -8,7 +8,9 @@ There is no vanilla options market on XLM anywhere, on Stellar or on Deribit. Pe
 - **A reference maker** that always gives a price: GARCH + smile for XLM, SVI calibrated on Deribit for BTC. It hedges its delta on Noether perps.
 - **A manipulation-resistant settlement price:** median of independent oracles (Reflector CEX, Chainlink, RedStone, and a Pyth signed update for BTC). It uses a TWAP window, deviation checks and an explicit fallback chain, all recorded on-chain.
 - **A protection agent:** type *"protect half my XLM until March"*. Claude turns the sentence into a policy. An agent then buys and rolls puts for you, inside limits that **your smart account enforces on-chain**, never the LLM.
-- **No XLM needed for fees:** passkey smart accounts (OpenZeppelin smart account, Smart Account Kit compatible), with transactions relayed gaslessly by OpenZeppelin Channels.
+- **No XLM needed for fees:** passkey smart accounts (OpenZeppelin smart account, Smart Account Kit) relayed by OpenZeppelin Channels; for classic wallets, the gateway fee-bumps the transaction they sign.
+
+**Try it: https://ombrelle.vercel.app** — create an account with a passkey (or connect Freighter, xBull, Albedo, Lobstr), receive test funds, and buy an option in about a minute. The network fees are paid for you.
 
 Hackathon: Stellar Hacks: Full Orbit, category **Wild** ("an options venue, with proper oracle guards").
 
@@ -157,6 +159,7 @@ npm install                     # TS workspaces: shared, scripts, keeper, indexe
 cargo test                                          # market + oracle_guard (69 tests)
 (cd contracts/ombrelle_policy && cargo test)        # smart-account policies (13)
 npm test                                            # RFQ aggregator, keeper, indexer, agent, scripts
+(cd app && npm install && npm test)                 # front: option logic, positions, every day until 2027-01-31
 (cd quoter && PYTHONPATH=src uv run pytest -q)      # pricing property tests (37)
 scripts/date-test.sh                                # every suite, faked to each day until 2027-01-31
 
@@ -168,6 +171,9 @@ scripts/deploy.sh               # also registers every maker in deployments/make
 # Try the live venue (no setup): the public gateway on Aiven Runtime
 curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/status            # services, makers, next expiry, fund runway
 curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements  # every settlement with its oracle sources
+
+# Run the front on your machine, against the live testnet services
+(cd app && npm install && npm run dev)              # http://localhost:5173 (VITE_GATEWAY_URL to use another gateway)
 
 # Run the services yourself (local; production runs on Aiven, see docs/DEPLOY.md)
 docker-compose up                  # Postgres, indexer, 3 makers, gateway (add --profile singletons for keeper + agent)
@@ -206,6 +212,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 ```
 contracts/market, oracle_guard, common   Soroban (soroban-sdk 30)
 contracts/ombrelle_policy                OZ smart-account policies (sdk 28 + stellar-accounts 0.8.0, own workspace)
+app/         front end (TypeScript, Vite, no framework): trade, protect, positions, ledger; deployed on Vercel
 quoter/      Python 3.12 market maker (one process per maker): pricing, RFQ server, Noether hedging
 examples/maker-min/   a ~50-line TypeScript maker (fixed spread around the model mid at the oracle spot)
 agent/       protection agent: Claude → policy, executor, HTTP API

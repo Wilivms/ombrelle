@@ -1,0 +1,23 @@
+{
+  "name": "@ombrelle/app",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc",
+    "test": "node --test 'test/*.test.ts'",
+    "build": "tsc && vite build",
+    "preview": "vite preview"
+  },
+  "dependencies": {
+    "@creit.tech/stellar-wallets-kit": "2.8.0",
+    "@stellar/stellar-sdk": "^17.4.0",
+    "smart-account-kit": "0.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "prettier": "^3.6.0",
+    "typescript": "5.9.3",
+    "vite": "^7.0.0"
+  }
+}

@@ -1,0 +1,169 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { signed, strike, timeLeft, usd } from "../src/format.ts";
+import {
+  bestPrice,
+  closeValue,
+  defaultStrike,
+  expiries,
+  profit,
+  readPositions,
+  result,
+  strikesFor,
+  unitPrices,
+  upperLeg,
+  type AccountRows,
+  type Position,
+  type Series,
+} from "../src/options.ts";
+
+const DAY = 86_400;
+const T0 = Date.UTC(2026, 11, 22, 17) / 1000;
+let id = 0;
+const listed = (kind: "put" | "call", k: number, expiry: number, quotes: [number, number][]): Series => ({
+  id: ++id,
+  asset: "XLM",
+  kind,
+  strike: k,
+  expiry,
+  delta: 0,
+  vol: 1,
+  quotes: quotes.map(([bid, ask]) => ({ bid, ask })),
+});
+const E = T0 + 3 * DAY;
+const PUTS = [0.095, 0.1, 0.105, 0.11].map((k, i) =>
+  listed("put", k, E, [
+    [0.001 * i, 0.0011 * (i + 1)],
+    [0.0012 * i, 0.001 * (i + 1)],
+    [0, 0],
+  ]),
+);
+const CALLS = [0.105, 0.11, 0.115, 0.12].map((k, i) =>
+  listed("call", k, E, [
+    [0.004 - 0.001 * i, 0.0045 - 0.001 * i],
+    [0.0041 - 0.001 * i, 0.0044 - 0.001 * i],
+    [0, 0],
+  ]),
+);
+
+test("best price: lowest ask to buy, highest bid to sell, makers without a price are skipped", () => {
+  assert.deepEqual(bestPrice(PUTS, PUTS[1], "protect"), { index: 1, price: 0.002 });
+  assert.equal(bestPrice(CALLS, CALLS[0], "earn")!.index, 1);
+  assert.equal(unitPrices(PUTS, PUTS[0], "protect")[2], null);
+});
+
+test("a call spread takes the leg two strikes up, whatever strike the ticket shows", () => {
+  assert.equal(upperLeg(CALLS, 0.105)!.strike, 0.115);
+  assert.equal(upperLeg(CALLS, 0.12), undefined);
+  assert.equal(bestPrice(CALLS, CALLS[3], "bet"), null);
+  // each maker's own ask minus its own bid
+  assert.ok(Math.abs(unitPrices(CALLS, CALLS[0], "bet")[1]! - (0.0044 - 0.0021)) < 1e-12);
+});
+
+test("opening strikes: 5 % under for a floor, 5 % over for income, at the money for a bet", () => {
+  assert.equal(defaultStrike(PUTS, "protect", 0.1105), 0.105);
+  assert.equal(defaultStrike(CALLS, "earn", 0.1105), 0.115);
+  assert.equal(defaultStrike(CALLS, "bet", 0.1105), 0.11);
+});
+
+test("profit at expiry: a floor caps the loss, a covered call caps the gain, a spread caps both", () => {
+  const o = { size: 1000, spot: 0.11, strike: 0.105, unit: 0.001 };
+  assert.ok(Math.abs(profit("protect", 0.05, o) - profit("protect", 0.09, o)) < 1e-9);
+  assert.ok(Math.abs(profit("protect", 0.05, o) + 6) < 1e-9);
+  assert.equal(profit("earn", 0.2, o), profit("earn", 0.15, o));
+  const spread = { ...o, upper: 0.115 };
+  assert.ok(Math.abs(profit("bet", 0.05, spread) + 1) < 1e-9);
+  assert.ok(Math.abs(profit("bet", 0.5, spread) - 9) < 1e-9);
+});
+
+const leg = (s: Series) => ({ id: s.id, strike: String(s.strike) });
+const fill = (over: object) => ({
+  id: "1",
+  instrument: "Put",
+  asset: "XLM",
+  legs: [leg(PUTS[1])],
+  expiry: E,
+  size: "1000.0000000",
+  premium: "2.0000000",
+  taker: "ME",
+  maker: "GM",
+  status: "tokenized",
+  collateral: "100",
+  open_tx: "aa",
+  ...over,
+});
+const rows = (over: Partial<AccountRows>): AccountRows => ({
+  positions: [],
+  tokens: [],
+  redemptions: [],
+  exits: [],
+  fixings: new Map(),
+  ...over,
+});
+const read = (r: Partial<AccountRows>) => readPositions("ME", rows(r), () => "Mistral");
+const KEY = `Put:${PUTS[1].id}`;
+
+test("positions: held as tokens, sold back, settled; other accounts' fills are not ours", () => {
+  const positions = [fill({}), fill({ id: "2", taker: "OTHER" })];
+  const [held] = read({ positions, tokens: [{ instrument_key: KEY, balance: { long: "1000", short: "0" } }] });
+  assert.deepEqual([held.open, held.tradable, held.size, held.maker], [true, true, 1000, "Mistral"]);
+
+  const exits = [{ taker: "ME", instrument_key: KEY, size: "400", premium: "0.6" }];
+  const [rest, sold] = read({ positions, exits, tokens: [{ instrument_key: KEY, balance: { long: "600" } }] });
+  assert.deepEqual([rest.size, sold.size, sold.closedEarly], [600, 400, true]);
+  assert.ok(Math.abs(rest.premium - 1.2) < 1e-9 && Math.abs(sold.payout - 0.6) < 1e-9);
+
+  const redemptions = [{ holder: "ME", instrument_key: KEY, leg: "long", amount: "1000", payout: "7.5" }];
+  const [settled] = read({ positions, redemptions });
+  assert.deepEqual([settled.open, settled.closedEarly, settled.payout], [false, false, 7.5]);
+});
+
+test("positions: balances unknown means still held, not vanished", () => {
+  assert.equal(read({ positions: [fill({})], tokens: null })[0].open, true);
+});
+
+test("a covered call exercised at the fixing counts the XLM given up", () => {
+  const call = fill({
+    instrument: "CoveredCall",
+    status: "claimed",
+    collateral: "1000",
+    writer_payout: "950",
+    legs: [leg(CALLS[1])],
+  });
+  const [p] = read({ positions: [call], fixings: new Map([[`XLM:${E}`, 0.12]]) });
+  assert.ok(Math.abs(p.payout + 6) < 1e-9);
+});
+
+test("spread keys follow the indexer (legs joined by a colon)", () => {
+  const spread = fill({ instrument: "CallSpread", legs: [leg(CALLS[0]), leg(CALLS[2])] });
+  const key = `CallSpread:${CALLS[0].id}:${CALLS[2].id}`;
+  assert.equal(read({ positions: [spread], tokens: [{ instrument_key: key, balance: { long: "1000" } }] })[0].open, true);
+});
+
+test("closing value: best bid for what you hold, best ask for what you sold", () => {
+  const p = { strategy: "protect", legs: [PUTS[2].id], size: 1000, premium: 3 } as Position;
+  assert.deepEqual(closeValue(p, PUTS), { value: 2.4, maker: 1 });
+  const c = { strategy: "earn", legs: [CALLS[0].id], size: 100, premium: 0.5 } as Position;
+  assert.ok(Math.abs(result(c, closeValue(c, CALLS)!) - (0.5 - 0.44)) < 1e-9);
+  assert.equal(closeValue({ ...p, legs: [99_999] }, PUTS), null);
+});
+
+test("every day through 2027-01-31: with daily expiries listed there is always something to trade", () => {
+  for (let now = T0; now < Date.UTC(2027, 1, 1) / 1000; now += 6 * 3600 + 137) {
+    const first = Math.ceil((now - 8 * 3600) / DAY) * DAY + 8 * 3600;
+    const series = Array.from({ length: 5 }, (_, d) =>
+      [0.1, 0.105, 0.11].map((k) => listed("put", k, first + d * DAY, [[0.001, 0.002]])),
+    ).flat();
+    const dates = expiries(series, "XLM", now);
+    assert.ok(dates.length >= 4 && dates[0] > now, new Date(now * 1000).toISOString());
+    assert.ok(defaultStrike(strikesFor(series, "XLM", "protect", dates[Math.min(2, dates.length - 1)]), "protect", 0.11));
+    assert.match(timeLeft(dates[0], now * 1000), /min|h/);
+  }
+});
+
+test("numbers", () => {
+  assert.deepEqual([strike("XLM", 0.105), strike("XLM", 0.1125), strike("BTC", 44000)], ["0.105", "0.1125", "44,000"]);
+  assert.deepEqual([usd(1234.5), usd(1.234), usd(0.0123), usd(0.0012)], ["1,235", "1.23", "0.012", "0.0012"]);
+  assert.deepEqual([signed(-0.5), signed(2), signed(0.00001)], ["−0.500", "+2.00", "0.00"]);
+  assert.equal(timeLeft(T0, T0 * 1000 + 1), "at the fixing");
+});

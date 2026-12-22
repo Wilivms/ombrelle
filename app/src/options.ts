@@ -1,0 +1,237 @@
+/** Pure option logic: which instrument a strategy trades, what makers show for it, what a position is worth. No DOM, no network. */
+import type { Asset } from "./format.ts";
+
+export type Strategy = "protect" | "earn" | "bet";
+export type InstrumentType = "Put" | "CoveredCall" | "CallSpread";
+export type TakerSide = "buy" | "sell" | "sell_long" | "buy_back";
+
+export const MAKERS = [
+  { id: "reference", name: "Reference", color: "#0b2239", towel: "ref" },
+  { id: "mistral", name: "Mistral", color: "#1648c8", towel: "mis" },
+  { id: "sirocco", name: "Sirocco", color: "#d93a22", towel: "sir" },
+] as const;
+export const makerIndex = (id: string) => MAKERS.findIndex((m) => m.id === id);
+
+export interface Quote {
+  bid: number;
+  ask: number;
+}
+/** One listed option with each maker's indicative bid and ask, in USDC per unit (0 = no price), in MAKERS order. */
+export interface Series {
+  id: number;
+  asset: Asset;
+  kind: "put" | "call";
+  strike: number;
+  expiry: number;
+  delta: number;
+  vol: number;
+  quotes: Quote[];
+}
+
+export const INSTRUMENT: Record<Strategy, InstrumentType> = { protect: "Put", earn: "CoveredCall", bet: "CallSpread" };
+export const STRATEGY: Record<string, Strategy | undefined> = { Put: "protect", CoveredCall: "earn", CallSpread: "bet" };
+export const LABEL: Record<Strategy, { name: string; option: string }> = {
+  protect: { name: "Protect", option: "put" },
+  earn: { name: "Earn", option: "covered call" },
+  bet: { name: "Bet up", option: "call spread" },
+};
+
+/** Makers stop quoting 10 minutes before expiry. */
+export const TRADING_STOPS = 15 * 60;
+export const expiries = (series: Series[], asset: Asset, now: number) =>
+  [...new Set(series.filter((s) => s.asset === asset && s.expiry - now > TRADING_STOPS).map((s) => s.expiry))].sort(
+    (a, b) => a - b,
+  );
+
+export const strikesFor = (series: Series[], asset: Asset, strategy: Strategy, expiry: number) =>
+  series
+    .filter((s) => s.asset === asset && s.kind === (strategy === "protect" ? "put" : "call") && s.expiry === expiry)
+    .sort((a, b) => a.strike - b.strike);
+
+/** The upper leg of a call spread: two strikes up when listed. */
+export const upperLeg = (chain: Series[], strike: number): Series | undefined => {
+  const i = chain.findIndex((s) => s.strike === strike);
+  const up = chain[Math.min(i + 2, chain.length - 1)];
+  return i >= 0 && up && up.strike > strike ? up : undefined;
+};
+
+/** Each maker's indicative unit price for opening the strategy at this strike (null = no price). */
+export function unitPrices(chain: Series[], s: Series, strategy: Strategy): (number | null)[] {
+  const up = strategy === "bet" ? upperLeg(chain, s.strike) : undefined;
+  return s.quotes.map((q, i) => {
+    if (strategy === "protect") return q.ask || null;
+    if (strategy === "earn") return q.bid || null;
+    return up && q.ask ? q.ask - up.quotes[i].bid : null;
+  });
+}
+export function bestOf(prices: (number | null)[], wantHigh: boolean): { index: number; price: number } | null {
+  let best: { index: number; price: number } | null = null;
+  prices.forEach((p, index) => {
+    if (p !== null && p > 0 && (!best || (wantHigh ? p > best.price : p < best.price))) best = { index, price: p };
+  });
+  return best;
+}
+export const bestPrice = (chain: Series[], s: Series, strategy: Strategy) =>
+  bestOf(unitPrices(chain, s, strategy), strategy === "earn");
+
+/** The strike a strategy opens on: 5 % away for Protect and Earn, at the money for Bet up. */
+export function defaultStrike(chain: Series[], strategy: Strategy, spot: number): number | undefined {
+  const target = spot * { protect: 0.95, earn: 1.05, bet: 1 }[strategy];
+  const usable = chain.filter((s) => bestPrice(chain, s, strategy));
+  return usable.sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0]?.strike;
+}
+
+/** Profit at expiry in USDC, against holding `size` at today's price (Protect, Earn) or against nothing (Bet up). */
+export function profit(
+  strategy: Strategy,
+  at: number,
+  o: { size: number; spot: number; strike: number; upper?: number; unit: number },
+): number {
+  if (strategy === "protect") return o.size * (at - o.spot + Math.max(0, o.strike - at) - o.unit);
+  if (strategy === "earn") return o.size * (Math.min(at, o.strike) - o.spot + o.unit);
+  return o.size * (Math.min(Math.max(0, at - o.strike), (o.upper ?? o.strike) - o.strike) - o.unit);
+}
+
+export interface Position {
+  id: string;
+  asset: Asset;
+  strategy: Strategy;
+  legs: number[];
+  strikes: number[];
+  expiry: number;
+  size: number;
+  /** premium paid (Protect, Bet up) or received (Earn), USDC */
+  premium: number;
+  maker: string;
+  /** still running: neither settled nor closed early */
+  open: boolean;
+  /** held as option tokens: a maker can take it back before expiry */
+  tradable: boolean;
+  closedEarly: boolean;
+  /** USDC received at settlement or on an early exit (negative: paid to close) */
+  payout: number;
+  tx: string;
+}
+
+/** What closing now would bring (Protect, Bet up) or cost (Earn), at the best indicative price. Null when the series is unknown. */
+export function closeValue(p: Position, series: Series[]): { value: number; maker: number } | null {
+  const leg = (i: number) => series.find((s) => s.id === p.legs[i]);
+  const s = leg(0);
+  if (!s) return null;
+  const pack = (b: { index: number; price: number } | null) =>
+    b ? { value: b.price * p.size, maker: b.index } : { value: 0, maker: -1 };
+  if (p.strategy === "earn")
+    return pack(
+      bestOf(
+        s.quotes.map((q) => q.ask),
+        false,
+      ),
+    );
+  if (p.strategy === "protect")
+    return pack(
+      bestOf(
+        s.quotes.map((q) => q.bid),
+        true,
+      ),
+    );
+  const up = leg(1);
+  return up
+    ? pack(
+        bestOf(
+          s.quotes.map((q, i) => q.bid - up.quotes[i].ask),
+          true,
+        ),
+      )
+    : null;
+}
+export const result = (p: Position, close: { value: number }) =>
+  p.strategy === "earn" ? p.premium - close.value : close.value - p.premium;
+
+/** Raw rows of the indexer for one account (docs/api.md). */
+export interface AccountRows {
+  positions: any[];
+  /** option-token balances; null when unknown (the position is then taken as still held) */
+  tokens: any[] | null;
+  redemptions: any[];
+  exits: any[];
+  /** settlement price by "asset:expiry" */
+  fixings: Map<string, number>;
+}
+
+/**
+ * The account's positions, newest first. A fill on an instrument with option tokens is `tokenized`: what is still held
+ * comes from the token balance, what was sold back from the early exits, what was paid from the redemptions.
+ */
+export function readPositions(account: string, r: AccountRows, makerName: (address: string) => string): Position[] {
+  const held = new Map<string, number>();
+  for (const t of r.tokens ?? []) {
+    held.set(`${t.instrument_key}:long`, Number(t.balance?.long ?? 0));
+    held.set(`${t.instrument_key}:short`, Number(t.balance?.short ?? 0));
+  }
+  const out: Position[] = [];
+  for (const p of r.positions) {
+    const strategy = STRATEGY[p.instrument];
+    if (p.taker !== account || !strategy) continue;
+    const leg = strategy === "earn" ? "short" : "long";
+    const key = `${p.instrument}:${p.legs.map((l: any) => l.id).join(":")}`;
+    const fixing = r.fixings.get(`${p.asset}:${p.expiry}`);
+    const size = Number(p.size);
+    const base: Position = {
+      id: p.id,
+      asset: p.asset,
+      strategy,
+      legs: p.legs.map((l: any) => l.id),
+      strikes: p.legs.map((l: any) => Number(l.strike)),
+      expiry: p.expiry,
+      size,
+      premium: Number(p.premium),
+      maker: makerName(p.maker),
+      open: true,
+      tradable: false,
+      closedEarly: false,
+      payout: 0,
+      tx: p.open_tx,
+    };
+    /** a covered call that ends above its strike gives up part of the XLM: count it in USDC at the fixing */
+    const xlmLost = (returned: number, collateral: number) => (fixing ? -(collateral - returned) * fixing : 0);
+
+    if (p.status === "claimed") {
+      out.push({
+        ...base,
+        open: false,
+        payout: strategy === "earn" ? xlmLost(Number(p.writer_payout), Number(p.collateral)) : Number(p.holder_payout),
+      });
+      continue;
+    }
+    if (p.status !== "tokenized") {
+      out.push(base);
+      continue;
+    }
+    const balance = r.tokens ? (held.get(`${key}:${leg}`) ?? 0) : size;
+    const mine = Math.min(size, balance);
+    held.set(`${key}:${leg}`, balance - mine);
+    if (mine > 1e-7) out.push({ ...base, size: mine, premium: (base.premium * mine) / size, tradable: true });
+    const gone = size - mine;
+    if (gone <= 1e-7) continue;
+    const paid = r.redemptions.filter((x) => x.holder === account && x.instrument_key === key && x.leg === leg);
+    const exits = r.exits.filter((x) => x.taker === account && x.instrument_key === key);
+    const part = {
+      ...base,
+      id: mine > 1e-7 ? `${p.id}-closed` : p.id,
+      size: gone,
+      premium: (base.premium * gone) / size,
+      open: false,
+    };
+    const perUnit = (rows: any[], amount: string, unit: string) => {
+      const units = rows.reduce((a, x) => a + Number(x[unit]), 0);
+      return units ? rows.reduce((a, x) => a + Number(x[amount]), 0) / units : 0;
+    };
+    if (exits.length)
+      out.push({ ...part, closedEarly: true, payout: perUnit(exits, "premium", "size") * gone * (strategy === "earn" ? -1 : 1) });
+    else if (paid.length) {
+      const unit = perUnit(paid, "payout", "amount");
+      out.push({ ...part, payout: strategy === "earn" ? xlmLost(unit * gone, gone) : unit * gone });
+    } else out.push({ ...part, closedEarly: true }); // tokens moved to another account
+  }
+  return out;
+}

@@ -18,6 +18,7 @@ Read `CLAUDE.md` (project brief), then `docs/STATUS.md` (current state and hando
 | `keeper/`, `indexer/`, `agent/` | services | TypeScript, erasable syntax only | `npm test -w <pkg>` |
 | `quoter/` | market maker, one process per entry of `deployments/makers.json` (`MAKER_ID`) | Python 3.12 via uv (`PYTHONPATH=src`) | `cd quoter && PYTHONPATH=src uv run pytest -q` |
 | `scripts/` | deploy, e2e flows, date tests | bash / TS | `scripts/date-test.sh` |
+| `app/` | front end: trade, protect, positions, ledger (own package-lock, not a workspace) | TS / Vite | `cd app && npm test && npm run build` |
 | `examples/maker-min/` | ~50-line third-party maker example | TS | see `docs/MAKERS.md` |
 
 - Typecheck TS with `npx tsc -p tsconfig.json`.

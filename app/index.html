@@ -1,0 +1,242 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Ombrelle, options on Stellar</title>
+    <meta
+      name="description"
+      content="Options on XLM and BTC, on Stellar. Three makers compete for every trade, collateral is locked on-chain, and an agent can protect you in one sentence."
+    />
+    <meta property="og:title" content="Ombrelle, options on Stellar" />
+    <meta
+      property="og:description"
+      content="Protect, earn or bet on XLM and BTC with fully collateralized options. Live on Stellar testnet."
+    />
+    <meta property="og:image" content="https://ombrelle.vercel.app/img/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="theme-color" content="#075f8a" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  </head>
+  <body data-p="home">
+    <header>
+      <div class="wrap">
+        <a class="logo" href="#home" aria-label="Ombrelle, home"><span data-para="34"></span>Ombrelle</a>
+        <nav aria-label="Main">
+          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#positions">Positions</a><a href="#ledger">Ledger</a>
+        </nav>
+        <div class="end"><button class="btn" id="connect">Connect</button></div>
+      </div>
+    </header>
+
+    <main>
+      <p id="offline" class="lay" role="alert" hidden></p>
+      <canvas id="beach" aria-hidden="true"></canvas>
+      <section id="home">
+        <div class="hero">
+          <div class="first"><img src="/img/beach.webp" alt="" /><img src="/img/parasol.webp" alt="" /></div>
+          <div class="wrap">
+            <div>
+              <h1>Options on<br />XLM and BTC</h1>
+              <p class="sub" style="margin-top: 18px">
+                Priced by three market makers, fully collateralized on Stellar, paid in USDC.
+              </p>
+            </div>
+            <div class="slot"></div>
+            <div class="quick lay">
+              <div class="top">
+                <h3>Protect 1,000 XLM below <span id="qk"></span></h3>
+                <span class="mute sm">now <span id="qs"></span></span>
+              </div>
+              <div class="ladder">
+                <svg id="lad" aria-hidden="true"></svg><input id="strike" type="range" step="1" aria-label="Floor price" />
+              </div>
+              <div class="ex" id="qx" role="group" aria-label="Expiry"></div>
+              <div class="out">
+                <div>
+                  <div class="big"><span id="qp"></span><small>USDC</small></div>
+                  <span class="mute sm" id="qm"></span>
+                </div>
+                <a class="btn" href="#trade" id="qgo">Get quotes</a>
+              </div>
+            </div>
+          </div>
+          <div class="tag" id="shade"></div>
+        </div>
+        <div class="wrap"><dl class="strip lay" id="strip"></dl></div>
+
+        <div class="wrap sec">
+          <div class="head">
+            <h2>The last fixings</h2>
+            <p>
+              Each expiry at 08:00 UTC reads several oracles on-chain. XLM takes their median. BTC takes Pyth Pro when the others
+              agree with it.
+            </p>
+          </div>
+          <div class="fix">
+            <ul class="fixl lay" id="fixl"></ul>
+            <div class="plot" id="plot"></div>
+          </div>
+        </div>
+        <div class="wrap sec on">
+          <div class="head">
+            <div>
+              <h2>The shorter the towel, the tighter the price</h2>
+              <p style="margin-top: 12px">Each towel is one maker's gap between buying and selling, as a share of the price.</p>
+            </div>
+          </div>
+          <div class="pick">
+            <div class="seg sand" id="sk" role="group" aria-label="XLM put strike"></div>
+            <div class="seg sand" id="sx" role="group" aria-label="Expiry"></div>
+          </div>
+          <div class="towels" id="tows"></div>
+          <div
+            class="prop"
+            data-prop="board"
+            style="right: -7%; bottom: -16%; width: clamp(230px, 27vw, 400px); height: clamp(300px, 34vw, 520px)"
+          ></div>
+        </div>
+        <div class="wrap sec on">
+          <div class="head">
+            <h2>What runs on-chain</h2>
+            <a class="btn" href="https://github.com/Wilivms/ombrelle">Read the code</a>
+          </div>
+          <ul class="ct lay" id="ct"></ul>
+          <div
+            class="prop"
+            data-prop="ball"
+            style="left: -3%; bottom: -13%; width: clamp(150px, 17vw, 250px); height: clamp(150px, 17vw, 250px)"
+          ></div>
+        </div>
+        <div class="foot">
+          <div class="wrap">
+            <h2>Try it with 100 test USDC</h2>
+            <p style="margin: 16px 0 26px; font-size: 18px">The faucet funds a passkey or a classic Stellar wallet.</p>
+            <button class="btn" data-connect>Get test USDC</button>
+            <div class="row sm">
+              <span>Ombrelle, built for Stellar Hacks: Full Orbit. Testnet only.</span
+              ><span><a href="https://github.com/Wilivms/ombrelle">GitHub</a></span>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <section id="trade">
+        <div class="wrap">
+          <h1 style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%)">Trade</h1>
+          <div class="bar">
+            <div class="seg sand" id="tAsset" role="group" aria-label="Asset"></div>
+            <span class="spot" id="tSpot"></span>
+            <div class="seg sand" id="tStrat" role="group" aria-label="Strategy"></div>
+          </div>
+          <div class="desk">
+            <div>
+              <div class="lay pay">
+                <div class="row">
+                  <h3 id="payT"></h3>
+                  <span class="sm mute" id="payR"></span>
+                </div>
+                <svg id="pay" role="img" aria-label="Result at expiry for each price"></svg>
+              </div>
+              <div class="lay book">
+                <div class="tabs scroll" id="tExp" role="group" aria-label="Expiry"></div>
+                <div id="chain"></div>
+              </div>
+            </div>
+            <aside class="lay tick" id="tick" aria-live="polite"></aside>
+          </div>
+        </div>
+      </section>
+
+      <section id="protect">
+        <div class="wrap calm duo pro">
+          <div>
+            <h1>Tell the agent what to protect</h1>
+            <p style="margin-top: 14px; max-width: 32em; color: var(--dim)">
+              It turns your sentence into limits your wallet enforces. It can trade inside them and nothing else.
+            </p>
+            <div class="say lay">
+              <textarea id="say" aria-label="Your instruction"></textarea>
+              <div><button class="btn" id="read">Write the rule</button></div>
+            </div>
+            <div class="eg" id="eg"></div>
+          </div>
+          <div class="under"><div class="slip lay" id="slip" data-shade aria-live="polite"></div></div>
+        </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>Running on testnet now</h2>
+            <p>The agent checks them every five minutes and trades only inside the limits their owner signed.</p>
+          </div>
+          <p class="err" id="polErr" role="alert" hidden></p>
+          <ul class="pol" id="pol"></ul>
+        </div>
+      </section>
+
+      <section id="positions">
+        <div class="wrap calm duo mine">
+          <div class="a">
+            <h1 id="pT">Your positions</h1>
+            <p class="lead" id="pL"></p>
+            <div class="seg sand" id="pW" role="group" aria-label="Whose positions"></div>
+          </div>
+          <div class="under"><div class="slip card lay" id="card" data-shade aria-live="polite"></div></div>
+          <div class="b"><ul class="held lay" id="held"></ul></div>
+        </div>
+        <div class="wrap sec" id="past"></div>
+      </section>
+
+      <section id="ledger">
+        <div class="wrap led">
+          <h1>Public ledger</h1>
+          <dl class="strip lay" id="lstrip" style="margin-top: 24px"></dl>
+        </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>Every fill</h2>
+            <div class="seg sand" id="lf" role="group" aria-label="Filter"></div>
+          </div>
+          <div class="lay pack" id="fills"></div>
+        </div>
+        <div class="wrap two">
+          <div class="lay box">
+            <h2>Were the prices right?</h2>
+            <p class="mute" style="margin: 14px 0 26px">
+              Volatility the makers charged, against what the market then did. One week of testnet trades, so read it as a check,
+              not a track record.
+            </p>
+            <ul class="vb" id="vb"></ul>
+          </div>
+          <div class="lay box">
+            <h2>Maker results</h2>
+            <p class="mute" style="margin: 14px 0 14px">
+              Premiums earned minus payouts, plus hedging gains where the maker hedges.
+            </p>
+            <div id="mres"></div>
+          </div>
+        </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>One account, many clients</h2>
+            <p>
+              A custodian receives each client's payout on its own address, W… plus a client number. That uses muxed contract
+              addresses from Protocol 30.
+            </p>
+          </div>
+          <div class="lay pack" id="cust"></div>
+        </div>
+        <div class="shoreend" data-sea>
+          <div class="wrap row sm">
+            <span>Ombrelle, built for Stellar Hacks: Full Orbit. Testnet only.</span
+            ><a href="https://github.com/Wilivms/ombrelle">GitHub</a>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <dialog id="dlg" aria-labelledby="dt"><div id="dlgBody"></div></dialog>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
