@@ -187,6 +187,41 @@ Decisions: `docs/DECISIONS.md` → "Run E", E1–E7.
   - Funding: the gateway tops the keeper up from friendbot every 6 h when its runway is short (6b71472).
   - Done by hand today: +30k XLM to the keeper ([8b7181bb…](https://stellar.expert/explorer/testnet/tx/8b7181bbb1c0a4c0a07655efb8f5154abe9eeacf65804f55aaf00cd10f9c6828) [2be821e0…](https://stellar.expert/explorer/testnet/tx/2be821e0ca0577379e509d634e20a924fc04f52120231fe0796662e131bd9039) [f161736d…](https://stellar.expert/explorer/testnet/tx/f161736d863c90d152c49c96d98800028690b550ce5c936420df4cb5720a46b1)), +40k XLM to the admin (4 merges, 15:16 UTC).
 
+**2026-12-22 17:37–17:47 UTC: services redeployed for the live front (https://ombrelle.vercel.app)**
+- **Before deploying:**
+  - HEAD contains 3d1112c (the gateway pays every fee) and dc1452e (front live);
+  - `npm test` on every workspace: 0 failures;
+  - `tsc -p tsconfig.json`: clean;
+  - quoter: 43 passed;
+  - date sweep, keeper + agent, 41 days × 4 times of day through 2027-01-31: passed.
+- **Deployed shas** (`node scripts/aiven.ts deploy HEAD all` at 17:37, outside the fixing window):
+
+  | Service | Sha |
+  |---|---|
+  | indexer, keeper, agent, mm-reference, mm-mistral, mm-sirocco | 8788bce |
+  | gateway | 88691cd (8788bce + live-sized keeper funding, below) |
+
+  Previous shas, for rollback (none needed): gateway 6b71472, indexer cc65d29, keeper eb5c85c, agent f8ffc74, makers 3f903f6.
+- **Checks on https://merry-measured-bulldog.eur-1.aiven.app:**
+  - **`/api/status`:**
+    - gateway, indexer, keeper and agent all ok; makers 3/3 online (reference, mistral, sirocco).
+    - maker-min (the 50-line example) isn't hosted, so it shows offline.
+    - Top-level `ok` is false only because the runway table flags the admin. Its 72 h fee burn includes today's one-off upgrade (~40k XLM). This clears as that leaves the window (~12-25).
+  - **`/api/indexer/tokens`:** HTTP 200.
+  - **`OPTIONS /api/rfq`** from `https://ombrelle.vercel.app`: 204, `access-control-allow-origin: https://ombrelle.vercel.app`.
+  - **`sell_long` RFQ** on the live tokenised `Put:269` (12-26): 3 signed quotes (Mistral 0.06697, Reference 0.06411, Sirocco 0.05702 USDC); quote `side: 2`.
+  - **`scripts/wallet-smoke.ts`:** passed.
+    - faucet [8e991f35…](https://stellar.expert/explorer/testnet/tx/8e991f35cbce25e3dac00504e888410a85b80e9d5cf60443121fb1253e45d6ae);
+    - trustline [ecdf87b7…](https://stellar.expert/explorer/testnet/tx/ecdf87b70f8c001f0c054c95b22c652308bd8fd3c51b5125fcd0951efe4d1738);
+    - USDC [06e70cbe…](https://stellar.expert/explorer/testnet/tx/06e70cbe4697abb2a87395864657e867fde7405f396a570671127cad8c36e51f);
+    - fill [019bfc7e…](https://stellar.expert/explorer/testnet/tx/019bfc7e6581f1a5637ec23078a836dbf9529dcc510c74bd4bc4160239179392): a fee-bump whose fee account is the gateway `GDESNY7O…`, 588.2 XLM.
+  - **Agent:** the first cycles after the redeploy (17:39–17:40) skip all 4 policies as already protected; no fill.
+- **Keeper funding, sized from the live rent (88691cd, `shared/src/runway.ts keeperFunding`):**
+  - Every hour the gateway reads the keeper's lifetime rent/day and its 72 h fees, and targets 7 days of burn plus the next rent step, with at most 4 friendbot runs a pass. It raises an alert (log + `/api/status runway.keeper_funding.alert`) under 5 days of runway.
+  - First live pass, 17:46: burn 6,235 XLM/day, balance 37,547 XLM, target 50,851 XLM, so 2 runs: [365f7657…](https://stellar.expert/explorer/testnet/tx/365f7657db1fb5af99ca33c21e31b95d5556afafa9e4a9c6d6e91e9d1df3ed01) [1bc76f47…](https://stellar.expert/explorer/testnet/tx/1bc76f4782fe3e47b758fb1092c94bf52671b02d7dabe970118e86bdd92950c4). Both are account merges into the keeper, which then held 57,547 XLM.
+  - The under-5-days alert has not fired live (runway was 6 days). It is covered by `shared/test/funding.test.ts`.
+- **E16:** data-entry retention stays as deployed (Wiliams).
+
 ## Aiven Runtime (2026-12-18): the back end runs there, not on this Mac
 - **Public gateway: https://merry-measured-bulldog.eur-1.aiven.app** (`/api/status`, `/api/indexer/*`, `/api/makers/*`, `/api/agent/*`, relayed writes). Routes are in `docs/api.md`; operations are in `docs/DEPLOY.md`.
 - 7 Aiven applications (project `ombrelle`, europe-west1): gateway, indexer, mm-reference, mm-mistral, mm-sirocco, keeper, agent. Postgres `ombrelle-pg` holds the indexer, keeper state, agent policies and decisions, and Noether positions. Keeper and agent take a Postgres advisory-lock lease, so a second copy cannot run.
