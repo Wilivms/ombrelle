@@ -59,3 +59,72 @@ export async function ingestOnce(server: rpc.Server, store: Store, contracts: st
   await store.setMeta({ ...meta, cursor: res.cursor ?? meta.cursor, last_ledger: res.latestLedger });
   return { applied, seen: res.events.length, latestLedger: res.latestLedger, cursorLedger: cursorLedger(res.cursor) };
 }
+
+/**
+ * Option token contracts (deployed by the market, one pair per instrument):
+ * their own `transfer` / `mint` / `burn` events give holder balances, peer
+ * transfers included. Market events alone miss transfers between holders.
+ *
+ * Token ids come from the market's `tokens` events (option_tokens table).
+ * One pass covers [token_ledger + 1, latest] for every token still useful
+ * (expiry within the last `keepDays`), 25 ids per request (RPC: 5 filters ×
+ * 5 ids). A token first seen after token_ledger moved past its creation gets
+ * a catch-up pass from its creation ledger. Applying is idempotent.
+ */
+export async function ingestTokens(server: rpc.Server, store: Store, now: number, keepDays = 10): Promise<{ applied: number }> {
+  const latest = (await server.getLatestLedger()).sequence;
+  const metaRow = await store.get<{ v: string }>("SELECT v FROM meta WHERE k = 'token_ledger'");
+  const from = metaRow ? Number(metaRow.v) : 0;
+  const tokens = await store.all<{ instrument: string; long_token: string; short_token: string; created_ledger: number; fetched: number }>(
+    "SELECT instrument, long_token, short_token, created_ledger, fetched FROM option_tokens WHERE expiry > ?",
+    now - keepDays * 86_400,
+  );
+  let applied = 0;
+  if (tokens.length === 0) {
+    await store.all("INSERT INTO meta (k, v) VALUES ('token_ledger', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", String(latest));
+    return { applied };
+  }
+  // RPC keeps ~7 days of events: never ask for older ledgers
+  const oldest = ((await server.getHealth()) as any).oldestLedger + 1;
+  // catch-up for newly discovered tokens
+  for (const t of tokens.filter((x) => !Number(x.fetched))) {
+    const start = Math.max(Number(t.created_ledger), oldest);
+    if (from > 0 && start <= from) applied += await pass(server, store, [t.long_token, t.short_token], start, from);
+    await store.all("UPDATE option_tokens SET fetched = 1 WHERE instrument = ?", t.instrument);
+  }
+  const ids = tokens.flatMap((t) => [t.long_token, t.short_token]);
+  const start = Math.max(from > 0 ? from + 1 : Math.min(...tokens.map((t) => Number(t.created_ledger)), latest), oldest);
+  if (ids.length > 0 && start <= latest) {
+    for (let i = 0; i < ids.length; i += 25) applied += await pass(server, store, ids.slice(i, i + 25), start, latest);
+  }
+  await store.all("INSERT INTO meta (k, v) VALUES ('token_ledger', ?) ON CONFLICT (k) DO UPDATE SET v = excluded.v", String(latest));
+  return { applied };
+}
+
+async function pass(server: rpc.Server, store: Store, ids: string[], startLedger: number, endLedger: number): Promise<number> {
+  const filters = [];
+  for (let i = 0; i < ids.length; i += 5) filters.push({ type: "contract" as const, contractIds: ids.slice(i, i + 5) });
+  let applied = 0;
+  let cursor: string | undefined;
+  for (;;) {
+    const req: any = cursor ? { filters, cursor, endLedger: endLedger + 1, limit: 200 } : { filters, startLedger, endLedger: endLedger + 1, limit: 200 };
+    const res = await server.getEvents(req);
+    for (const e of res.events) {
+      const raw: RawEvent = {
+        id: e.id, ledger: e.ledger, closedAt: new Date(e.ledgerClosedAt).toISOString(), txHash: e.txHash,
+        contractId: String(e.contractId ?? ""), topics: e.topic, value: e.value,
+      };
+      let ev = null;
+      try {
+        ev = decode(raw);
+      } catch (err: any) {
+        log("warn", "undecodable token event", { id: e.id, error: String(err?.message).slice(0, 200) });
+      }
+      if (ev && ev.kind !== "token_move") ev = null; // only SEP-41 moves come from token contracts
+      if (await store.apply(raw, ev)) applied++;
+    }
+    if (res.events.length < 200 || !res.cursor) break;
+    cursor = res.cursor;
+  }
+  return applied;
+}

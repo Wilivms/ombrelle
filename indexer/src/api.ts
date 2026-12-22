@@ -55,6 +55,21 @@ function seriesOut(s: any) {
   };
 }
 
+const SIDES = ["buy", "sell", "sell_long", "buy_back"];
+const LEGS = ["long", "short", "pair"];
+function exitOut(r: any) {
+  return {
+    maker: r.maker, taker: r.taker, instrument_key: r.instrument, taker_side: SIDES[num(r.side)] ?? r.side,
+    size: dec(r.size), premium: dec(r.premium), collateral_returned: dec(r.collateral), at: r.at, tx_hash: r.tx_hash,
+  };
+}
+function redeemOut(r: any) {
+  return {
+    holder: r.holder, instrument_key: r.instrument, leg: LEGS[num(r.leg)] ?? r.leg, amount: dec(r.amount), payout: dec(r.payout),
+    token: r.token, muxed_id: r.muxed_id, to_vault: !!num(r.to_vault), at: r.at, tx_hash: r.tx_hash,
+  };
+}
+
 function positionOut(ctx: Ctx, p: any, series: Map<number, any>, payouts: Map<string, any[]>) {
   const legs = [p.leg1, p.leg2].filter((x) => x !== null).map((id: number) => (series.has(id) ? seriesOut(series.get(id)) : { id }));
   return {
@@ -71,10 +86,10 @@ function positionOut(ctx: Ctx, p: any, series: Map<number, any>, payouts: Map<st
     writer: p.writer,
     maker: p.maker,
     taker: p.taker,
-    taker_side: p.side === 0 ? "buy" : "sell",
+    taker_side: SIDES[num(p.side)] ?? "sell",
     collateral: dec(p.collateral),
     collateral_token: tokenName(ctx, p.collateral_token),
-    status: p.status, // open | claimed
+    status: p.status, // open | claimed | tokenized (held as LONG/SHORT tokens: /tokens)
     holder_payout: dec(p.holder_payout),
     writer_payout: dec(p.writer_payout),
     payout_token: tokenName(ctx, p.collateral_token),
@@ -240,6 +255,79 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       return { status: 200, body: { settlements: out } };
     }
 
+    case "tokens": {
+      // /tokens[?holder=&asset=&status=live] · /tokens/:address · /tokens/:address/holders
+      const legBalances = async (token: string) =>
+        (await store.all<any>("SELECT holder, balance FROM token_balances WHERE token = ? AND balance <> '0'", token))
+          .map((r) => ({ holder: r.holder, balance: dec(r.balance) }))
+          .sort((a, b) => Number(b.balance) - Number(a.balance));
+      const supply = async (token: string) =>
+        (await store.all<any>("SELECT balance FROM token_balances WHERE token = ?", token)).reduce((s, r) => s + BigInt(r.balance), 0n);
+      const settledSet = new Set((await store.all<any>("SELECT underlying, expiry FROM settlements")).map((r) => `${r.underlying}:${r.expiry}`));
+      const out = async (t: any) => ({
+        instrument: t.kind,
+        instrument_key: t.instrument,
+        legs: [t.leg1, t.leg2].filter((x) => x !== null).map(Number),
+        asset: ASSET[t.underlying],
+        expiry: num(t.expiry),
+        expiry_iso: iso(t.expiry),
+        long_token: t.long_token,
+        short_token: t.short_token,
+        long_supply: dec(await supply(t.long_token)),
+        short_supply: dec(await supply(t.short_token)),
+        pool_collateral: dec(t.collateral),
+        settled: settledSet.has(`${t.underlying}:${t.expiry}`),
+        created_at: t.created_at,
+        tx_hash: t.tx_hash,
+      });
+      if (parts[1]) {
+        const t = await store.get<any>("SELECT * FROM option_tokens WHERE long_token = ? OR short_token = ?", parts[1], parts[1]);
+        if (!t) return { status: 404, body: { error: "unknown option token" } };
+        const holders = { long: await legBalances(t.long_token), short: await legBalances(t.short_token) };
+        if (parts[2] === "holders") return { status: 200, body: holders };
+        const moves = (await store.all<any>(
+          "SELECT * FROM token_moves WHERE token IN (?, ?) ORDER BY ledger DESC, event_id DESC LIMIT ?", t.long_token, t.short_token, limit,
+        )).map((m) => ({
+          token: m.token, leg: m.token === t.long_token ? "long" : "short", kind: m.kind, from: m.from_addr, to: m.to_addr,
+          muxed_id: m.muxed_id, amount: dec(m.amount), at: m.at, tx_hash: m.tx_hash,
+        }));
+        const exits = (await store.all<any>("SELECT * FROM early_exits WHERE instrument = ? ORDER BY at DESC", t.instrument)).map(exitOut);
+        const redemptions = (await store.all<any>("SELECT * FROM redemptions WHERE instrument = ? ORDER BY at DESC", t.instrument)).map(redeemOut);
+        return { status: 200, body: { ...(await out(t)), holders, moves, early_exits: exits, redemptions } };
+      }
+      const holder = q.get("holder");
+      let sql = "SELECT * FROM option_tokens WHERE 1=1";
+      const p: any[] = [];
+      const a = assetIdx(q.get("asset"));
+      if (a !== null) (sql += " AND underlying = ?"), p.push(a);
+      if (q.get("status") === "live") (sql += " AND expiry > ?"), p.push(ctx.now());
+      if (holder) (sql += " AND (long_token IN (SELECT token FROM token_balances WHERE holder = ? AND balance <> '0') OR short_token IN (SELECT token FROM token_balances WHERE holder = ? AND balance <> '0'))"), p.push(holder, holder);
+      sql += " ORDER BY expiry DESC, instrument LIMIT ?";
+      p.push(limit);
+      const rows = await store.all<any>(sql, ...p);
+      const tokens = [];
+      for (const t of rows) {
+        const o: any = await out(t);
+        if (holder) {
+          const bal = async (tok: string) => (await store.get<any>("SELECT balance FROM token_balances WHERE token = ? AND holder = ?", tok, holder))?.balance ?? "0";
+          o.balance = { long: dec(await bal(t.long_token)), short: dec(await bal(t.short_token)) };
+        }
+        tokens.push(o);
+      }
+      return { status: 200, body: { tokens } };
+    }
+
+    case "exits":
+      return { status: 200, body: { early_exits: (await store.all<any>("SELECT * FROM early_exits ORDER BY at DESC LIMIT ?", limit)).map(exitOut) } };
+
+    case "redemptions": {
+      const h = q.get("holder");
+      const rows = h
+        ? await store.all<any>("SELECT * FROM redemptions WHERE holder = ? ORDER BY at DESC LIMIT ?", h, limit)
+        : await store.all<any>("SELECT * FROM redemptions ORDER BY at DESC LIMIT ?", limit);
+      return { status: 200, body: { redemptions: rows.map(redeemOut) } };
+    }
+
     case "stats": {
       const open = await store.all<any>("SELECT * FROM positions WHERE status = 'open' AND test = 0");
       const oi: Record<string, bigint> = { XLM: 0n, BTC: 0n };
@@ -248,6 +336,21 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         if (p.underlying !== null) oi[ASSET[p.underlying]] += BigInt(p.size);
         const t = tokenName(ctx, p.collateral_token);
         locked[t] = (locked[t] ?? 0n) + BigInt(p.collateral);
+      }
+      // tokenised instruments: open interest = LONG supply until settled; locked = pool collateral until redeemed
+      const settledKeys = new Set((await store.all<any>("SELECT underlying, expiry FROM settlements")).map((r) => `${r.underlying}:${r.expiry}`));
+      const testSeries = new Set((await store.all<any>("SELECT id FROM series WHERE test = 1")).map((r) => num(r.id)));
+      for (const t of await store.all<any>("SELECT * FROM option_tokens")) {
+        if (testSeries.has(num(t.leg1))) continue;
+        const pos = await store.get<any>("SELECT collateral_token FROM positions WHERE leg1 = ? AND instrument = ? LIMIT 1", t.leg1, t.kind);
+        if (pos && BigInt(t.collateral) > 0n) {
+          const name = tokenName(ctx, pos.collateral_token);
+          locked[name] = (locked[name] ?? 0n) + BigInt(t.collateral);
+        }
+        if (!settledKeys.has(`${t.underlying}:${t.expiry}`)) {
+          const sup = (await store.all<any>("SELECT balance FROM token_balances WHERE token = ?", t.long_token)).reduce((s2, r) => s2 + BigInt(r.balance), 0n);
+          oi[ASSET[t.underlying]] += sup;
+        }
       }
       const all = (await store.get<any>("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem FROM positions WHERE test = 0"))!;
       const settled = await store.all<any>("SELECT underlying, expiry FROM settlements");

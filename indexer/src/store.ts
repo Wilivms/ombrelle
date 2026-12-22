@@ -5,7 +5,7 @@
 // happened, in the same transaction. SQL is shared: `?` placeholders, and
 // CAST(... AS BIGINT), which both engines accept.
 import { DatabaseSync } from "node:sqlite";
-import type { OmbrelleEvent, RawEvent } from "./decode.ts";
+import { instrumentKey, type OmbrelleEvent, type RawEvent } from "./decode.ts";
 import { muxedStrkey } from "../../shared/src/muxed.ts";
 import { connectPg, migrate, type Db, type Param } from "../../shared/src/db.ts";
 
@@ -29,7 +29,10 @@ export interface Store {
   close(): Promise<void>;
 }
 
-export const TABLES = ["events", "series", "positions", "settlements", "fixings", "payouts", "makers", "maker_balances"] as const;
+export const TABLES = [
+  "events", "series", "positions", "settlements", "fixings", "payouts", "makers", "maker_balances",
+  "option_tokens", "token_balances", "token_moves", "early_exits", "redemptions",
+] as const;
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
@@ -66,8 +69,34 @@ CREATE TABLE IF NOT EXISTS makers (maker TEXT PRIMARY KEY, pubkey TEXT NOT NULL,
 CREATE TABLE IF NOT EXISTS maker_balances (maker TEXT NOT NULL, token TEXT NOT NULL, balance TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (maker, token));
 `;
 
+/** Option tokens (DECISIONS E8/E9): pools, balances from the token contracts' own events, exits, redemptions. */
+const TOKENS_SCHEMA = `
+CREATE TABLE IF NOT EXISTS option_tokens (
+  instrument TEXT PRIMARY KEY, kind TEXT NOT NULL, leg1 INTEGER NOT NULL, leg2 INTEGER,
+  long_token TEXT NOT NULL, short_token TEXT NOT NULL, underlying INTEGER NOT NULL, expiry INTEGER NOT NULL,
+  collateral TEXT NOT NULL DEFAULT '0', created_ledger INTEGER NOT NULL, created_at TEXT NOT NULL, tx_hash TEXT NOT NULL,
+  fetched INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS option_tokens_expiry ON option_tokens (underlying, expiry);
+CREATE TABLE IF NOT EXISTS token_balances (token TEXT NOT NULL, holder TEXT NOT NULL, balance TEXT NOT NULL, updated_at TEXT NOT NULL, PRIMARY KEY (token, holder));
+CREATE INDEX IF NOT EXISTS token_balances_holder ON token_balances (holder);
+CREATE TABLE IF NOT EXISTS token_moves (
+  event_id TEXT PRIMARY KEY, token TEXT NOT NULL, kind TEXT NOT NULL, from_addr TEXT, to_addr TEXT, muxed_id TEXT,
+  amount TEXT NOT NULL, ledger INTEGER NOT NULL, at TEXT NOT NULL, tx_hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS token_moves_token ON token_moves (token);
+CREATE TABLE IF NOT EXISTS early_exits (
+  event_id TEXT PRIMARY KEY, maker TEXT NOT NULL, taker TEXT NOT NULL, instrument TEXT NOT NULL, side INTEGER NOT NULL,
+  size TEXT NOT NULL, premium TEXT NOT NULL, collateral TEXT NOT NULL, nonce TEXT NOT NULL, at TEXT NOT NULL, tx_hash TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS redemptions (
+  event_id TEXT PRIMARY KEY, holder TEXT NOT NULL, instrument TEXT NOT NULL, leg INTEGER NOT NULL, amount TEXT NOT NULL,
+  payout TEXT NOT NULL, token TEXT NOT NULL, muxed_id TEXT, to_vault INTEGER NOT NULL, at TEXT NOT NULL, tx_hash TEXT NOT NULL);
+CREATE INDEX IF NOT EXISTS redemptions_holder ON redemptions (holder);
+`;
+
 /** The same schema for Postgres: unix times, ledgers and ids as BIGINT; amounts stay TEXT (i128 as decimal strings). */
-export const PG_MIGRATIONS = [{ name: "001_schema", sql: SCHEMA.replace(/ INTEGER/g, " BIGINT") }];
+export const PG_MIGRATIONS = [
+  { name: "001_schema", sql: SCHEMA.replace(/ INTEGER/g, " BIGINT") },
+  { name: "002_option_tokens", sql: TOKENS_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
+];
 
 const j = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
@@ -92,6 +121,7 @@ export class SqliteStore implements Store {
     this.db = new DatabaseSync(path);
     this.db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL;");
     this.db.exec(SCHEMA);
+    this.db.exec(TOKENS_SCHEMA);
   }
   private x: Exec = {
     run: async (sql, ...p) => Number(this.db.prepare(sql).run(...(p as any[])).changes),
@@ -244,6 +274,49 @@ async function derive(x: Exec, raw: RawEvent, ev: OmbrelleEvent): Promise<void> 
         ev.maker, ev.pubkey, ev.active ? 1 : 0, raw.closedAt,
       );
       break;
+    case "tokens":
+      await x.run(
+        `INSERT INTO option_tokens (instrument, kind, leg1, leg2, long_token, short_token, underlying, expiry, created_ledger, created_at, tx_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT (instrument) DO NOTHING`,
+        instrumentKey(ev.instrument), ev.instrument.type, ev.instrument.legs[0], ev.instrument.legs[1] ?? null, ev.long, ev.short,
+        ev.underlying, ev.expiry, raw.ledger, raw.closedAt, raw.txHash,
+      );
+      break;
+    case "tokenized": {
+      await x.run("UPDATE positions SET status = 'tokenized' WHERE id = ?", ev.positionId.toString());
+      await addPoolCollateral(x, instrumentKey(ev.instrument), ev.collateral);
+      break;
+    }
+    case "exit":
+      await x.run(
+        `INSERT INTO early_exits (event_id, maker, taker, instrument, side, size, premium, collateral, nonce, at, tx_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+        raw.id, ev.maker, ev.taker, instrumentKey(ev.instrument), ev.side, ev.size.toString(), ev.premium.toString(),
+        ev.collateral.toString(), ev.nonce.toString(), raw.closedAt, raw.txHash,
+      );
+      break;
+    case "redeem":
+      await x.run(
+        `INSERT INTO redemptions (event_id, holder, instrument, leg, amount, payout, token, muxed_id, to_vault, at, tx_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+        raw.id, ev.holder, instrumentKey(ev.instrument), ev.leg, ev.amount.toString(), ev.payout.toString(), ev.token,
+        ev.muxedId === null ? null : ev.muxedId.toString(), ev.toVault ? 1 : 0, raw.closedAt, raw.txHash,
+      );
+      // every decrease of a pool's collateral is a redemption (incl. a maker's netted pairs)
+      await addPoolCollateral(x, instrumentKey(ev.instrument), -ev.payout);
+      break;
+    case "token_move": {
+      const kind = ev.from === null ? "mint" : ev.to === null ? "burn" : "transfer";
+      await x.run(
+        `INSERT INTO token_moves (event_id, token, kind, from_addr, to_addr, muxed_id, amount, ledger, at, tx_hash)
+         VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT DO NOTHING`,
+        raw.id, raw.contractId, kind, ev.from, ev.to, ev.muxedId === null ? null : ev.muxedId.toString(), ev.amount.toString(),
+        raw.ledger, raw.closedAt, raw.txHash,
+      );
+      if (ev.from) await addTokenBalance(x, raw.contractId, ev.from, -ev.amount, raw.closedAt);
+      if (ev.to) await addTokenBalance(x, raw.contractId, ev.to, ev.amount, raw.closedAt);
+      break;
+    }
     case "maker_funds":
       await x.run(
         "INSERT INTO maker_balances (maker, token, balance, updated_at) VALUES (?,?,?,?) ON CONFLICT (maker, token) DO UPDATE SET balance = excluded.balance, updated_at = excluded.updated_at",
@@ -251,6 +324,21 @@ async function derive(x: Exec, raw: RawEvent, ev: OmbrelleEvent): Promise<void> 
       );
       break;
   }
+}
+
+async function addPoolCollateral(x: Exec, instrument: string, delta: bigint) {
+  const r = await x.get<{ collateral: string }>("SELECT collateral FROM option_tokens WHERE instrument = ?", instrument);
+  if (!r) return; // tokens event not seen (should not happen: it precedes in the same tx)
+  await x.run("UPDATE option_tokens SET collateral = ? WHERE instrument = ?", (BigInt(r.collateral) + delta).toString(), instrument);
+}
+
+async function addTokenBalance(x: Exec, token: string, holder: string, delta: bigint, at: string) {
+  const r = await x.get<{ balance: string }>("SELECT balance FROM token_balances WHERE token = ? AND holder = ?", token, holder);
+  const b = (r ? BigInt(r.balance) : 0n) + delta;
+  await x.run(
+    "INSERT INTO token_balances (token, holder, balance, updated_at) VALUES (?,?,?,?) ON CONFLICT (token, holder) DO UPDATE SET balance = excluded.balance, updated_at = excluded.updated_at",
+    token, holder, b.toString(), at,
+  );
 }
 
 /** Postgres schema name for one market deployment (a testnet reset starts a clean history, as with one SQLite file per market). */

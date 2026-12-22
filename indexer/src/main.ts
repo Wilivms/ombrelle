@@ -9,7 +9,7 @@ import { join } from "node:path";
 import { EXPLORER, loadDeployment, loadEnv, log, ROOT, rpcServer } from "../../shared/src/chain.ts";
 import { handle, type Ctx } from "./api.ts";
 import { loadMakerConfig } from "../../shared/src/makers.ts";
-import { ingestOnce } from "./ingest.ts";
+import { ingestOnce, ingestTokens } from "./ingest.ts";
 import { openStore, type Store } from "./store.ts";
 
 loadEnv();
@@ -47,6 +47,9 @@ async function poll() {
       if (r.applied) log("info", "ingested", { applied: r.applied, ledger: r.latestLedger });
       if (r.seen < 200 && r.cursorLedger >= r.latestLedger - 2) break; // caught up
     }
+    const tk = await ingestTokens(server, store, Math.floor(Date.now() / 1000));
+    status.events_applied += tk.applied;
+    if (tk.applied) log("info", "ingested token events", { applied: tk.applied });
     status.last_ingest = Math.floor(Date.now() / 1000);
   } catch (e: any) {
     status.errors++;
