@@ -473,11 +473,6 @@ See `docs/architecture.md` → "Divergences from the design".
   - Funding comes from friendbot (approved).
   - The keeper extends code and instances in short steps.
   - Option tokens are live.
-- **Open question: data-entry rent per call.**
-  - At today's rent a fill costs ~270 XLM, a listing ~140, a settlement ~400.
-  - The cause is that positions and series are kept to expiry + 60 days, and balances and fixings for 120 days.
-  - Cutting those to e.g. expiry + 14 days would cut per-fill rent by ~3/4. It needs a market + guard re-upload: ~19k XLM, plus restarting the code extensions.
-  - Not done without your go-ahead.
 - Pyth XLM is not pursued (review note): XLM settles on the median of Reflector, Chainlink and RedStone.
 
 ## Next

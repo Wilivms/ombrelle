@@ -520,3 +520,10 @@ Decisions taken alone during this run. Cite them as "E1"…
   - Tokens sold back early or sent away stop counting. The agent then rolls for the uncovered part, which is the right behaviour: the owner gave the protection up.
   - The key is the indexer's `instrument_key` (`Put:12`, `CallSpread:1:2`).
 - **Live sequence:** tokens were enabled on testnet at 16:28 UTC. The agent was powered off ~16:44–16:49 while the fix shipped (ef6de35 from the front session, f8ffc74). There was no duplicate fill.
+
+### E16. Data-entry retention stays as deployed (Wiliams, 2026-12-22)
+- At the 2026-12 testnet rent, a fill costs ~270 XLM, a listing ~140 and a settlement ~400. Most of it is rent on the entries the call writes: positions and series are kept to expiry + 60 days, balances and fixings for 120 days.
+- **Decision:** leave the contracts as they are. No re-upload and no retention change:
+  - the gateway sponsors network fees, so users gain nothing;
+  - new code would restart its lifetime at 7 days and need fresh extensions.
+- **To include only if the contracts are upgraded for another reason:** keep positions and series to **expiry + 14 days** (`RETENTION_AFTER_EXPIRY_LEDGERS`), and shorten the guard's `PERSISTENT_TTL` to match.
