@@ -7,7 +7,7 @@ import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import { FixtureModel } from "../src/llm.ts";
 import { coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
-import { pickBest, plan, type SeriesInfo } from "../src/planner.ts";
+import { pickBest, plan, ROLL_MIN_TENOR, type SeriesInfo } from "../src/planner.ts";
 import { runPolicy } from "../src/executor.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
@@ -197,7 +197,8 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
   assert.ok(fill, JSON.stringify(ds));
   assert.equal(chain.fills.length, 1);
   assert.ok(fill.alternatives!.length >= 2);
-  assert.ok(fill.alternatives!.some((a) => a.error === "series_cap")); // short expiries refused by the (fake) quoter
+  // rolls use expiries >= 3.5 days out when listed (the short ones the fake quoter refuses are not even asked)
+  assert.ok(fill.alternatives!.every((a) => a.expiry >= chain.now() + ROLL_MIN_TENOR - 1));
   assert.match(fill.reason, /lowest premium per day/);
   // which maker won, and against whom
   assert.equal(fill.chosen!.maker, "Tight");

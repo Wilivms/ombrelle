@@ -34,6 +34,20 @@ export interface Plan {
 }
 
 export const MIN_TENOR = 12 * 3600; // don't open anything expiring within 12 h
+/**
+ * Rolls use expiries at least 3.5 days out when one is listed (the keeper lists
+ * the next 5 daily expiries, so right after a roll the +4 and +5 day expiries
+ * qualify). Two rolls of one policy are then more than 3.5 days apart, so a
+ * policy never has more than ROLLS_PER_PERIOD fills in the on-chain 7-day window.
+ */
+export const ROLL_MIN_TENOR = 3.5 * 86400;
+export const ROLLS_PER_PERIOD = 2;
+/** a roll happens within this long after the expiry it replaces */
+export const ROLL_SLACK = 1800;
+/** testnet ledger close time used to place on-chain history in time (s) */
+export const LEDGER_SECS = 5;
+/** margin added when waiting for an on-chain window entry to drop out */
+export const WINDOW_MARGIN = 600;
 export const MIN_SIZE = { XLM: 10, BTC: 0.0001 } as const;
 
 export interface PlanInput {
@@ -49,7 +63,10 @@ export interface PlanInput {
 
 function eligibleExpiries(inp: PlanInput): number[] {
   const last = Math.min(inp.policy.end, inp.maxExpiry);
-  return [...new Set(inp.series.map((s) => s.expiry))].filter((e) => e >= inp.now + MIN_TENOR && e <= last).sort((a, b) => a - b);
+  const all = [...new Set(inp.series.map((s) => s.expiry))].filter((e) => e >= inp.now + MIN_TENOR && e <= last).sort((a, b) => a - b);
+  // rolls stay ROLL_MIN_TENOR apart when the grid allows it (the period budget is sized on that)
+  const long = all.filter((e) => e >= inp.now + ROLL_MIN_TENOR);
+  return long.length ? long : all;
 }
 
 /** Per expiry: the put with the highest strike <= spot * pct. */
@@ -118,4 +135,65 @@ export function pickBest<T extends Offer>(leg: Leg, offers: T[], now: number): T
 /** USDC premium already paid (buys) in the trailing 7 days, from the decision log. */
 export function spentLastWeek(fills: { ts: number; side: "buy" | "sell"; premium: number }[], now: number): number {
   return fills.filter((f) => f.side === "buy" && f.ts > now - 7 * 86400).reduce((a, f) => a + f.premium, 0);
+}
+
+/**
+ * The on-chain rolling window of the account's market rule (all policies on the
+ * account share it), for one underlying, placed in time.
+ */
+export interface PeriodBudget {
+  cap: number; // max size per period, this underlying
+  premiumCap: number; // max premium per period, all underlyings
+  periodSecs: number;
+  entries: { at: number; size: number; premium: number; asset: "XLM" | "BTC" }[];
+  asset: "XLM" | "BTC";
+}
+
+export function periodBudget(inst: {
+  assets: { asset: "XLM" | "BTC"; maxSizePerPeriod: number }[]; maxPremiumPerPeriod: number; periodLedgers: number;
+  history?: { ledger: number; asset: "XLM" | "BTC"; size: number; premium: number }[]; latestLedger?: number;
+}, asset: "XLM" | "BTC", now: number): PeriodBudget {
+  const latest = inst.latestLedger ?? 0;
+  return {
+    asset,
+    cap: inst.assets.find((a) => a.asset === asset)?.maxSizePerPeriod ?? 0,
+    premiumCap: inst.maxPremiumPerPeriod,
+    periodSecs: inst.periodLedgers * LEDGER_SECS,
+    entries: (inst.history ?? []).map((h) => ({ at: now - (latest - h.ledger) * LEDGER_SECS, size: h.size, premium: h.premium, asset: h.asset })),
+  };
+}
+
+const inWindow = (b: PeriodBudget, at: number, t: number) => at + b.periodSecs > t;
+/** size of this underlying counted in the window at time t */
+export const sizeUsedAt = (b: PeriodBudget, t: number, extra: { at: number; size: number }[] = []) =>
+  [...b.entries.filter((e) => e.asset === b.asset), ...extra].filter((e) => inWindow(b, e.at, t)).reduce((a, e) => a + e.size, 0);
+export const premiumUsedAt = (b: PeriodBudget, t: number) => b.entries.filter((e) => inWindow(b, e.at, t)).reduce((a, e) => a + e.premium, 0);
+
+/** Earliest time >= now when a fill of `size` fits the window (null: never, size > cap). */
+export function freeAt(b: PeriodBudget, size: number, now: number): number | null {
+  if (size > b.cap + 1e-9) return null;
+  if (sizeUsedAt(b, now) + size <= b.cap + 1e-9) return now;
+  const drops = b.entries.filter((e) => e.asset === b.asset && inWindow(b, e.at, now)).map((e) => e.at + b.periodSecs).sort((x, y) => x - y);
+  for (const t of drops) if (sizeUsedAt(b, t + 1) + size <= b.cap + 1e-9) return t + WINDOW_MARGIN;
+  return null;
+}
+
+/** Would the next roll (at `expiry`, same size) still fit once this fill is in the window? */
+export const rollFits = (b: PeriodBudget, size: number, now: number, expiry: number) =>
+  sizeUsedAt(b, expiry + ROLL_SLACK, [{ at: now, size }]) + size <= b.cap + 1e-9;
+
+/**
+ * Per-period caps for the shared rule of one account, from every policy on it:
+ * each policy fills at most ROLLS_PER_PERIOD times per window, plus one roll of
+ * headroom (a re-hedge after a size change, a late roll).
+ */
+export function ruleCaps(policies: { asset: "XLM" | "BTC"; size: number; maxPremiumPerWeek: number }[]) {
+  const per = (a: "XLM" | "BTC") => policies.filter((p) => p.asset === a);
+  const caps = (["XLM", "BTC"] as const).map((asset) => {
+    const ps = per(asset);
+    const perFill = Math.max(0, ...ps.map((p) => p.size));
+    return { asset, maxSizePerFill: perFill, maxSizePerPeriod: ps.reduce((a, p) => a + p.size, 0) * ROLLS_PER_PERIOD + perFill };
+  }).filter((c) => c.maxSizePerFill > 0);
+  const weekly = policies.reduce((a, p) => a + p.maxPremiumPerWeek, 0);
+  return { assets: caps, maxPremiumPerPeriod: weekly * 2 };
 }

@@ -3,7 +3,7 @@
 // (balances, installed limits), the makers (multi-maker RFQ through the shared
 // aggregator), and the smart account (fill).
 import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { loadDeployment, signer, type Deployment } from "../../shared/src/chain.ts";
+import { loadDeployment, rpcServer, signer, type Deployment } from "../../shared/src/chain.ts";
 import { simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, RfqRejected, type Aggregate, type RfqRequest, type RfqResponse } from "../../shared/src/rfq.ts";
 import { liveAggregator } from "../../shared/src/makers.ts";
@@ -77,6 +77,8 @@ export class LiveChain implements Chain {
       maxPremiumPerPeriod: Number(l.max_premium_per_period) / S,
       periodLedgers: Number(l.period_ledgers),
       maxExpiry: Number(l.max_expiry),
+      history: (v.history ?? []).map((h: any) => ({ ledger: Number(h.ledger), asset: UNDER[Number(h.underlying)], size: Number(h.size) / S, premium: Number(h.premium) / S })),
+      latestLedger: (await rpcServer().getLatestLedger()).sequence,
     };
   }
 

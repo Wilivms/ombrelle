@@ -108,6 +108,9 @@ export interface InstalledLimits {
   maxPremiumPerPeriod: number;
   periodLedgers: number;
   maxExpiry: number;
+  /** the rule's rolling window, shared by every policy on the account (fills of all policies) */
+  history?: { ledger: number; asset: "XLM" | "BTC"; size: number; premium: number }[];
+  latestLedger?: number;
 }
 
 const BIT = { buy_put: 1, sell_covered_call: 8 } as const;
