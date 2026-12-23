@@ -10,7 +10,7 @@ Commits `1482dfa` … `d192076`. Agent deployed at `e08ff7d` (22:34 UTC). Contra
 - **Demo policies, all covered:**
   - `a91109df` (1500 XLM to 15 Jan) filled by itself at 22:32 when Mistral's quote fell under its total: 6.0943 of 6.0987 USDC, [`fa9095d3…`](https://stellar.expert/explorer/testnet/tx/fa9095d30a7b5cb22004945b8a3e3b89e51761ff0b27b7a767b205e389e71e85).
   - `ceea31d0` (BTC 0.002 to 10 Jan): off-chain total raised 2.61 → 3.14 with the new operator `POST /policies/:id/budget`, inside the 3.143 USDC left in the on-chain window; Sirocco filled 2.8867 USDC, strike 45,000 to 8 Jan, [`63e69375…`](https://stellar.expert/explorer/testnet/tx/63e69375f383cbe564f1aa9e07d37d72876da592058ac1709676ac8bc8784d9c). Its 8–10 Jan tail doesn't fit the BTC size cap (0.004, all used) nor the premium window (0.26 USDC left): those 2.7 days have no floor.
-  - On-chain window A after these: 22.05 of 22.30 USDC used.
+  - On-chain window A after these: 22.04 of 22.30 USDC used (12.85 + 0.21 + 6.09 + 2.89).
 - **Date sweep to 28 Feb:** two kinds of test assumed something is always listable. They now hold their clock 5 days before the last listable expiry, and end-of-run tests check the real behaviour (agent: nothing to buy and says why; keeper: nothing listed after 26 Feb, the last expiry still settles and pays). 21–28 Feb pass on the final code; a full sweep from 23 Dec on the final code is running.
 - **CI** green on `d192076` (run 51456679520): 402 tests.
 
