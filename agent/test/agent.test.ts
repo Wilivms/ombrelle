@@ -72,7 +72,10 @@ test("activation needs the on-chain rule to cover the policy", async () => {
 });
 
 // ------------------------------------------------------------------- planner
-const now = () => Date.now() / 1000; // real (faketime-shifted) clock
+// real (faketime-shifted) clock, held at 5 days before the last listable expiry: in the last days of the run
+// (scripts/date-test.sh goes to 2027-02-28) nothing can be bought any more, which the end-of-run test checks itself
+const LAST_CLOCK = LIST_UNTIL - 5 * DAY;
+const now = () => Math.min(Date.now() / 1000, LAST_CLOCK);
 const expiries = (t: number) => {
   const first = Math.floor(t / DAY) * DAY + 8 * 3600;
   return [0, 1, 2, 3, 4, 5].map((i) => first + i * DAY).filter((e) => e - t >= 3600).slice(0, 5);
@@ -147,7 +150,7 @@ class FakeChain implements Chain {
   lastFilled: SeriesInfo | undefined;
   lastSize = 0;
   now() {
-    return Date.now() / 1000;
+    return now();
   }
   async spot() {
     return this.spotNow;
@@ -233,8 +236,9 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
   assert.ok(fill, JSON.stringify(ds));
   assert.equal(chain.fills.length, 1);
   // every eligible candidate is asked: one protective strike (0.098) per expiry >= 3.5 days out.
-  // How many expiries qualify depends on the time of day (scripts/date-test.sh runs 00:10 … 23:55).
-  const eligible = expiries(chain.now()).filter((e) => e >= chain.now() + ROLL_MIN_TENOR).length;
+  // How many expiries qualify depends on the time of day (scripts/date-test.sh runs 00:10 … 23:55), and near the
+  // end of the run nothing past LIST_UNTIL counts (the live keeper never lists it; the fake chain does).
+  const eligible = expiries(chain.now()).filter((e) => e >= chain.now() + ROLL_MIN_TENOR && e <= LIST_UNTIL).length;
   assert.ok(eligible >= 1);
   assert.equal(fill.alternatives!.length, eligible);
   // rolls use expiries >= 3.5 days out when listed (the short ones the fake quoter refuses are not even asked)
@@ -249,6 +253,16 @@ test("executor: requests every candidate, fills the best affordable quote, logs 
   const again = await runPolicy(chain, store, rec);
   assert.equal(chain.fills.length, 1);
   assert.ok(again.some((d) => d.kind === "skip"));
+});
+
+test("end of the run: once the last listable expiry is under 12 h away, the agent buys nothing and says why", async () => {
+  const chain = new FakeChain();
+  const t = Date.UTC(2027, 1, 26) / 1000; // 26 Feb 00:00 UTC: the 08:00 expiry is the last one the keeper lists
+  chain.now = () => t;
+  const store = await freshStore();
+  const ds = await runPolicy(chain, store, activeRecord(store, policy({ start: t - 30 * DAY, end: t + 3 * DAY })));
+  assert.equal(chain.fills.length, 0);
+  assert.ok(ds.some((d) => d.kind === "skip" && /no listed put/.test(d.reason)), JSON.stringify(ds));
 });
 
 test("executor: weekly budget and on-chain rejection", async () => {
