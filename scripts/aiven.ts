@@ -39,7 +39,7 @@ const REPO = "Wilivms/ombrelle";
 const PG = "ombrelle-pg";
 const CLOUD = "google-europe-west1";
 
-type Secret = { cli: string } | { dotenv: string } | { generated: string };
+type Secret = { cli: string } | { dotenv: string } | { generated: string } | { file: string };
 interface App {
   name: string;
   containerfile: string;
@@ -75,6 +75,12 @@ export const APPS: App[] = [
   },
   { name: "ombrelle-keeper", containerfile: "containers/keeper.Containerfile", plan: "startup-10-256", pg: true, singleton: true, vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"] }), secrets: { KEEPER_SECRET: { cli: "ombrelle-keeper" }, PYTH_API_KEY: { dotenv: "PYTH_API_KEY" } } },
   {
+    // ours, self-registered through join_as_maker like a stranger (docs/MAKERS.md §6); its own URL is PUBLIC_URL
+    name: "ombrelle-mm-open", containerfile: "containers/maker-open.Containerfile", plan: "startup-10-256", pg: false,
+    vars: (u) => ({ PUBLIC_URL: u["ombrelle-mm-open"] ?? "" }),
+    secrets: { MAKER_SECRET: { file: "examples/maker-min/.maker-secret" } },
+  },
+  {
     name: "ombrelle-agent", containerfile: "containers/agent.Containerfile", plan: "startup-10-256", pg: true, singleton: true,
     vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], MAKER_URLS: makerUrls(u) }),
     secrets: { AGENT_SECRET: { cli: "ombrelle-agent" }, ANTHROPIC_API_KEY: { dotenv: "ANTHROPIC_API_KEY" }, CHANNELS_API_KEY: { dotenv: "CHANNELS_API_KEY" }, INTERNAL_TOKEN: { generated: "INTERNAL_TOKEN" } },
@@ -99,6 +105,11 @@ function secretValue(s: Secret): string {
     const r = spawnSync("stellar", ["keys", "secret", s.cli], { encoding: "utf8" });
     if (r.status !== 0) throw new Error(`no CLI identity ${s.cli}`);
     return r.stdout.trim();
+  }
+  if ("file" in s) {
+    const f = join(ROOT, s.file); // git-ignored key file, sent as an Aiven secret, never printed
+    if (!existsSync(f)) throw new Error(`${s.file} missing`);
+    return readFileSync(f, "utf8").trim();
   }
   if ("dotenv" in s) {
     if (!env[s.dotenv]) throw new Error(`${s.dotenv} missing from .env`);

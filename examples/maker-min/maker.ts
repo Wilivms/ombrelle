@@ -22,7 +22,9 @@ const VOL = 0.8, SPREAD = 0.15, TTL = 30; // 80 % vol, mid ± 15 %, quotes valid
 const SWAP_XLM = Number(process.env.SWAP_XLM ?? 500), KEEP_XLM = 1000, VAULT_XLM = Number(process.env.VAULT_XLM ?? 3000);
 const LEAVE = process.argv[2] === "--leave";
 const url = (process.argv[2] ?? process.env.PUBLIC_URL ?? "").replace(/\/+$/, "");
-if (!LEAVE && !/^https:\/\/[^/]+/.test(url)) throw new Error("usage: node examples/maker-min/maker.ts https://<public URL>  (the market only accepts https)");
+// no URL yet (a host that learns its own URL after the first deploy): serve, don't join
+const SERVE_ONLY = !LEAVE && !url;
+if (!LEAVE && !SERVE_ONLY && !/^https:\/\/[^/]+/.test(url)) throw new Error("usage: node examples/maker-min/maker.ts https://<public URL>  (the market only accepts https)");
 const d = loadDeployment();
 const keyFile = join(ROOT, "examples", "maker-min", ".maker-secret");
 if (!process.env.MAKER_SECRET && !existsSync(keyFile)) writeFileSync(keyFile, Keypair.random().secret() + "\n", { mode: 0o600 });
@@ -40,7 +42,7 @@ async function classic(op: xdr.Operation) {
 
 async function setup() {
   say("maker account", { address: me, url });
-  if (!(await horizon.loadAccount(me).then(() => true, () => false))) await fetch(`https://friendbot.stellar.org/?addr=${me}`).then((r) => { if (!r.ok) throw new Error(`friendbot ${r.status}`); });
+  if (!(await horizon.loadAccount(me).then(() => true, () => false))) await fetch(`https://friendbot.stellar.org/?addr=${me}`, { signal: AbortSignal.timeout(60_000) }).then((r) => { if (!r.ok) throw new Error(`friendbot ${r.status}`); });
   const bal = async (a: "native" | "USDC") => Number((await horizon.loadAccount(me)).balances.find((b: any) => (a === "native" ? b.asset_type === "native" : b.asset_code === "USDC"))?.balance ?? NaN);
   if (Number.isNaN(await bal("USDC"))) say("trustline", { tx: await classic(Operation.changeTrust({ asset: USDC })) });
   const market = await Contract.connect(d.market, MARKET_ERRORS, key);
@@ -90,10 +92,11 @@ if (LEAVE) {
   say("left", { vault_usdc: Number(await market.read("maker_balance", { maker: me, token: d.usdc })) / 1e7, bond: Number(await market.read("maker_bond", { maker: me })) / 1e7 });
   process.exit(0);
 }
-if (!process.env.SKIP_SETUP) await setup();
+if (SERVE_ONLY) say("no PUBLIC_URL: serving without joining");
+else if (!process.env.SKIP_SETUP) await setup();
 createServer(async (req, res) => {
   const send = (code: number, b: unknown) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(b));
-  if (req.method === "GET" && req.url === "/health") return send(200, { ok: true, maker: me, market: d.market });
+  if (req.method === "GET" && req.url === "/health") return send(200, { ok: true, maker: me, market: d.market, operator: "Ombrelle team (examples/maker-min, self-registered)" });
   if (req.method !== "POST" || req.url !== "/rfq") return send(404, { error: "not_found" });
   let raw = "";
   for await (const c of req) if ((raw += c).length > 8192) return send(413, { error: "too_large" });
