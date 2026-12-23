@@ -567,3 +567,36 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **A stranger's text is never shown.** Its rejection reason survives only as a short snake_case code (else `rejected`), its detail and `pricing` are dropped, its name is its URL's host (a host over 48 characters keeps its end, `…` + the last 47, because cutting the end could show a look-alike domain: `bank.example.com.<padding>.attacker.net`), and the content-type echoed in an error is stripped to safe characters.
 - **Retention (E16 applied):** this upgrade also brings positions and series down to expiry + **14 days** (`RETENTION_AFTER_EXPIRY_LEDGERS`). The guard was rebuilt on Linux from the same source and was not otherwise changed, so its `PERSISTENT_TTL` stays at 120 days.
 - **Rejected:** a slashable bond (nothing to slash against: collateral already covers every payout; slashing would need a judge), and an allow-list via governance (out of scope for the deadline).
+
+### E19. Protection is one put with a fixed floor to a date; long expiries (2026-12-23)
+- **The flaw:** "protect half my XLM until March" rolled 5-day puts, each re-struck at 90 % of the new spot, so the floor fell with the price. Wiliams' replay on 70-day windows since 2019: the starting floor held in only 23 % of falls beyond 10 %, for a 24 % average premium; one put held to the date always keeps it, for about 14 %.
+- **Long expiries.** The keeper keeps listed the next 5 days, the next 4 Fridays and the last Friday of every month, all 08:00 UTC (`shared/src/grid.ts gridExpiries`). Nothing is written as a date: the expiries come from the clock, bounded by the market's `max_horizon_secs` and by `listUntil` = the run target (`shared/src/runway.ts TARGET`, 2027-02-28) minus 2 days, so nothing is listed that the services couldn't settle and pay out. On 23 Dec that gives 24–28 Dec, the Fridays 1, 8 and 15 Jan, and the month-ends 29 Jan and 26 Feb. Far expiries (> 8 days) use wider ladders (XLM ±30 %, BTC ±25 % at 5,000 USD steps).
+- **Contract: config only.** `max_horizon_secs` raised from 35 to 70 days with `set_config` (admin, no WASM change). What else was checked for long tenors:
+  - market storage: series, positions and settlements are kept to expiry + 14 days (`bump_until`, capped at the network max TTL) and the keeper re-extends them daily;
+  - option token pools use the same rule; token instances are kept by the keeper's lifetime pass to expiry + 4 days;
+  - oracle_guard has no tenor assumption (fixings are recorded in the window around each expiry, kept 120 days);
+  - market_limits `max_expiry` is set by each rule; code and instances of every contract are paid to 2027-03-15 (E17), and the keeper's `keepUntil` moved there (from 5 Feb);
+  - indexer lists are capped at 1,000 rows; about 450 live series with the long grid;
+  - maker caps are per series and per expiry, not per tenor.
+- **The fixed floor.** A protective put (or a collar's put leg) is one put:
+  - **strike** chosen once when drafted: the highest listed put at or below the level (90 % by default) on the last listed expiry on or before the end;
+  - **expiry**: the last listed expiry on or before min(end, on-chain `max_expiry`, `listUntil`);
+  - **never lowered**: only puts at or above the floor count, and when the one series is over budget nothing cheaper is bought.
+  - **a strike missing on the far ladder** (BTC far expiries are listed at 5,000 USD steps, near ones at 500): the put is bought on the target expiry at the nearest listed strike above the floor, never as a shorter put at the exact strike. Found live: the migrated BTC floor (42,000) bought a put to 27 Dec instead of 8 Jan; fixed in the agent, with a test that fails on the old code.
+- **Uncovered days** (the end is later than any expiry that can be listed). Once the put expires and the policy still runs, the agent buys further puts at the same strike to the last expiry listed by then, while the remaining total budget covers them. When no later expiry can be listed before the end (e.g. "until March" = end of 1 March, last listable 26 Feb), those days have no floor, and the message says so with the dates. Rejected: lowering the strike to make the tail cheaper (silently lowers the floor); listing past `listUntil` (an option the services might not settle).
+- **Budget: a total.** The premium is paid once, so a weekly budget no longer fits.
+  - The total is the user's stated total, else a stated weekly figure × the weeks of the policy, else the old default (1 % of the protected value a week) over the period: never more than the old default allowed.
+  - **Enforced on-chain** through market_limits with no contract change: its window covers the whole policy, so `max_premium_per_period` is a total, and the USDC `transfer_to` rule gets the same window.
+  - `/intent` returns `required_limits.market_limits` / `usdc_transfer` with the exact numbers; `budget_enforcement` says whether an installed rule's window covers the policy.
+- **Covered calls keep rolling weekly** (7-day window; a collar's calls count one fill per week inside the long window).
+- **Existing policies.**
+  - **Other accounts:** rolling policies keep their mode (`mode: "rolling"`) on the rules their owners signed. They can now also pick the longer listed expiries, since those are cheapest per day, within their rule's per-fill cap.
+  - **The demo account:** its three rolling put policies were moved in place at agent start (`migrateToFixed`): same ids and rules, total = weekly budget × weeks left, strike chosen at the next cycle. The covered call is untouched. Its rules A and B were swapped to one window over the longest policy (`scripts/fixed-floor-rules.ts`: 24.28 USDC total, 14.2 per fill), keeping the rule ids.
+- **A race found live.** The agent fixed the demo floors minutes before the keeper had listed the month-end Fridays, and bought puts to 27/28 Dec. Fixes:
+  - a fixed floor now waits up to 3 h for the expiry the keeper's grid will list;
+  - the operator `refloor` (keeps the strike, chooses the expiry again, what was paid comes off the total) moved the three demo floors back to choosing their expiry (13:39 UTC);
+  - rules A and B were reinstalled right after with what was left (22.30 USDC). Removing a policy deletes its fill history, so the new window starts empty and the race fills don't use up the fills the BTC policy's tail put needs;
+  - the short puts stay and settle as usual.
+- **Pricing at long tenors** (`quoter/tests/test_tenor.py`, reference/Mistral/Sirocco parameters at 30 and 65 days): parity, bounds, monotone and convex in strike, total variance and price increasing with tenor, Greeks, spreads.
+  - **Found and fixed:** the XLM realised-vol floor (0.9 × last-24 h vol, tenors ≤ 3 days) stepped back down to GARCH at day 3, a calendar arbitrage on volatile days. Past 3 days, total variance now never drops below the 3-day level.
+  - **Known limits:** zero USD rates (a 65-day forward is ~0.7 % above spot at 4 %); maker-min's flat 80 % vol.
