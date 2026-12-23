@@ -1,6 +1,17 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-23 10:30 UTC (review fixes: policy cancel needs on-chain proof, status/runway, priced intents, hosted open maker). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-23 11:30 UTC (RFQ guard deployed, keeper balance unknown ≠ 0, automatic top-up schedule). Deadline: 2026-12-29 20:00 UTC._
+
+## RFQ guard deployed, keeper balance, top-ups (2026-12-23, 11:09 UTC)
+- **Review of `5d6eeef`** (gateway refuses malformed/unlisted RFQs, O1): sound, two gaps fixed in `2249f00` with tests that fail on the old code:
+  - a **self-registered** maker's 400/422 still counted as an outage (`requestQuoteSafe` was not changed), and a team maker's non-JSON 400 did too (`r.json()` threw first): both are rejections now;
+  - concurrent unknown-series misses each fetched the indexer list: they share one read now (`gateway/src/series.ts`).
+  - Not fixed: the list read is capped at 1,000 live series (indexer `limit` max) and ordered by expiry, so past 1,000 the newest would be refused; 140 live today.
+- **Deployed** `2249f00` to gateway, mm-open, agent and keeper (11:09 UTC; the new gateway code served from 11:12:05; Aiven reports RUNNING on the new commit before the old instance stops, so a behaviour probe is the only reliable check).
+- **Live proof (11:12:10 UTC):** no series → `400 bad_request`, series 999999 → `400 unknown_series`, size `"1e3"` → `400 bad_request`; then a put RFQ (series 242, 100 XLM) got **4 quotes**, nothing dropped, no maker cooling down. maker-min (open) answers in 0.56–0.81 s once a series is cached (1.4 s on the first read).
+- **Keeper balance:** `balanceXlm` is 0 only on a Horizon 404 and `null` otherwise (5xx, 429, timeout, bad body); an unknown balance does not hold back a due extension and is reported as `keeper_balance_xlm: null` with `runway_days: null`. The gateway's keeper refill reads the balance itself (`feePayerObservation`, which throws on errors), so an unknown balance never triggers a top-up.
+- **Automatic gateway top-up, seen on-chain without a manual run:** the gateway deployed 2026-12-22 17:46 ran its 6-hourly runway pass at 23:46 and merged a friendbot account into its fee payer: [`4b91d181…`](https://stellar.expert/explorer/testnet/tx/4b91d18109a00e16f282b2e92322b0e43a8b115b97955577a87611c9c4d9c0a7) (the 08:52 one, `421dc0cc…`, was the manual run). **Next one due:** fee payers are topped up at most every 24 h (kv `top_ups`), from the runway pass at startup and every 6 h. The gateway restarted at ~11:10, so passes run ~17:10, ~23:10 (before 23:46: skipped) and ~05:10 on 2026-12-24, when the gateway row (26,565 XLM, `auto`, short of its target) gets its next top-up. A redeploy moves that clock. From then on it appears in `/api/status` `runway.top_ups`.
+- `runway.ok` read `null` after the deploy: the agent was restarting during the gateway's startup pass (demo-user's weekly caps unknown). The next pass (~17:10) re-reads it; `ok` (trading) does not depend on it.
 
 ## Review fixes (2026-12-23, deployed 10:05 UTC)
 Commits `c83db24`…`e428271` (+ docs). Contracts untouched. Deployed `e428271` on all 8 Aiven services after the 07:30–10:00 window (RUNNING 10:05 UTC). CI [51304318418](https://github.com/Wilivms/ombrelle/actions/runs/51304318418) green. Every code fix has a test that fails on the old code (checked with the old src files restored).
