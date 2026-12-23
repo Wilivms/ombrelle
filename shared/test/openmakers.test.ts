@@ -69,12 +69,11 @@ test("safeFetchJson connects to the address it checked, and re-checks each redir
   await assert.rejects(safeFetchJson("https://first.example/loop", {}, { resolve, transport }), /too many redirects/);
 });
 
-test("safeFetchJson: time limit, size limit, JSON only", async () => {
+// `hang` never answers: the call can only end through the time limit (no wall-clock bound, see rfq.test.ts)
+test("safeFetchJson: time limit, size limit, JSON only", { timeout: 10_000 }, async () => {
   const resolve = async () => [PUBLIC];
   const hang: T = (_u, _a, _b, o) => new Promise((_, rej) => o.signal.addEventListener("abort", () => rej(new Error("aborted"))));
-  const t0 = Date.now();
   await assert.rejects(safeFetchJson("https://slow.example/rfq", {}, { resolve, transport: hang, timeoutMs: 60 }), /no answer within 60 ms/);
-  assert.ok(Date.now() - t0 < 1000);
   const big: T = async () => ({ status: 200, headers: { "content-type": "application/json" }, body: JSON.stringify({ x: "a".repeat(20_000) }) });
   await assert.rejects(safeFetchJson("https://big.example/rfq", {}, { resolve, transport: big }), /over 16384 bytes/);
   const html: T = async () => ({ status: 200, headers: { "content-type": "text/html" }, body: "<html>" });

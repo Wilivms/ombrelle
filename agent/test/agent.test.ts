@@ -382,6 +382,8 @@ test("API: a draft can't be cancelled, activate only takes drafts, pause/resume 
   const ctx = await apiCtx(chain);
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march, account: "CNEW" })).body;
   await assert.rejects(call(ctx, "POST", `/policies/${r.policy.id}/cancel`), (e: HttpError) => e.status === 409 && (e.body as any).error === "nothing_to_cancel");
+  // the rest runs on today's clock (policy() starts now): resume re-checks the rule's max expiry against the policy's end
+  chain.now = () => Date.now() / 1000;
   const rec = activeRecord(ctx.store, policy());
   assert.equal(((await call(ctx, "POST", `/policies/${rec.id}/pause`)).body as any).status, "paused");
   // a paused policy is not resumed by the public activate
