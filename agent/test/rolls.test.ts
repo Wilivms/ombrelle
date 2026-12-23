@@ -45,6 +45,9 @@ class SimChain implements Chain {
   async balances() {
     return { XLM: 10_000, USDC: 500 };
   }
+  async ruleState(): Promise<"present" | "absent"> {
+    return "present";
+  }
   async ruleName(_account?: string, _rule?: number): Promise<string | null> {
     return null;
   }
@@ -66,6 +69,9 @@ class SimChain implements Chain {
   }
   async positions() {
     return this.open.filter((p) => p.expiry > this.t);
+  }
+  async modelValue() {
+    return 0; // no price floor in the roll simulations
   }
   async quote(req: any) {
     const s = [...this.grid("XLM"), ...this.grid("BTC")].find((x) => x.id === req.instrument.legs[0])!;

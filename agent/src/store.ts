@@ -29,7 +29,7 @@ export interface PolicyRecord {
 export interface Decision {
   ts: number;
   policy: string;
-  kind: "fill" | "skip" | "no_quote" | "rejected" | "error" | "activated" | "paused" | "ended";
+  kind: "fill" | "skip" | "no_quote" | "rejected" | "error" | "activated" | "paused" | "cancelled" | "ended" | "refused_price";
   reason: string;
   leg?: { side: "buy" | "sell"; type: string; size: number };
   chosen?: { series: number; expiry: number; strike: number; premium: number; nonce: string; maker?: string; maker_address?: string; why_maker?: string };

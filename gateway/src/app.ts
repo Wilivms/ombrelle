@@ -15,7 +15,7 @@
 //   POST /api/faucet/trustline           the unsigned USDC changeTrust transaction for a G... wallet
 //   POST /api/agent/intent               sentence → policy (LLM), via the agent
 //   GET  /api/agent/policies[/:id[/decisions]]
-//   POST /api/agent/policies/:id/<activate|pause|cancel>
+//   POST /api/agent/policies/:id/<activate|cancel>   (cancel: only once the owner removed the rule on-chain)
 //
 // Keys never reach the browser: the Channels API key and the fallback fee
 // payer live here; the agent's write endpoints only accept this gateway
@@ -327,7 +327,9 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
           const b = await readBody(req, cfg.maxBody);
           return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
         }
-        if (rest[0] === "policies" && rest.length === 3 && ["activate", "pause", "cancel"].includes(rest[2])) {
+        // pause/resume are the operator's (agent API with the internal token): a policy id is public, so anyone
+        // could switch someone else's policy off. cancel is accepted by the agent only once the owner removed the rule.
+        if (rest[0] === "policies" && rest.length === 3 && ["activate", "cancel"].includes(rest[2])) {
           limit("write", ip);
           const b = await readBody(req, cfg.maxBody); // activate: { rules } = the context rules the owner just signed
           return upstream(cfg.agentUrl, `/policies/${encodeURIComponent(rest[1])}/${rest[2]}`, { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
@@ -386,6 +388,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       })),
     };
   }
+  /** below this the gateway can't sponsor fees for long (a classic-wallet fill costs ~0.5-5 XLM) */
+  const MIN_FEE_PAYER_XLM = 100;
   async function status() {
     const now = deps.now();
     if (cache && now - cache.at < 15_000) return cache.body;
@@ -402,8 +406,25 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
     // makers_online counts the team's makers; self-registered ones are reported apart and never make status fail
     const enabled = makers.filter((m) => m.enabled && !m.self_registered);
     const open = makers.filter((m) => m.self_registered);
+    // `ok` answers one question: can a judge trade right now? Runway and the keeper/agent are reported apart.
+    // Data that could not be read is "unknown", never an empty list or null.
+    const read = (r: { status: number; body: any } | null, key: string): any[] | "unknown" =>
+      r && r.status === 200 && Array.isArray(r.body?.[key]) ? r.body[key] : "unknown";
+    const settlements = read(last as any, "settlements");
+    const expiries = read(exp as any, "expiries");
+    const rw: any = runway;
+    const gwRow = Array.isArray(rw?.rows) ? rw.rows.find((r: any) => r.kind === "fee_payer" && r.id === "gateway") : undefined;
+    const checks = {
+      indexer: indexer.ok,
+      maker_online: enabled.some((m) => m.online),
+      live_series: expiries === "unknown" ? ("unknown" as const) : expiries.length > 0,
+      // the gateway sponsors classic-wallet fees and backs up Channels
+      fee_payer: gwRow && typeof gwRow.balance === "number" ? gwRow.balance >= MIN_FEE_PAYER_XLM : ("unknown" as const),
+    };
     const body = {
-      ok: indexer.ok && keeper.ok && agent.ok && enabled.some((m) => m.online) && (runway as any)?.ok !== false,
+      ok: checks.indexer && checks.maker_online && checks.live_series === true && checks.fee_payer !== false,
+      checks,
+      services_ok: indexer.ok && keeper.ok && agent.ok,
       time: new Date(now).toISOString(),
       services: {
         gateway: { ok: true },
@@ -414,8 +435,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       makers_online: `${enabled.filter((m) => m.online).length}/${enabled.length}`,
       open_makers: { listed: open.length, online: open.filter((m) => m.online).length },
       makers,
-      last_settlement: (last?.body as any)?.settlements?.[0] ?? null,
-      next_expiry: (exp?.body as any)?.expiries?.[0] ?? null,
+      last_settlement: settlements === "unknown" ? "unknown" : (settlements[0] ?? null),
+      next_expiry: expiries === "unknown" ? "unknown" : (expiries[0] ?? null),
       runway,
       lifetime: lifetimeView((keeper.detail as any)?.lifetime),
       market: cfg.market,

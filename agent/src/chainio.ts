@@ -6,7 +6,7 @@ import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/st
 import { loadDeployment, rpcServer, signer, type Deployment } from "../../shared/src/chain.ts";
 import { simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, RfqRejected, type Aggregate, type RfqRequest, type RfqResponse } from "../../shared/src/rfq.ts";
-import { liveAggregator } from "../../shared/src/makers.ts";
+import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
 import {
   authContexts, entryAddress, prepareAuth, signSmartAccountEntries, submitChannels, submitDirect, toEntry, SimulationError,
 } from "../../shared/src/smartaccount.ts";
@@ -16,6 +16,9 @@ import type { PositionInfo, SeriesInfo } from "./planner.ts";
 export const INDEXER_URL = process.env.INDEXER_URL ?? "http://localhost:8782";
 const UNDER = ["XLM", "BTC"] as const;
 const S = 1e7;
+
+/** OZ stellar-accounts `SmartAccountError::ContextRuleNotFound` (3000): the only error that means "this rule is gone". */
+export const isRuleNotFound = (e: unknown) => /Error\(Contract, #3000\)/.test(String((e as Error)?.message ?? e));
 
 export interface Rules {
   market: number;
@@ -57,15 +60,21 @@ export interface Chain {
   installed(account: string, rule: number): Promise<InstalledLimits>;
   /** name of a context rule: the owner signs it with the policy id in it */
   ruleName(account: string, rule: number): Promise<string | null>;
+  /** whether a context rule is still on the account; throws when the chain can't be read (never guess "absent") */
+  ruleState(account: string, rule: number): Promise<"present" | "absent">;
   series(asset: "XLM" | "BTC"): Promise<SeriesInfo[]>;
   positions(account: string): Promise<(PositionInfo & { openTx: string })[]>;
+  /** the reference maker's model value (mid, USDC per unit of the underlying) for a series; throws when unavailable */
+  modelValue(asset: "XLM" | "BTC", series: number, expiry: number): Promise<number>;
   /** every maker's verified quote for `req`, ranked; `winner` is the best for the taker */
   quote(req: RfqRequest): Promise<Aggregate>;
   fill(account: string, rules: Rules, q: RfqResponse): Promise<{ hash: string; status: string; via: string }>;
 }
 
+/** Every outside call has a deadline: a hung indexer or maker must not stall the executor cycle. */
+export const FETCH_TIMEOUT_MS = 10_000;
 async function getJson(url: string) {
-  const r = await fetch(url);
+  const r = await fetch(url, { signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) });
   if (!r.ok) throw new Error(`${url}: HTTP ${r.status}`);
   return r.json() as Promise<any>;
 }
@@ -105,6 +114,16 @@ export class LiveChain implements Chain {
     }
   }
 
+  async ruleState(account: string, rule: number): Promise<"present" | "absent"> {
+    try {
+      await simulateRaw(account, "get_context_rule", [nativeToScVal(rule, { type: "u32" })], this.d.admin);
+      return "present";
+    } catch (e) {
+      if (isRuleNotFound(e)) return "absent";
+      throw e; // RPC down, account unreadable...: unknown, not absent
+    }
+  }
+
   async installed(account: string, rule: number): Promise<InstalledLimits> {
     const v = scValToNative(await simulateRaw(this.d.policy_market_limits, "state", [new Address(account).toScVal(), nativeToScVal(rule, { type: "u32" })], this.d.admin));
     const l = v.limits;
@@ -136,6 +155,15 @@ export class LiveChain implements Chain {
 
   quote(req: RfqRequest) {
     return this.rfq.request(req);
+  }
+
+  async modelValue(asset: "XLM" | "BTC", series: number, expiry: number) {
+    const ref = loadMakerConfig().find((m) => m.id === "reference");
+    if (!ref) throw new Error("no reference maker configured");
+    const j = await getJson(`${ref.rfq_url.replace(/\/+$/, "")}/surface?asset=${asset}&expiry=${expiry}`);
+    const row = (j.series ?? []).find((x: any) => x.series === series);
+    if (!row || !(Number(row.mid) > 0)) throw new Error(`reference model has no value for series ${series}`);
+    return Number(row.mid);
   }
 
   /** fill_rfq as the smart account, authorised by the agent signer under rules A (+B for USDC, +C for XLM). */

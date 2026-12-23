@@ -33,7 +33,7 @@ Fields:
 - size_mode "fraction" with size_value in (0, 1] means a share of the user's holdings ("half my XLM" = 0.5). size_mode "units" means an amount of the asset ("10000 XLM").
 - end_date is YYYY-MM-DD (UTC). Resolve relative dates against today. "until March" means the first day of that month. "every week" with no end means 4 weeks from today.
 - put_strike_pct / call_strike_pct: null unless the user states a level. max_premium_per_week_usdc: null unless the user states a budget.
-- message: one or two short sentences for the user, in their language. For a policy, restate it plainly (amount, protection level or strike, end date, budget if any).
+- message: one or two short sentences for the user, in their language. For a policy, restate it plainly (amount, protection level or strike, end date, and the budget if the user gave one). Never say there is no budget, cap or limit: when the user gives none, a default weekly budget applies, and the app adds it and today's price after your message.
 
 Decide:
 - "policy" when the request clearly maps to one strategy, an asset, a size and an end date (use the defaults above for anything else).

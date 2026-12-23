@@ -13,6 +13,8 @@ const iso = (t: number) => new Date(t * 1000).toISOString();
 /** policy id -> unix time before which the agent does not retry (on-chain period budget full) */
 export const backoff = new Map<string, number>();
 const RETRY_AFTER_UNKNOWN = 3600;
+/** A covered call is never sold for less than this fraction of the reference model's value (mid × size). */
+export const SELL_MIN_OF_MODEL = 0.7;
 
 export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): Promise<Decision[]> {
   const now = chain.now();
@@ -26,6 +28,13 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   if (now >= p.end) {
     store.update(rec.id, { status: "ended" });
     log({ kind: "ended", reason: `policy end ${new Date(p.end * 1000).toISOString()} reached; open positions settle at their own expiry` });
+    return out;
+  }
+  // the owner took the agent's rule off the account (maybe before the RPC showed it to /cancel): stop for good
+  const ruleGone = await chain.ruleState(rec.account, rec.rules.market).then((x) => x === "absent", () => false);
+  if (ruleGone) {
+    store.update(rec.id, { status: "cancelled" });
+    log({ kind: "cancelled", reason: `market rule ${rec.rules.market} is no longer on the account: the owner revoked the agent; open positions settle at their own expiry` });
     return out;
   }
   const [spot, bal, inst, series, positions] = await Promise.all([
@@ -90,7 +99,24 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
     // budget: the policy's weekly premium budget, then the on-chain caps (also enforced on-chain)
     const spent = spentLastWeek(fills, now);
     const spentOnChain = premiumUsedAt(budget, now); // every policy of the account
-    const affordable = leg.side === "sell" ? offers : offers.filter((o) => o.premium <= inst.maxPremiumPerFill && spent + o.premium <= p.maxPremiumPerWeek && spentOnChain + o.premium <= inst.maxPremiumPerPeriod);
+    // a sale must fetch a fair price: bids far under the reference model's value are refused, whoever the maker is
+    let sellable = offers;
+    if (leg.side === "sell" && offers.length) {
+      const refused: string[] = [];
+      sellable = [];
+      for (const o of offers) {
+        const mid = await chain.modelValue(p.asset, o.series.id, o.series.expiry).catch((e) => String((e as Error)?.message ?? e).slice(0, 100));
+        if (typeof mid === "string") refused.push(`series ${o.series.id}: no reference value (${mid})`);
+        else if (o.premium < mid * leg.size * SELL_MIN_OF_MODEL)
+          refused.push(`series ${o.series.id}: best bid ${o.premium.toFixed(7)} USDC (${o.q.makerName}) is under ${SELL_MIN_OF_MODEL * 100} % of the model value ${(mid * leg.size).toFixed(7)} USDC`);
+        else sellable.push(o);
+      }
+      if (!sellable.length) {
+        log({ kind: "refused_price", reason: `${leg.reason}: not selling, every bid is too low: ${refused.join("; ")}`, leg: legInfo, alternatives });
+        continue;
+      }
+    }
+    const affordable = leg.side === "sell" ? sellable : offers.filter((o) => o.premium <= inst.maxPremiumPerFill && spent + o.premium <= p.maxPremiumPerWeek && spentOnChain + o.premium <= inst.maxPremiumPerPeriod);
     const best = pickBest(leg, affordable, now);
     if (!best) {
       const why = !offers.length ? "no quote for any candidate expiry" : `every quote is over budget (spent ${spent.toFixed(4)} of ${p.maxPremiumPerWeek} USDC this week, per-fill cap ${inst.maxPremiumPerFill})`;

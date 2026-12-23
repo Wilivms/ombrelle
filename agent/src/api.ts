@@ -5,6 +5,7 @@ import type { Chain, Rules } from "./chainio.ts";
 import { runPolicy } from "./executor.ts";
 import type { IntentModel } from "./llm.ts";
 import { coverageProblems, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
+import { describe, indicativePricing, type Indicative } from "./pricing.ts";
 import type { PolicyRecord, Store } from "./store.ts";
 
 /** A draft whose account has no agent rules yet. */
@@ -30,6 +31,8 @@ export interface Ctx {
   onActivated?: () => void;
   startedAt: string;
   lastCycle: () => string | null;
+  /** cancel waits this long for the owner's rule removal to show on RPC (default 8 × 2.5 s) */
+  cancelWait?: { tries: number; ms: number };
 }
 
 export class HttpError extends Error {
@@ -109,11 +112,19 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       throw e;
     }
     const installed = rules ? await ctx.chain.installed(account, rules.market) : null;
-    const rec = ctx.store.create({ account, rules: rules ?? NO_RULES, sentence: b.sentence, message: intent.message, model, draft: intent.policy, policy });
+    // price it now: the owner sees the weekly cost and whether the budget covers it before signing anything
+    const spot = intent.policy.asset === "XLM" ? xlm : btc;
+    const pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now).catch((e) => ({
+      quoted_at: new Date(now * 1000).toISOString(), legs: [], weekly_cost_usdc: null, weekly_income_usdc: null, first_purchase_usdc: null,
+      budget_per_week_usdc: policy.maxPremiumPerWeek.toFixed(7), budget_source: intent.policy!.max_premium_per_week_usdc == null ? ("default" as const) : ("stated" as const),
+      covers: null, error: String((e as Error)?.message ?? e).slice(0, 160),
+    }));
+    const message = describe(intent.message, pricing);
+    const rec = ctx.store.create({ account, rules: rules ?? NO_RULES, sentence: b.sentence, message, model, draft: intent.policy, policy });
     return {
       status: 200,
       body: {
-        decision: "policy", message: intent.message, model, policy: view(rec), draft: intent.policy,
+        decision: "policy", message, model, policy: view(rec), draft: intent.policy, pricing,
         required_limits: requiredLimits(policy), installed_limits: installed, coverage_problems: installed ? coverageProblems(policy, installed) : ["the agent rules are not installed on this account yet"],
         agent_signer: ctx.agentSigner, rule_name: ruleNameFor(rec.id),
       },
@@ -131,7 +142,8 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     if (method === "GET" && !action) return { status: 200, body: { ...view(rec), decisions: ctx.store.decisions(rec.id, 20) } };
     if (method === "GET" && action === "decisions") return { status: 200, body: { decisions: ctx.store.decisions(rec.id, Number(url.searchParams.get("limit") ?? 200)) } };
     if (method === "POST" && action === "activate") {
-      if (!["draft", "paused"].includes(rec.status)) throw new HttpError(409, { error: `policy is ${rec.status}` });
+      // public (through the gateway): a draft only. A paused policy was paused by the operator and resumes with /resume.
+      if (rec.status !== "draft") throw new HttpError(409, { error: `policy is ${rec.status}` });
       const body = await readBody(req);
       if (body.rules !== undefined) {
         // only a draft can be bound to rules; what they allow is read back from chain below
@@ -152,9 +164,46 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       ctx.onActivated?.(); // run now, not at the next 5 min cycle
       return { status: 200, body: view(ctx.store.get(rec.id)!) };
     }
-    if (method === "POST" && (action === "pause" || action === "cancel")) {
-      ctx.store.update(rec.id, { status: action === "pause" ? "paused" : "cancelled" });
-      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "paused", reason: `${action} requested; open positions settle at their own expiry` });
+    if (method === "POST" && action === "cancel") {
+      // Policy ids are public, so a cancel carries no proof of who sent it. The proof is on-chain: the owner first
+      // removes the policy's market rule from the account (a passkey signature), then calls cancel. Without that
+      // rule the agent can't trade for the account anyway, so a cancel only records what the owner already did.
+      if (rec.status === "cancelled") return { status: 200, body: view(rec) };
+      if (rec.status === "ended") throw new HttpError(409, { error: "policy is ended" });
+      if (rec.rules.market < 0) throw new HttpError(409, { error: "nothing_to_cancel", detail: "a draft has no rule on the account and never trades" });
+      const { tries, ms } = ctx.cancelWait ?? { tries: 8, ms: 2500 };
+      let state: "present" | "absent" | "unknown" = "unknown";
+      for (let i = 0; i < tries; i++) {
+        try {
+          state = await ctx.chain.ruleState(rec.account, rec.rules.market);
+        } catch {
+          state = "unknown";
+        }
+        if (state === "absent") break;
+        if (i < tries - 1) await new Promise((r) => setTimeout(r, ms)); // RPC lag after the owner's remove_context_rule
+      }
+      if (state === "unknown") throw new HttpError(503, { error: "chain_unreadable", detail: "could not read the account's rules; try again" });
+      if (state === "present")
+        throw new HttpError(409, { error: "rule_still_installed", detail: `remove context rule ${rec.rules.market} from ${rec.account} first (the owner's signature), then cancel` });
+      ctx.store.update(rec.id, { status: "cancelled" });
+      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "cancelled", reason: `market rule ${rec.rules.market} removed from the account by its owner; open positions settle at their own expiry` });
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    // operator only: the gateway does not relay these (anyone could otherwise switch off someone else's policy)
+    if (method === "POST" && action === "pause") {
+      if (rec.status !== "active") throw new HttpError(409, { error: `policy is ${rec.status}` });
+      ctx.store.update(rec.id, { status: "paused" });
+      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "paused", reason: "paused by the operator; open positions settle at their own expiry" });
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && action === "resume") {
+      if (rec.status !== "paused") throw new HttpError(409, { error: `policy is ${rec.status}` });
+      const installed = await ctx.chain.installed(rec.account, rec.rules.market);
+      const problems = coverageProblems(rec.policy, installed);
+      if (problems.length) throw new HttpError(409, { error: "onchain_limits_missing", problems, required_limits: requiredLimits(rec.policy) });
+      ctx.store.update(rec.id, { status: "active" });
+      ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "activated", reason: "resumed by the operator" });
+      ctx.onActivated?.();
       return { status: 200, body: view(ctx.store.get(rec.id)!) };
     }
     if (method === "POST" && action === "run") {

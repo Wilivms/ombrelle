@@ -150,6 +150,15 @@ class FakeChain implements Chain {
   async ruleName(_account?: string, _rule?: number): Promise<string | null> {
     return null;
   }
+  /** what get_context_rule answers, read by read: "present", "absent" or "down" (RPC error) */
+  ruleReads: ("present" | "absent" | "down")[] = [];
+  ruleReadCount = 0;
+  async ruleState(_account?: string, _rule?: number): Promise<"present" | "absent"> {
+    const r = this.ruleReads.length ? this.ruleReads[Math.min(this.ruleReadCount, this.ruleReads.length - 1)] : "present";
+    this.ruleReadCount++;
+    if (r === "down") throw new Error("getAccount: fetch failed");
+    return r;
+  }
   async installed() {
     return { ...this.installedLimits, maxExpiry: this.now() + 30 * DAY };
   }
@@ -158,6 +167,12 @@ class FakeChain implements Chain {
   }
   async positions() {
     return this.positionsList;
+  }
+  /** reference model mid per unit, as a multiple of what the makers quote (1 = Tight's price) */
+  modelMultiple = 1;
+  async modelValue(_asset: string, series: number) {
+    const s = grid(this.now()).find((x) => x.id === series)!;
+    return this.modelMultiple * this.premiumPerUnit * Math.sqrt((s.expiry - this.now()) / DAY);
   }
   // two makers: "Wide" quotes 10 % above "Tight"; short expiries are refused by both
   async quote(req: any) {
@@ -336,4 +351,123 @@ test("API: with INTERNAL_TOKEN set, writes need the gateway's header; reads stay
     if (prev === undefined) delete process.env.INTERNAL_TOKEN;
     else process.env.INTERNAL_TOKEN = prev;
   }
+});
+
+// ------------------------------------------------------------ cancel needs proof
+test("API: a stranger's cancel is refused while the policy's rule is on the account; the owner's revoke works", async () => {
+  const chain = new FakeChain();
+  const ctx = await apiCtx(chain);
+  ctx.cancelWait = { tries: 3, ms: 1 };
+  const rec = activeRecord(ctx.store, policy());
+  // the rule is still installed: whoever sends this, it is not the owner who revoked
+  chain.ruleReads = ["present"];
+  await assert.rejects(call(ctx, "POST", `/policies/${rec.id}/cancel`), (e: HttpError) => e.status === 409 && (e.body as any).error === "rule_still_installed");
+  assert.equal(ctx.store.get(rec.id)!.status, "active");
+  // RPC down: unknown is never taken as "removed"
+  chain.ruleReads = ["down"];
+  await assert.rejects(call(ctx, "POST", `/policies/${rec.id}/cancel`), (e: HttpError) => e.status === 503);
+  assert.equal(ctx.store.get(rec.id)!.status, "active");
+  // the owner removed the rule; the RPC shows it on the third read (lag): accepted
+  chain.ruleReads = ["present", "present", "absent"];
+  chain.ruleReadCount = 0;
+  const ok: any = (await call(ctx, "POST", `/policies/${rec.id}/cancel`)).body;
+  assert.equal(ok.status, "cancelled");
+  assert.equal(ctx.store.decisions(rec.id, 1)[0].kind, "cancelled");
+  // again: idempotent
+  assert.equal(((await call(ctx, "POST", `/policies/${rec.id}/cancel`)).body as any).status, "cancelled");
+});
+
+test("API: a draft can't be cancelled, activate only takes drafts, pause/resume are the operator's", async () => {
+  const chain = new FakeChain();
+  const ctx = await apiCtx(chain);
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march, account: "CNEW" })).body;
+  await assert.rejects(call(ctx, "POST", `/policies/${r.policy.id}/cancel`), (e: HttpError) => e.status === 409 && (e.body as any).error === "nothing_to_cancel");
+  const rec = activeRecord(ctx.store, policy());
+  assert.equal(((await call(ctx, "POST", `/policies/${rec.id}/pause`)).body as any).status, "paused");
+  // a paused policy is not resumed by the public activate
+  await assert.rejects(call(ctx, "POST", `/policies/${rec.id}/activate`), (e: HttpError) => e.status === 409);
+  assert.equal(((await call(ctx, "POST", `/policies/${rec.id}/resume`)).body as any).status, "active");
+});
+
+test("executor: a policy whose rule the owner removed is cancelled, not run", async () => {
+  const chain = new FakeChain();
+  chain.ruleReads = ["absent"];
+  const store = await freshStore();
+  const rec = activeRecord(store, policy({ size: 1000, maxPremiumPerWeek: 10 }));
+  const ds = await runPolicy(chain, store, rec);
+  assert.equal(chain.fills.length, 0);
+  assert.equal(ds[0].kind, "cancelled");
+  assert.equal(store.get(rec.id)!.status, "cancelled");
+  // an unreadable rule is not a removal: the policy runs
+  const c2 = new FakeChain();
+  c2.ruleReads = ["down"];
+  const s2 = await freshStore();
+  await runPolicy(c2, s2, activeRecord(s2, policy({ size: 1000, maxPremiumPerWeek: 10 })));
+  assert.equal(c2.fills.length, 1);
+});
+
+// ------------------------------------------------------------ intent prices the draft
+test("API: intent prices the draft now and says plainly whether the budget covers it", async () => {
+  const chain = new FakeChain(); // ~1 USDC per 1000 XLM-day^0.5: half of 2500 XLM costs more than the default budget
+  const ctx = await apiCtx(chain);
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.pricing.budget_source, "default");
+  assert.equal(r.pricing.covers, false);
+  assert.ok(Number(r.pricing.weekly_cost_usdc) > Number(r.pricing.budget_per_week_usdc));
+  assert.equal(r.pricing.legs[0].maker, "Tight");
+  assert.match(r.message, /the default \(1 % of the protected value\)/);
+  assert.match(r.message, /does not cover it, so the agent would buy nothing/);
+  // cheap enough: covered
+  chain.premiumPerUnit = 0.00005;
+  const ok: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(ok.pricing.covers, true);
+  assert.match(ok.message, /the budget covers it/);
+});
+
+test("API: a model message claiming 'no premium cap' is corrected: a default budget applies", async () => {
+  const ctx = await apiCtx();
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.collar_two_weeks })).body;
+  assert.equal(r.decision, "policy");
+  assert.doesNotMatch(r.message, /no premium cap/i);
+  assert.match(r.message, /a weekly premium budget of [\d.,]+ USDC/);
+  assert.equal(r.policy.message, r.message, "the stored policy keeps the corrected message");
+  assert.ok(r.pricing.weekly_income_usdc !== null, "the collar's covered call is priced too");
+  assert.match(r.message, /Selling the covered call would earn about/);
+});
+
+test("pricing: no quote at all is 'unknown', not 'covered'", async () => {
+  const chain = new FakeChain();
+  chain.quote = async () => ({ quotes: [], winner: null, dropped: [], why: "" }) as any;
+  const ctx = await apiCtx(chain);
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.pricing.covers, null);
+  assert.match(r.message, /could not get a price right now/);
+});
+
+// ------------------------------------------------------------ covered call price floor
+test("executor: a covered call is not sold when every bid is far under the reference model's value", async () => {
+  const sell = policy({ strategy: "covered_call_weekly", putStrikePct: null, callStrikePct: 1.05, size: 1000 });
+  // the makers' best bid: Wide (sellers take the highest) = 1.1 × Tight; the model says 3 × Tight
+  const chain = new FakeChain();
+  chain.modelMultiple = 3;
+  const store = await freshStore();
+  const ds = await runPolicy(chain, store, activeRecord(store, sell));
+  assert.equal(chain.fills.length, 0, "no sale at a third of the value");
+  const d = ds.find((x) => x.kind === "refused_price")!;
+  assert.ok(d, JSON.stringify(ds.map((x) => x.kind)));
+  assert.match(d.reason, /not selling, every bid is too low: series \d+: best bid [\d.]+ USDC \(Wide\) is under 70 % of the model value/);
+  // a fair bid sells
+  const fair = new FakeChain();
+  const s2 = await freshStore();
+  await runPolicy(fair, s2, activeRecord(s2, sell));
+  assert.equal(fair.fills.length, 1);
+  // no reference value: no sale either
+  const blind = new FakeChain();
+  blind.modelValue = async () => {
+    throw new Error("reference down");
+  };
+  const s3 = await freshStore();
+  const d3 = await runPolicy(blind, s3, activeRecord(s3, sell));
+  assert.equal(blind.fills.length, 0);
+  assert.match(d3.find((x) => x.kind === "refused_price")!.reason, /no reference value \(reference down\)/);
 });

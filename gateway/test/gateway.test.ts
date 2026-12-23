@@ -131,7 +131,9 @@ test("proxying: indexer paths + query, maker read paths, agent with the internal
   const fwd = seen.find((s) => s.path === "agent/intent")!;
   assert.equal(fwd.headers["x-ombrelle-internal"], "tok");
   assert.deepEqual(JSON.parse(fwd.body), { sentence: "protect half my XLM" });
-  assert.equal((await call(gw, "/api/agent/policies/p1/pause", { method: "POST" })).status, 200);
+  assert.equal((await call(gw, "/api/agent/policies/p1/cancel", { method: "POST" })).status, 200);
+  // a policy id is public: pausing or resuming someone else's policy is not offered to the public
+  for (const a of ["pause", "resume"]) assert.equal((await call(gw, `/api/agent/policies/p1/${a}`, { method: "POST" })).status, 404, a);
   assert.equal((await call(gw, "/api/agent/policies/missing/activate", { method: "POST" })).status, 404, "upstream status passes through");
   assert.equal((await call(gw, "/api/agent/policies/p1/run", { method: "POST" })).status, 404, "forcing a cycle is not public");
   assert.equal((await call(gw, "/api/agent/policies/p1/decisions?limit=3")).status, 200);
@@ -185,10 +187,27 @@ test("/api/status aggregates health, last settlement, next expiry, makers online
   assert.deepEqual(s.lifetime.contracts[0], { label: "market code", id: "aa", days_left: 6.5, next_step_days: 3, next_step_cost_xlm: 4500, rent_per_day_xlm: 1500, done: false, last_extension_tx: "ab", alert: null });
   assert.equal(s.lifetime.runway_days, 20);
   assert.equal(s.ok, true);
-  const gw2 = await gateway({ keeperUrl: "http://127.0.0.1:9" }, { runway: () => ({ ok: false }) });
+  assert.deepEqual(s.checks, { indexer: true, maker_online: true, live_series: true, fee_payer: "unknown" });
+  // ok = "a judge can trade now": a keeper down or a runway short (with automatic top-ups) doesn't make it false
+  const gw2 = await gateway({ keeperUrl: "http://127.0.0.1:9" }, { runway: () => ({ ok: false, rows: [{ kind: "fee_payer", id: "gateway", balance: 16_000 }] }) });
   const s2: any = await (await call(gw2, "/api/status")).json();
   assert.equal(s2.services.keeper.ok, false);
-  assert.equal(s2.ok, false);
+  assert.equal(s2.services_ok, false);
+  assert.equal(s2.checks.fee_payer, true);
+  assert.equal(s2.ok, true);
+  assert.equal(s2.runway.ok, false, "runway is reported, apart");
+  // a gateway that can't pay fees, or no live series, is not ok
+  const gw3 = await gateway({}, { runway: () => ({ rows: [{ kind: "fee_payer", id: "gateway", balance: 3 }] }) });
+  assert.equal(((await (await call(gw3, "/api/status")).json()) as any).ok, false);
+});
+
+test("/api/status: an unreadable indexer shows unknown, not an empty list or null", async () => {
+  const gw = await gateway({ indexerUrl: "http://127.0.0.1:9" });
+  const s: any = await (await call(gw, "/api/status")).json();
+  assert.equal(s.last_settlement, "unknown");
+  assert.equal(s.next_expiry, "unknown");
+  assert.equal(s.checks.live_series, "unknown");
+  assert.equal(s.ok, false);
 });
 
 test("self-registered makers: listed apart in /api/makers and /api/status, never proxied, never fail status", async () => {
