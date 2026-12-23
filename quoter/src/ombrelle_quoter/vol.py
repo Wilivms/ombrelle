@@ -32,8 +32,13 @@ class XlmSurface:
 
     def atm_vol(self, T: float) -> float:
         v = self.garch.vol(T * 365.0) * (1.0 + self.vrp)
-        if self.rv_24h is not None and T * 365.0 <= 3.0:
-            v = max(v, 0.9 * self.rv_24h)
+        if self.rv_24h is not None:
+            days = T * 365.0
+            rv = 0.9 * self.rv_24h
+            # up to 3 days the last day's realised vol is a floor; past that, total variance never drops below the
+            # 3-day level (a step back down to GARCH at day 3 would make a 4-day option cheaper in total variance
+            # than a 3-day one: calendar arbitrage)
+            v = max(v, rv if days <= 3.0 else rv * math.sqrt(3.0 / days))
         return max(v, self.floor)
 
     def slice(self, T: float) -> svimod.Svi:
