@@ -27,17 +27,35 @@ export interface AccountsFile {
   noether?: { id: string; address: string; token: string; role: string };
   agent_accounts: { id: string; address: string; role: string }[];
   faucet_treasury?: { id: string; address: string; role: string };
+  /** our makers that joined with join_as_maker (not in makers.json): their vaults are on the runway too */
+  self_registered_makers?: { id: string; name: string; address: string }[];
 }
 
 export interface Observations {
   now: number; // unix seconds
-  feePayers: { id: string; address: string; role: string; xlm: number | null; fees72h: number }[];
-  makers: { id: string; name: string; address: string; vault: Record<string, number>; net7d: Record<string, number> }[];
-  agentAccounts: { id: string; address: string; role: string; usdc: number | null; weeklyCap: number; spent7d: number; activePolicies: number }[];
+  /** `oneOff72h`: fees of single transactions over ONE_OFF_FEE_XLM (WASM uploads, upgrades, manual code extensions),
+   *  not projected forward; `unreadable`: Horizon could not be read (balance unknown, not missing) */
+  feePayers: { id: string; address: string; role: string; xlm: number | null; fees72h: number; oneOff72h?: number; oneOffs?: number; unreadable?: string }[];
+  makers: { id: string; name: string; address: string; vault: Record<string, number>; net7d: Record<string, number>; unreadable?: string }[];
+  agentAccounts: { id: string; address: string; role: string; usdc: number | null; weeklyCap: number; spent7d: number; activePolicies: number; unreadable?: string }[];
   noether?: { address: string; balance: number | null; before?: { balance: number; at: number } };
   /** faucet treasury balances and what the faucet sent over the last 72 h */
-  treasury?: { address: string; xlm: number | null; usdc: number | null; sent72h: { xlm: number; usdc: number }; capPerDay: { xlm: number; usdc: number } };
+  treasury?: { address: string; xlm: number | null; usdc: number | null; sent72h: { xlm: number; usdc: number }; capPerDay: { xlm: number; usdc: number }; xlmUnreadable?: string };
+  /** last automatic top-up per address (gateway): a failed one means the account is short until a human acts */
+  topUps?: Record<string, TopUpRecord>;
 }
+
+export interface TopUpRecord {
+  at: string;
+  id: string;
+  ok: boolean;
+  tx?: string;
+  xlm?: number;
+  error?: string;
+}
+
+/** A single fee above this is an operator's one-off (contract upload, upgrade, manual code extension), not daily burn. */
+export const ONE_OFF_FEE_XLM = 1000;
 
 export interface RunwayRow {
   account: string;
@@ -49,17 +67,23 @@ export interface RunwayRow {
   basis: string;
   days: number | null; // null = no burn: lasts indefinitely
   lasts_until: string | null;
-  reaches_target: boolean;
+  /** null = unknown (the balance could not be read) */
+  reaches_target: boolean | null;
   action: string | null;
+  /** ok: reaches the target · auto: short, refilled automatically (last top-up worked or none tried yet) ·
+   *  short: needs a human · unknown: could not be read */
+  state: "ok" | "auto" | "short" | "unknown";
 }
 
 export interface Runway {
   computed_at: string;
   target: string;
   days_to_target: number;
-  ok: boolean;
+  /** true: every account reaches the target or refills itself · false: something needs a human · null: something is unknown */
+  ok: boolean | null;
   rows: RunwayRow[];
   manual_refills: string[];
+  unknown: string[];
 }
 
 const round = (x: number, dp = 2) => Math.round(x * 10 ** dp) / 10 ** dp;
@@ -68,9 +92,23 @@ const round = (x: number, dp = 2) => Math.round(x * 10 ** dp) / 10 ** dp;
 export function computeRunway(o: Observations, target = TARGET): Runway {
   const daysToTarget = Math.max(0, (target - o.now) / 86_400);
   const rows: RunwayRow[] = [];
-  const row = (r: Omit<RunwayRow, "days" | "lasts_until" | "reaches_target" | "action">, usable: number | null, action: (short: boolean) => string | null) => {
+  const row = (
+    r: Omit<RunwayRow, "days" | "lasts_until" | "reaches_target" | "action" | "state">, usable: number | null, action: (short: boolean) => string | null,
+    opts: { unreadable?: string; automatic?: boolean } = {},
+  ) => {
+    if (opts.unreadable) {
+      rows.push({ ...r, balance: null, burn_per_day: round(r.burn_per_day, 4), basis: `unknown: ${opts.unreadable}`, days: null, lasts_until: null, reaches_target: null, action: null, state: "unknown" });
+      return;
+    }
     const days = r.burn_per_day > 0 && usable !== null ? Math.max(0, usable) / r.burn_per_day : null;
     const reaches = r.balance === null ? false : days === null || days >= daysToTarget;
+    let act = action(!reaches);
+    let state: RunwayRow["state"] = reaches ? "ok" : opts.automatic && r.balance !== null ? "auto" : "short";
+    const last = o.topUps?.[r.account];
+    if (state === "auto" && last && !last.ok) {
+      state = "short";
+      act = `automatic top-up failed at ${last.at} (${last.error ?? "error"}): top it up by hand`;
+    }
     rows.push({
       ...r,
       balance: r.balance === null ? null : round(r.balance, 4),
@@ -78,17 +116,24 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
       days: days === null ? null : round(days, 1),
       lasts_until: days === null ? null : new Date((o.now + days * 86_400) * 1000).toISOString(),
       reaches_target: reaches,
-      action: action(!reaches),
+      action: act,
+      state,
     });
   };
   for (const f of o.feePayers) {
+    const oneOff = f.oneOffs ? `; ${f.oneOffs} one-off transaction${f.oneOffs === 1 ? "" : "s"} over ${ONE_OFF_FEE_XLM} XLM (${round(f.oneOff72h ?? 0, 2)} XLM) not counted` : "";
     row(
-      { account: f.address, id: f.id, kind: "fee_payer", asset: "XLM", balance: f.xlm, burn_per_day: f.fees72h / 3, basis: `fees it paid over 72 h (${round(f.fees72h, 4)} XLM)` },
+      { account: f.address, id: f.id, kind: "fee_payer", asset: "XLM", balance: f.xlm, burn_per_day: f.fees72h / 3, basis: `fees it paid over 72 h (${round(f.fees72h, 4)} XLM${oneOff})` },
       f.xlm === null ? null : f.xlm - XLM_RESERVE,
       (short) => (f.xlm === null ? "account missing: fund it with friendbot" : short ? "automatic friendbot top-up (gateway, daily)" : null),
+      { unreadable: f.unreadable, automatic: true },
     );
   }
   for (const m of o.makers) {
+    if (m.unreadable) {
+      row({ account: m.address, id: `${m.id} vault`, kind: "maker_vault", asset: "USDC", balance: null, burn_per_day: 0, basis: "" }, null, () => null, { unreadable: m.unreadable });
+      continue;
+    }
     for (const asset of ["USDC", "XLM"] as const) {
       const bal = m.vault[asset];
       if (bal === undefined) continue;
@@ -111,6 +156,7 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
       },
       a.usdc,
       (short) => (short ? `send USDC to the smart account ${a.address} (Circle faucet https://faucet.circle.com, or a transfer from ombrelle-user1)` : null),
+      { unreadable: a.unreadable ?? (a.usdc === null ? "USDC balance could not be read" : undefined) },
     );
   }
   if (o.noether) {
@@ -124,6 +170,7 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
       },
       n.balance,
       (short) => (short ? "claim Noether test USDC from Noether's faucet for the hedge account (B5)" : null),
+      { unreadable: n.balance === null ? "Noether USDC balance could not be read" : undefined },
     );
   }
   if (o.treasury) {
@@ -139,17 +186,20 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
         },
         bal === null ? null : asset === "XLM" ? bal - XLM_RESERVE : bal,
         (short) => (bal === null ? "treasury account missing: fund it with friendbot" : short ? (asset === "XLM" ? "automatic friendbot top-up (gateway)" : "automatic swap XLM -> USDC on the testnet DEX (gateway)") : null),
+        { automatic: true, unreadable: asset === "USDC" ? (bal === null ? "treasury USDC balance could not be read" : undefined) : t.xlmUnreadable },
       );
     }
   }
-  const manual = rows.filter((r) => !r.reaches_target && r.kind !== "fee_payer" && r.kind !== "faucet_treasury" && r.action).map((r) => `${r.id} (${r.account}): ${r.action}`);
+  const manual = rows.filter((r) => r.state === "short").map((r) => `${r.id} (${r.account}): ${r.action}`);
+  const unknown = rows.filter((r) => r.state === "unknown").map((r) => `${r.id} ${r.asset} (${r.account}): ${r.basis}`);
   return {
     computed_at: new Date(o.now * 1000).toISOString(),
     target: TARGET_ISO,
     days_to_target: round(daysToTarget, 1),
-    ok: rows.every((r) => r.reaches_target),
+    ok: manual.length ? false : unknown.length ? null : true,
     rows,
     manual_refills: manual,
+    unknown,
   };
 }
 
@@ -162,12 +212,15 @@ const getJson = async (url: string, headers: Record<string, string> = {}) => {
 };
 
 /** XLM balance (null if the account doesn't exist) and the fees it paid itself since `since`. */
-export async function feePayerObservation(address: string, now: number, horizon = HORIZON) {
+export async function feePayerObservation(address: string, now: number, horizon = HORIZON, opts: { excludeOneOffs?: boolean } = {}) {
   const r = await fetch(`${horizon}/accounts/${address}`, { signal: AbortSignal.timeout(15_000) });
-  if (r.status === 404) return { xlm: null, fees72h: 0 };
+  if (r.status === 404) return { xlm: null, fees72h: 0, oneOff72h: 0, oneOffs: 0 };
+  if (!r.ok) throw new Error(`horizon ${r.status}`);
   const acct: any = await r.json();
   const xlm = Number(acct.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0);
   let fees = 0;
+  let oneOff = 0;
+  let oneOffs = 0;
   let url: string | null = `${horizon}/accounts/${address}/transactions?order=desc&limit=200`;
   const since = now - 72 * 3600;
   for (let page = 0; url && page < 10; page++) {
@@ -179,11 +232,14 @@ export async function feePayerObservation(address: string, now: number, horizon 
         older = true;
         break;
       }
-      if ((t.fee_account ?? t.source_account) === address) fees += Number(t.fee_charged) / 1e7;
+      if ((t.fee_account ?? t.source_account) !== address) continue;
+      const fee = Number(t.fee_charged) / 1e7;
+      if (opts.excludeOneOffs && fee > ONE_OFF_FEE_XLM) (oneOff += fee), oneOffs++;
+      else fees += fee;
     }
     url = older || recs.length < 200 ? null : j._links?.next?.href ?? null;
   }
-  return { xlm, fees72h: fees };
+  return { xlm, fees72h: fees, oneOff72h: oneOff, oneOffs };
 }
 
 /** Realised option P&L per maker over 7 days, from the indexer's positions. */
@@ -235,22 +291,33 @@ export interface GatherDeps {
 
 export async function gatherRunway(d: GatherDeps): Promise<Observations> {
   const now = d.now ?? Math.floor(Date.now() / 1000);
-  const feePayers = await Promise.all(d.accounts.fee_payers.map(async (f) => ({ ...f, ...(await feePayerObservation(f.address, now)) })));
+  // the keeper's large fees are its planned code/instance rent steps (recurring): only other accounts drop one-offs
+  const feePayers = await Promise.all(
+    d.accounts.fee_payers.map(async (f) => {
+      try {
+        return { ...f, ...(await feePayerObservation(f.address, now, HORIZON, { excludeOneOffs: f.id !== "keeper" })) };
+      } catch (e) {
+        return { ...f, xlm: null, fees72h: 0, unreadable: `Horizon: ${String((e as Error)?.message ?? e).slice(0, 80)}` };
+      }
+    }),
+  );
   const tokenName = (t: string) => (t === d.usdc ? "USDC" : t === d.xlm ? "XLM" : t);
   const makers = await Promise.all(
     d.makers.map(async (m) => {
       const info: any = await getJson(`${d.indexerUrl}/makers/${m.address}`).catch(() => null);
+      const pos: any = await getJson(`${d.indexerUrl}/positions?account=${m.address}&include_test=1&limit=1000`).catch(() => null);
+      if (!info || !pos) return { ...m, vault: {}, net7d: {}, unreadable: "indexer unreachable" };
       const vault: Record<string, number> = {};
-      for (const v of info?.vault ?? []) vault[v.token] = Number(v.balance);
-      const pos: any = await getJson(`${d.indexerUrl}/positions?account=${m.address}&include_test=1&limit=1000`).catch(() => ({ positions: [] }));
+      for (const v of info.vault ?? []) vault[v.token] = Number(v.balance);
       const net = makerNet7d(pos.positions ?? [], m.address, now);
       return { ...m, vault, net7d: Object.fromEntries(Object.entries(net).map(([k, v]) => [tokenName(k), v])) };
     }),
   );
-  let policies: any[] = [];
-  if (d.agentUrl) policies = (await getJson(`${d.agentUrl}/policies`, d.agentHeaders).catch(() => ({ policies: [] }))).policies ?? [];
+  let policies: any[] | null = [];
+  if (d.agentUrl) policies = (await getJson(`${d.agentUrl}/policies`, d.agentHeaders).catch(() => null))?.policies ?? null;
   const agentAccounts = await Promise.all(
     d.accounts.agent_accounts.map(async (a) => {
+      if (policies === null) return { ...a, usdc: await d.balance(d.usdc, a.address), weeklyCap: 0, spent7d: 0, activePolicies: 0, unreadable: "agent unreachable (weekly caps unknown)" };
       const active = policies.filter((p) => p.account === a.address && p.status === "active");
       let spent = 0;
       for (const p of active) {
@@ -263,7 +330,10 @@ export async function gatherRunway(d: GatherDeps): Promise<Observations> {
   const noether = d.accounts.noether ? { address: d.accounts.noether.address, balance: await d.balance(d.accounts.noether.token, d.accounts.noether.address), before: d.noetherBefore } : undefined;
   const t = d.accounts.faucet_treasury;
   const treasury = t && d.faucet
-    ? { address: t.address, xlm: (await feePayerObservation(t.address, now)).xlm, usdc: await d.balance(d.usdc, t.address), ...d.faucet }
+    ? await feePayerObservation(t.address, now).then(
+        async (x) => ({ address: t.address, xlm: x.xlm, usdc: await d.balance(d.usdc, t.address), ...d.faucet! }),
+        async (e) => ({ address: t.address, xlm: null, usdc: await d.balance(d.usdc, t.address), ...d.faucet!, xlmUnreadable: `Horizon: ${String(e?.message ?? e).slice(0, 80)}` }),
+      )
     : undefined;
   return { now, feePayers, makers, agentAccounts, noether, treasury };
 }

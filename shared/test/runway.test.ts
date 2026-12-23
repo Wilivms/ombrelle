@@ -37,8 +37,11 @@ test("computeRunway: days, target check, actions and manual refills", () => {
   assert.equal(by("noether collateral").burn_per_day, 50);
   assert.equal(by("noether collateral").days, 18);
   assert.equal(r.ok, false);
-  // fee payers refill themselves; only the others need a human
-  assert.equal(r.manual_refills.length, 2);
+  // fee payers refill themselves; a missing account and the others need a human
+  assert.equal(by("gateway").state, "auto");
+  assert.equal(by("gone").state, "short");
+  assert.equal(r.manual_refills.length, 3);
+  assert.ok(r.manual_refills.some((m) => m.startsWith("gone (GGONE)")));
   assert.ok(r.manual_refills.some((m) => m.startsWith("ref vault (CREF)")));
   assert.ok(r.manual_refills.some((m) => m.startsWith("noether collateral")));
   assert.deepEqual(needsTopUp(r).map((x) => x.id), ["gateway"], "missing accounts are not topped up blindly");
@@ -83,4 +86,65 @@ test("makerNet7d: premiums and claimed payouts inside the 7-day window", () => {
   ];
   assert.deepEqual(makerNet7d(positions, "M", now), { USDC: 2 - 5 - 1, XLM: -4 });
   assert.deepEqual(makerNet7d(positions, "U", now), { USDC: -2 + 5 + 1, XLM: 4 });
+});
+
+test("runway: unreadable data is unknown, not empty; an automatic top-up counts until one fails", () => {
+  const now = Date.parse("2026-12-23T12:00:00Z") / 1000;
+  const o = base(now);
+  o.feePayers = [
+    { id: "keeper", address: "GKEEP", role: "keeper", xlm: 10_000, fees72h: 40 },
+    { id: "gateway", address: "GGATE", role: "gateway", xlm: 600, fees72h: 60 }, // short: friendbot refills it daily
+    { id: "agent", address: "GAG", role: "agent", xlm: null, fees72h: 0, unreadable: "Horizon: fetch failed" },
+  ];
+  o.makers = [{ id: "ref", name: "Reference", address: "CREF", vault: {}, net7d: {}, unreadable: "indexer unreachable" }];
+  o.agentAccounts = [{ id: "demo", address: "CDEMO", role: "user", usdc: null, weeklyCap: 7, spent7d: 0, activePolicies: 1 }];
+  o.noether = undefined;
+  const r = computeRunway(o);
+  const by = (id: string) => r.rows.find((x) => x.id === id)!;
+  assert.equal(by("gateway").state, "auto");
+  for (const id of ["agent", "ref vault", "demo"]) {
+    assert.equal(by(id).state, "unknown", id);
+    assert.equal(by(id).balance, null, id);
+    assert.equal(by(id).reaches_target, null, id);
+    assert.match(by(id).basis, /^unknown: /, id);
+  }
+  assert.deepEqual(r.manual_refills, [], "an unknown balance is not a refill by hand, and an automatic top-up is not one either");
+  assert.equal(r.ok, null, "something is unknown");
+  assert.equal(r.unknown.length, 3);
+  // the gateway's last automatic top-up failed: now it needs a human
+  const failed = computeRunway({ ...o, topUps: { GGATE: { at: "2026-12-23T06:00:00Z", id: "gateway", ok: false, error: "friendbot 429" } } });
+  assert.equal(failed.rows.find((x) => x.id === "gateway")!.state, "short");
+  assert.match(failed.manual_refills[0], /gateway \(GGATE\): automatic top-up failed at 2026-12-23T06:00:00Z \(friendbot 429\)/);
+  assert.equal(failed.ok, false);
+  // all readable, only automatic refills: ok
+  const fine = computeRunway({ ...o, feePayers: o.feePayers.slice(0, 2), makers: [], agentAccounts: [] });
+  assert.equal(fine.ok, true);
+});
+
+test("feePayerObservation: one-off fees (contract uploads, upgrades) are listed apart, not projected; the keeper keeps them", async () => {
+  const now = Date.parse("2026-12-23T00:00:00Z") / 1000;
+  const at = (h: number) => new Date((now - h * 3600) * 1000).toISOString();
+  const txs = [
+    { created_at: at(1), source_account: "GADM", fee_charged: String(50 * 1e7) },
+    { created_at: at(10), source_account: "GADM", fee_charged: String(12_231 * 1e7) }, // the 2026-12-22 rent spike
+    { created_at: at(11), source_account: "GADM", fee_charged: String(9_516 * 1e7) },
+    { created_at: at(30), source_account: "GADM", fee_charged: String(200 * 1e7) },
+  ];
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (url: string) =>
+    new Response(JSON.stringify(String(url).includes("/transactions") ? { _embedded: { records: txs } } : { balances: [{ asset_type: "native", balance: "21100" }] }))) as any;
+  try {
+    const { feePayerObservation } = await import("../src/runway.ts");
+    const admin = await feePayerObservation("GADM", now, "http://h", { excludeOneOffs: true });
+    assert.equal(admin.fees72h, 250);
+    assert.equal(admin.oneOffs, 2);
+    assert.equal(admin.oneOff72h, 21_747);
+    const keeper = await feePayerObservation("GADM", now, "http://h");
+    assert.equal(keeper.fees72h, 21_997);
+    const r = computeRunway({ now, feePayers: [{ id: "admin", address: "GADM", role: "admin", ...admin }], makers: [], agentAccounts: [] });
+    assert.equal(r.rows[0].state, "ok", "21,100 XLM at ~83 XLM/day lasts past the target");
+    assert.match(r.rows[0].basis, /2 one-off transactions over 1000 XLM \(21747 XLM\) not counted/);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

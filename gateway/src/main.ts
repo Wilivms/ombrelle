@@ -14,7 +14,7 @@ import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
 import { chainVaultReader, indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
-import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
+import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type TopUpRecord, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
@@ -60,6 +60,7 @@ const faucetStore = db ? await PgFaucetStore.open(db) : new MemoryFaucetStore();
 const rfqLog = db ? await PgRfqLog.open(db) : new MemoryRfqLog();
 const faucet = treasury ? new Faucet(faucetCfg, faucetStore, treasuryChain(treasury, d.usdc, d.xlm), () => Math.floor(Date.now() / 1000)) : undefined;
 let runway: Runway | null = null;
+let memTopUps: Record<string, TopUpRecord> = {};
 async function refreshRunway() {
   try {
     const snaps: { balance: number; at: number }[] = (await kv?.get<any[]>("noether_snapshots")) ?? [];
@@ -68,7 +69,7 @@ async function refreshRunway() {
     const obs = await gatherRunway({
       accounts, usdc: d.usdc, xlm: d.xlm, indexerUrl, agentUrl,
       agentHeaders: internalToken ? { "x-ombrelle-internal": internalToken } : undefined,
-      makers: makerCfg.map((m) => ({ id: m.id, name: m.name, address: m.address })),
+      makers: [...makerCfg.map((m) => ({ id: m.id, name: m.name, address: m.address })), ...(accounts.self_registered_makers ?? [])],
       balance: sacBalanceReader(simulateRaw, feePayerAddress),
       noetherBefore: before,
       faucet: await faucetStore.sentSince(now - 3 * 86_400).then((x) => ({
@@ -77,7 +78,9 @@ async function refreshRunway() {
       })),
       now,
     });
-    runway = computeRunway(obs);
+    // last automatic top-up per address: a failed one turns the row from "auto" into "short" (needs a human)
+    const topUpLog: Record<string, TopUpRecord> = (await kv?.get<Record<string, TopUpRecord>>("top_up_log")) ?? memTopUps;
+    runway = computeRunway({ ...obs, topUps: topUpLog });
     if (kv && obs.noether?.balance !== null && obs.noether?.balance !== undefined) {
       await kv.set("noether_snapshots", [...snaps.filter((s) => now - s.at < 10 * 86_400), { balance: obs.noether.balance, at: now }]);
     }
@@ -91,11 +94,16 @@ async function refreshRunway() {
       try {
         const t = await friendbotTopUp(r.account);
         tops[r.account] = now;
+        topUpLog[r.account] = { at: new Date().toISOString(), id: r.id, ok: true, tx: t.hash, xlm: t.amount_xlm };
         log("info", "friendbot top-up", { account: r.id, address: r.account, xlm: t.amount_xlm, tx: t.hash });
       } catch (e: any) {
+        topUpLog[r.account] = { at: new Date().toISOString(), id: r.id, ok: false, error: String(e?.message ?? e).slice(0, 120) };
         log("alert", "friendbot top-up failed", { account: r.id, error: String(e?.message ?? e).slice(0, 200) });
       }
     }
+    memTopUps = topUpLog;
+    await kv?.set("top_up_log", topUpLog);
+    runway = { ...computeRunway({ ...obs, topUps: topUpLog }), top_ups: Object.values(topUpLog) } as Runway;
     const swap = needsUsdcSwap(runway);
     if (swap && treasury && now - (tops["treasury_usdc"] ?? 0) >= 6 * 3600 - 60) {
       try {

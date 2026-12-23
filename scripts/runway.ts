@@ -23,7 +23,7 @@ const obs = await gatherRunway({
   indexerUrl: process.env.INDEXER_URL ?? "http://localhost:8782",
   agentUrl: process.env.AGENT_URL ?? "http://localhost:8784",
   agentHeaders: internal,
-  makers: loadMakerConfig().map((m) => ({ id: m.id, name: m.name, address: m.address })),
+  makers: [...loadMakerConfig().map((m) => ({ id: m.id, name: m.name, address: m.address })), ...(accounts.self_registered_makers ?? [])],
   balance: sacBalanceReader(simulateRaw, d.admin),
 });
 const runway = computeRunway(obs);
@@ -41,7 +41,7 @@ else {
   console.table(
     runway.rows.map((r) => ({
       account: r.id, asset: r.asset, balance: r.balance, "burn/day": r.burn_per_day,
-      days: r.days === null ? "∞ (no burn)" : r.days, until: r.lasts_until?.slice(0, 10) ?? "-", ok: r.reaches_target ? "yes" : "NO",
+      days: r.days === null ? "∞ (no burn)" : r.days, until: r.lasts_until?.slice(0, 10) ?? "-", ok: r.state,
     })),
   );
   for (const r of runway.rows) console.log(`- ${r.id}: ${r.basis}`);
