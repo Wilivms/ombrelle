@@ -43,6 +43,8 @@ interface Answer {
   pricing?: {
     weekly_income_usdc: string | null;
     covers: boolean | null;
+    /** no budget in the sentence: how the agent set one */
+    default_budget?: { balance_usdc: string; capped_by_balance: boolean } | null;
   };
   required_limits?: AgentLimits;
   agent_signer?: string;
@@ -150,9 +152,13 @@ function drawSlip() {
           : `No floor from ${day(floor.holds_until, SHORT)} to ${day(p.end, SHORT)}: no option is listed that late.`
       }</p>`
     : "";
+  const tooPoor = pricing?.default_budget?.capped_by_balance;
   const short =
     pricing?.covers === false && cost !== null
-      ? `<p class="err">This budget is below today's price: you would stay unprotected until it falls.</p>${button("budget", `Set the budget to ${enough(cost)} USDC`)}<div style="height:10px"></div>`
+      ? (tooPoor
+          ? `<p class="err">This costs more than the ${usd(Number(pricing.default_budget!.balance_usdc))} USDC on the account. Add USDC, or protect less.</p>${button("edit", "Change the sentence")}`
+          : `<p class="err">This budget is below today's price: you would stay unprotected until it falls.</p>${button("budget", `Set the budget to ${enough(cost)} USDC`)}`) +
+        `<div style="height:10px"></div>`
       : "";
   const what = p.put_strike_pct && p.call_strike_pct ? "puts and covered calls" : p.call_strike_pct ? "covered calls" : "puts";
   const name = p.call_strike_pct && !p.put_strike_pct ? "Sell weekly calls" : "Keep a floor";
