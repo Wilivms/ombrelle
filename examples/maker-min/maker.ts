@@ -5,7 +5,8 @@
 // 1. key: examples/maker-min/.maker-secret (created on first run, mode 0600, git-ignored; MAKER_SECRET overrides)
 // 2. test funds: friendbot XLM, a USDC trustline, then XLM -> USDC on the testnet DEX
 // 3. deposit USDC (puts, bond) and XLM (covered calls) into its market vault
-// 4. join_as_maker(quote key, URL), signed by this account: needs 100 USDC free in the vault
+// 4. join_as_maker(quote key, URL), signed by this account: moves 100 USDC of the vault into a bond
+//    (returned on leave); the rest of the vault is working capital for fills
 // 5. serve POST /rfq and GET /health on PORT (default 8787)
 // Pricing: fixed 80 % vol Black-Scholes at the oracle spot, mid ± 15 %, puts and covered calls only. See docs/MAKERS.md.
 import { createServer } from "node:http";

@@ -41,7 +41,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
 | **Someone with a view on the price** | Buys a call spread | A gain if XLM or BTC rises, with a known maximum loss |
-| **A market maker** | Joins by itself with 100 USDC and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
+| **A market maker** | Joins by itself with a 100 USDC bond (plus working capital) and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
 On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)).
@@ -304,7 +304,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
   - upgrade `market` and `oracle_guard`;
   - pause new fills (settlement and claims keep working while paused);
   - list TEST MODE series (flagged on-chain, excluded from every user-facing stat, never quoted);
-  - register, rotate and remove market-maker keys. A removed maker can't rejoin by itself. **Registration is also open:** any maker with 100 USDC free in its vault can `join_as_maker` (DECISIONS E18);
+  - register, rotate and remove market-maker keys. A removed maker can't rejoin by itself. **Registration is also open:** any maker can `join_as_maker` by locking a 100 USDC bond (DECISIONS E18);
   - change oracle sources and parameters.
 - **Admin cannot:** move collateral, set a settlement price, or touch a maker's vault.
 - **For mainnet:** a multisig behind a timelock longer than the listing horizon, a guardian-only pause, and the test-mode and upgrade entry points removed.
@@ -314,7 +314,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 ## Known limits
 - **Testnet only, not audited.** The USDC and the options have no value.
 - **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min run from our Mac. They compete on price with separate keys and vaults, but they share an operator. No outside maker has joined yet.
-- **The 100 USDC bond isn't slashable.** It prices spam: a listed maker can't withdraw it, but it can trade with it, so it never blocks a fill. Takers are protected by full collateral, not by the bond.
+- **The 100 USDC bond isn't slashable.** It sits outside the maker's tradable vault, so one bond backs one maker and fills never touch it; a maker needs 100 USDC plus working capital. Self-registered makers can open at most half of each series' cap (10 % each), and our headline stats count them apart. Takers are protected by full collateral, not by the bond.
 - **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys, sells and rolls; it doesn't exit early.

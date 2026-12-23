@@ -11,7 +11,7 @@ import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import { loadDeployment, loadEnv, log, ROOT } from "../../shared/src/chain.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
-import { indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
+import { chainVaultReader, indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
 import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
@@ -44,6 +44,7 @@ const indexerUrl = process.env.INDEXER_URL ?? "http://localhost:8782";
 const agg = liveAggregator(d.market, feePayerAddress, {
   openList: process.env.OPEN_MAKERS === "0" ? undefined : indexerOpenList(indexerUrl),
   checkOpenQuote: vaultCheck(d.market, feePayerAddress, { usdc: d.usdc, xlm: d.xlm }),
+  readVault: chainVaultReader(d.market, feePayerAddress, { usdc: d.usdc, xlm: d.xlm }),
 });
 
 // ------------------------------------------------------------------ runway (refreshed every 6 h, top-ups at most daily)

@@ -316,7 +316,10 @@ export async function gatherCalibration(s: GatherSources): Promise<CalInputs> {
     getJson(`${s.indexer}/settlements?limit=1000`),
     getJson(`${s.indexer}/makers`),
   ]);
-  const makers = (mk.makers ?? []).map((m: any) => ({ id: m.id, name: m.name, address: m.address }));
+  // calibration is about our makers: self-registered makers' quotes are left out of
+  // the competition stats so a stranger quoting far off can't move them
+  const makers = (mk.makers ?? []).filter((m: any) => !m.self_registered).map((m: any) => ({ id: m.id, name: m.name, address: m.address }));
+  const ours = new Set(makers.map((m: any) => m.id));
   const idOf = (nameOrId: string) => makers.find((m: any) => m.id === nameOrId || m.name === nameOrId)?.id ?? nameOrId;
 
   const cached = (await s.candleCache.get()) ?? { XLM: [], BTC: [] };
@@ -332,7 +335,7 @@ export async function gatherCalibration(s: GatherSources): Promise<CalInputs> {
 
   const rfqs: RfqObs[] = [];
   if (s.gatewayRfqs) {
-    for (const r of await s.gatewayRfqs()) rfqs.push({ source: "gateway", ts: r.ts, winner: r.winner, quotes: (r.quotes ?? []).map((q: any) => ({ maker: q.maker, premium: Number(q.premium) })) });
+    for (const r of await s.gatewayRfqs()) rfqs.push({ source: "gateway", ts: r.ts, winner: r.winner, quotes: (r.quotes ?? []).filter((q: any) => ours.has(q.maker)).map((q: any) => ({ maker: q.maker, premium: Number(q.premium) })) });
   }
   if (s.agent) {
     const pol = await getJson(`${s.agent.base}/policies`, s.agent.headers).catch(() => ({ policies: [] }));
@@ -340,7 +343,7 @@ export async function gatherCalibration(s: GatherSources): Promise<CalInputs> {
       const dec = await getJson(`${s.agent.base}/policies/${p.id}/decisions?limit=5000`, s.agent.headers).catch(() => ({ decisions: [] }));
       for (const d of dec.decisions ?? []) {
         for (const a of d.alternatives ?? []) {
-          const quotes = (a.quotes ?? []).map((q: any) => ({ maker: idOf(q.maker), premium: Number(q.premium) })).filter((q: any) => Number.isFinite(q.premium));
+          const quotes = (a.quotes ?? []).map((q: any) => ({ maker: idOf(q.maker), premium: Number(q.premium) })).filter((q: any) => Number.isFinite(q.premium) && ours.has(q.maker));
           if (!quotes.length) continue;
           const best = quotes.reduce((x: any, y: any) => (y.premium < x.premium ? y : x));
           rfqs.push({ source: "agent", ts: d.ts, winner: best.maker, quotes });

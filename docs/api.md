@@ -225,9 +225,11 @@ For the public dashboard. Test mode is always excluded.
   "open_positions": 2,
   "locked_collateral": { "USDC": "120.0000000" },
   "fills": 2, "premium_volume_usdc": "5.0000000", "traders": 1,
+  "self_registered_makers": { "makers": 1, "fills": 1, "premium_volume_usdc": "0.5000000", "traders": 1 },
   "settled_expiries": 0, "live_series": 76, "excludes_test_mode": true }
 ```
 `open_interest` is the sum of open position sizes per underlying. A spread counts once at its size.
+`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
 
 ### `GET /quoter/inventory`
 Query parameters: `maker=G...` (default: the deployment's maker) and `include_test=1`.
@@ -263,7 +265,7 @@ Every maker, from the off-chain registry ([`deployments/makers.json`](../deploym
 ```
 - `id` is `open-` + the first 5 and last 4 characters of the address, lower case. `name` is the URL's host. Nothing a maker writes besides its URL is shown.
 - `rfq_url` is `null` once the maker has left or been removed. `banned: true` means the admin removed it.
-- `GET /makers?open=1` is the gateway's discovery list: active self-registered makers only, as `{ "makers": [ { "id", "name", "address", "pubkey", "rfq_url", "joined_at", "updated_at" } ] }`. The gateway re-reads the key and URL from the contract before using them.
+- `GET /makers?open=1` is the gateway's discovery list: active self-registered makers only, as `{ "makers": [ { "id", "name", "address", "pubkey", "rfq_url", "joined_at", "updated_at", "vault_usdc", "vault_xlm" } ] }`, largest `vault_usdc` first. The vault amounts come from `maker_funds` events and only order the gateway's on-chain reads: it re-reads the vault, key and URL from the contract before using a maker.
 
 ## Makers (quoter): `http://localhost:8783`, `:8785`, `:8786`
 Each maker is one process of the same server (`quoter/`, Python 3.12, FastAPI), selected by `MAKER_ID` from `deployments/makers.json`. The port comes from the entry's `rfq_url` (or `QUOTER_PORT`). The HTTP contract every maker implements, ours or not, is in [MAKERS.md](MAKERS.md#3-rfq-http-contract). Below, `8783` is the reference maker. Quotes are signed by the maker's quote key and are valid for **30 s**. CORS is `*`.

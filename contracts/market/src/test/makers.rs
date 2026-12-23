@@ -180,9 +180,10 @@ fn a_maker_cannot_use_another_makers_vault() {
         .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
         .is_ok());
     assert_eq!(m.vault(&m.usdc), v0);
+    // 1000 deposited - 100 bond - 100 collateral + 1 premium
     assert_eq!(
         m.market.maker_balance(&b, &m.usdc.address),
-        1_000 * S - 100 * S + S
+        1_000 * S - 100 * S - 100 * S + S
     );
     // B cannot withdraw from the other vault: it needs that maker's signature
     m.env.mock_auths(&[MockAuth {
@@ -206,22 +207,37 @@ fn a_maker_cannot_use_another_makers_vault() {
 }
 
 #[test]
-fn joined_with_exactly_100_usdc_is_filled_and_stays_a_maker() {
+fn joining_moves_100_usdc_into_a_bond_outside_the_vault() {
     let m = setup();
-    let (b, kb) = m.open_maker(31, MAKER_MIN_USDC);
+    let (b, kb) = m.open_maker(30, 150 * S);
+    assert_eq!(m.market.maker_bond(&b), MAKER_MIN_USDC);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 50 * S);
+    // a rotation (new key or URL) keeps the one bond
+    let k2 = SigningKey::from_bytes(&[130u8; 32]);
+    m.market
+        .join_as_maker(&b, &pk(&m, &k2), &url(&m, "https://maker2.example/rfq"));
+    assert_eq!(m.market.maker_bond(&b), MAKER_MIN_USDC);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 50 * S);
+    let _ = kb;
+    // admin-registered makers have no bond
+    assert_eq!(m.market.maker_bond(&m.maker), 0);
+}
+
+#[test]
+fn joined_with_100_usdc_plus_working_capital_trades_and_stays_a_maker() {
+    let m = setup();
+    let (b, kb) = m.open_maker(31, 200 * S);
     let id = m.put(1_000_000);
-    // writing 1000 XLM of 0.10 puts locks all 100 USDC; the 1 USDC premium is all that is free
+    // writing 1000 XLM of 0.10 puts locks all 100 USDC of working capital
     let pos = m
         .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S))
         .unwrap()
         .unwrap();
     assert_eq!(m.market.position(&pos).collateral, 100 * S);
     assert_eq!(m.market.maker_balance(&b, &m.usdc.address), S);
+    assert_eq!(m.market.maker_bond(&b), MAKER_MIN_USDC, "the bond is untouched");
     assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)), "still a maker");
     assert_eq!(m.market.maker_url(&b), Some(url(&m, URL)));
-    // and it keeps trading within what its vault can pay
-    let q = m.quote(Instrument::Put(id), Side::TakerSells, 10 * S, S / 2);
-    assert!(m.try_fill_as(&b, &kb, q).is_ok());
     // a quote the vault cannot back fails for that fill only, the maker stays
     let q = m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, S);
     assert!(m.try_fill_as(&b, &kb, q).is_err());
@@ -235,7 +251,7 @@ fn joined_with_exactly_100_usdc_is_filled_and_stays_a_maker() {
 #[test]
 fn a_rival_trading_against_a_maker_cannot_remove_it() {
     let m = setup();
-    let (b, kb) = m.open_maker(32, 150 * S);
+    let (b, kb) = m.open_maker(32, 250 * S);
     let (rival, _) = m.open_maker(33, 1_000 * S);
     StellarAssetClient::new(&m.env, &m.usdc.address).mint(&rival, &(1_000 * S));
     let id = m.put(1_000_000);
@@ -244,54 +260,131 @@ fn a_rival_trading_against_a_maker_cannot_remove_it() {
         q.maker = b.clone();
         m.market.try_fill_rfq(&rival, &q, &m.sign_with(&kb, &q))
     };
-    // small trades, both directions, until B's free USDC is gone
+    // small trades, both directions, until B's free USDC is nearly gone
     for _ in 0..14 {
         assert!(fill_by_rival(m.quote(Instrument::Put(id), Side::TakerBuys, 100 * S, S / 10)).is_ok());
     }
     assert!(fill_by_rival(m.quote(Instrument::Put(id), Side::TakerSells, 10 * S, S / 10)).is_ok());
-    assert!(m.market.maker_balance(&b, &m.usdc.address) < MAKER_MIN_USDC);
-    // B is still registered with its key and URL, and its next quote that fits still fills
+    assert!(m.market.maker_balance(&b, &m.usdc.address) < 15 * S);
+    // B is still registered, its bond intact, and its next quote that fits still fills
     assert_eq!(m.market.maker_key(&b), Some(pk(&m, &kb)));
     assert_eq!(m.market.maker_url(&b), Some(url(&m, URL)));
+    assert_eq!(m.market.maker_bond(&b), MAKER_MIN_USDC);
     assert!(m
         .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 10 * S, S / 100))
         .is_ok());
-    // the rival's own standing is unchanged too
     assert!(m.market.maker_key(&rival).is_some());
 }
 
 #[test]
-fn a_usdc_withdrawal_under_the_minimum_needs_leaving_first() {
+fn the_bond_cannot_be_recycled_through_trades() {
+    // A joins with exactly 100 USDC, then signs a trade that would pay that
+    // money to its own account B so that B can join with it, and so on.
     let m = setup();
-    let (b, kb) = m.open_maker(34, 150 * S);
-    StellarAssetClient::new(&m.env, &m.xlm.address).mint(&b, &(500 * S));
-    m.market.maker_deposit(&b, &m.xlm.address, &(500 * S));
-    assert_eq!(
-        m.market.try_maker_withdraw(&b, &m.usdc.address, &(50 * S + 1)),
-        Err(Ok(Error::MakerBondTooLow))
-    );
-    m.market.maker_withdraw(&b, &m.usdc.address, &(50 * S));
-    // XLM is not the bond
-    m.market.maker_withdraw(&b, &m.xlm.address, &(500 * S));
-    // once collateral is locked, free USDC under 100 stays until B leaves
+    let (a, ka) = m.open_maker(40, MAKER_MIN_USDC);
+    assert_eq!(m.market.maker_balance(&a, &m.usdc.address), 0);
+    let b = Address::generate(&m.env);
+    StellarAssetClient::new(&m.env, &m.usdc.address).mint(&b, &(100 * S)); // B posts the put's collateral
     let id = m.put(1_000_000);
-    let pos = m
-        .try_fill_as(&b, &kb, m.quote(Instrument::Put(id), Side::TakerBuys, 500 * S, S))
-        .unwrap()
-        .unwrap();
+    let mut q = m.quote(Instrument::Put(id), Side::TakerSells, 1000 * S, 100 * S);
+    q.maker = a.clone();
+    assert!(
+        m.market.try_fill_rfq(&b, &q, &m.sign_with(&ka, &q)).is_err(),
+        "the bond is not in A's vault: no fill can pay it out"
+    );
+    assert_eq!(m.market.maker_bond(&a), MAKER_MIN_USDC);
+    // B has nothing to join with: one bond, one maker
+    let kb = SigningKey::from_bytes(&[41u8; 32]);
     assert_eq!(
-        m.market.try_maker_withdraw(&b, &m.usdc.address, &S),
+        m.market.try_join_as_maker(&b, &pk(&m, &kb), &url(&m, URL)),
         Err(Ok(Error::MakerBondTooLow))
     );
-    // other makers are unaffected
-    m.market.maker_withdraw(&m.maker, &m.usdc.address, &(1_000 * S));
+}
+
+#[test]
+fn the_free_vault_is_fully_withdrawable_the_bond_only_after_leaving() {
+    let m = setup();
+    let (b, _) = m.open_maker(34, 150 * S);
+    // no withdrawal rule while listed: the bond is not in the vault
+    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &(50 * S)), 0);
+    assert_eq!(m.market.maker_bond(&b), MAKER_MIN_USDC);
+    assert!(m.market.try_maker_withdraw(&b, &m.usdc.address, &1).is_err());
     m.market.leave_as_maker(&b);
-    let free = m.market.maker_balance(&b, &m.usdc.address);
-    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &free), 0);
-    // its open position still settles and pays the writer's share into the vault
-    m.settle_at(11_000_000_000_000);
-    m.market.claim(&pos);
-    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 50 * S);
+    assert_eq!(m.market.maker_bond(&b), 0);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), MAKER_MIN_USDC);
+    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &MAKER_MIN_USDC), 0);
+    assert_eq!(m.usdc.balance(&b), 150 * S);
+}
+
+#[test]
+fn remove_maker_returns_the_bond_to_the_vault() {
+    let m = setup();
+    let (b, _) = m.open_maker(35, 150 * S);
+    m.market.remove_maker(&b);
+    assert!(emitted(&m, &MakerLeft { maker: b.clone(), banned: true }));
+    assert_eq!(m.market.maker_bond(&b), 0);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 150 * S);
+    // banned: no new deposit, but everything comes out
+    assert_eq!(m.market.maker_withdraw(&b, &m.usdc.address, &(150 * S)), 0);
+}
+
+#[test]
+fn register_maker_on_a_self_registered_maker_leaves_a_clean_state() {
+    let m = setup();
+    let (b, _) = m.open_maker(36, 150 * S);
+    let k = SigningKey::from_bytes(&[136u8; 32]);
+    m.market.register_maker(&b, &pk(&m, &k));
+    assert!(emitted(&m, &MakerLeft { maker: b.clone(), banned: false }));
+    assert_eq!(m.market.maker_bond(&b), 0);
+    assert_eq!(m.market.maker_balance(&b, &m.usdc.address), 150 * S);
+    assert_eq!(m.market.maker_url(&b), None);
+    assert_eq!(m.market.maker_key(&b), Some(pk(&m, &k)));
+    // it is admin-registered now: it can neither leave nor re-join by itself
+    assert_eq!(m.market.try_leave_as_maker(&b), Err(Ok(Error::UnknownMaker)));
+    assert_eq!(
+        m.market.try_join_as_maker(&b, &pk(&m, &k), &url(&m, URL)),
+        Err(Ok(Error::AlreadyMaker))
+    );
+    // and its fills are not counted against the self-registered share
+    let id = m.put(1_000_000);
+    fund(&m, &b, 5_000 * S);
+    let mut q = m.quote(Instrument::Put(id), Side::TakerBuys, 30_000 * S, S);
+    q.maker = b.clone();
+    m.market.fill_rfq(&m.taker, &q, &m.sign_with(&k, &q));
+    assert_eq!(m.market.open_maker_oi(&id, &None), 0);
+}
+
+#[test]
+fn self_registered_makers_get_at_most_half_of_a_series_cap() {
+    // XLM cap 250 000: 25 000 per self-registered maker, 125 000 for all of them
+    let m = setup();
+    let id = m.put(1_000_000);
+    let makers: std::vec::Vec<_> = (0..6u8).map(|i| m.open_maker(50 + i, 3_000 * S)).collect();
+    let (b0, k0) = &makers[0];
+    assert!(m
+        .try_fill_as(b0, k0, m.quote(Instrument::Put(id), Side::TakerBuys, 25_000 * S, S))
+        .is_ok());
+    assert_eq!(
+        m.try_fill_as(b0, k0, m.quote(Instrument::Put(id), Side::TakerBuys, 10 * S, S)),
+        Err(Ok(Error::OpenMakerCapExceeded)),
+        "one maker: 10 % of the cap"
+    );
+    for (b, k) in &makers[1..5] {
+        assert!(m
+            .try_fill_as(b, k, m.quote(Instrument::Put(id), Side::TakerBuys, 25_000 * S, S))
+            .is_ok());
+    }
+    assert_eq!(m.market.open_maker_oi(&id, &None), 125_000 * S);
+    let (b5, k5) = &makers[5];
+    assert_eq!(
+        m.try_fill_as(b5, k5, m.quote(Instrument::Put(id), Side::TakerBuys, 10 * S, S)),
+        Err(Ok(Error::OpenMakerCapExceeded)),
+        "all of them: 50 % of the cap"
+    );
+    // the other half stays for the admin-registered makers
+    m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 100_000 * S, S));
+    m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 25_000 * S, S));
+    assert_eq!(m.market.open_interest(&id), 250_000 * S);
 }
 
 #[test]

@@ -18,7 +18,7 @@ import { BlockList, isIP } from "node:net";
 import { Address, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { simulateRaw } from "./quote.ts";
 import type { KeyReader, Maker } from "./makers.ts";
-import { RfqRejected, type RfqRequest, type RfqResponse } from "./rfq.ts";
+import { RfqRejected, signedPrices, type RfqRequest, type RfqResponse } from "./rfq.ts";
 import { quoteFromJson } from "./quote.ts";
 
 export const OPEN_MAKER_LIMITS = {
@@ -32,6 +32,13 @@ export const OPEN_MAKER_LIMITS = {
   maxCooldownMs: 15 * 60_000,
   /** URLs longer than the contract allows are refused anyway */
   maxUrlLength: 128,
+  /** discovery: on-chain vault reads per refresh (candidates, best indexer-reported vault first) */
+  maxReads: 25,
+  /** discovery: self-registered makers kept per refresh, ranked by on-chain free vault */
+  maxTracked: 20,
+  /** a vault under both can't back the smallest quote (10 XLM: a put needs ~1 USDC, a covered call 10 XLM) */
+  minBackingUsdc: 10_000_000n,
+  minBackingXlm: 100_000_000n,
 };
 
 /** Stable short id for a self-registered maker: `open-GABCD…WXYZ` → `open-gabcdwxyz`. */
@@ -178,7 +185,7 @@ export async function safeFetchJson(raw: string, body: unknown, o: SafeFetchOpti
       if (r.status >= 300 && r.status < 400) throw new UnsafeUrl(`redirect ${r.status} not followed (307/308 only)`);
       if (r.body.length > maxBytes) throw new UnsafeUrl(`response over ${maxBytes} bytes`);
       const ct = String(r.headers["content-type"] ?? "");
-      if (!/^application\/json\b/i.test(ct)) throw new UnsafeUrl(`content-type ${ct.slice(0, 40) || "missing"}, JSON expected`);
+      if (!/^application\/json\b/i.test(ct)) throw new UnsafeUrl(`content-type ${ct.replace(/[^\w/.+;= -]/g, "").slice(0, 40) || "missing"}, JSON expected`);
       let json: any;
       try {
         json = JSON.parse(r.body);
@@ -199,15 +206,18 @@ export async function safeFetchJson(raw: string, body: unknown, o: SafeFetchOpti
 /** requestQuote (rfq.ts) for a self-registered maker: same HTTP contract, hostile-URL rules. */
 export async function requestQuoteSafe(req: RfqRequest, url: string, signal?: AbortSignal, o: SafeFetchOptions = {}): Promise<RfqResponse> {
   const { status, json: j } = await safeFetchJson(`${url.replace(/\/+$/, "")}/rfq`, req, { ...o, signal });
-  if (status === 422 && j?.detail?.error) throw new RfqRejected(String(j.detail.error).slice(0, 60), String(j.detail.detail ?? "").slice(0, 200));
+  // a stranger's free text is never relayed to users: a short snake_case code survives, the detail does not
+  if (status === 422 && j?.detail?.error) {
+    const code = String(j.detail.error);
+    throw new RfqRejected(/^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : "rejected", "");
+  }
   if (status !== 200) throw new Error(`maker ${status}`);
   if (!j?.quote || typeof j.signature !== "string" || !/^[0-9a-f]{128}$/i.test(j.signature)) throw new Error("malformed quote response");
   return {
     quote: quoteFromJson(j.quote),
     signature: Buffer.from(j.signature, "hex"),
     market: String(j.market),
-    premium: String(j.premium ?? ""),
-    unitPrice: String(j.unit_price ?? ""),
+    ...signedPrices(quoteFromJson(j.quote)), // the JSON's premium / unit_price are ignored
     pricing: {}, // a stranger's model details are not relayed
     degraded: !!j.degraded,
   };
@@ -222,26 +232,78 @@ export const chainUrlReader = (market: string, source: string): UrlReader => asy
   return typeof v === "string" ? v : v ? String(v) : null;
 };
 
+export interface OpenListEntry {
+  address: string;
+  /** the indexer's vault balances (from maker_funds events): only orders which vaults are read on-chain */
+  usdc?: bigint;
+  xlm?: bigint;
+}
+
+export type VaultReader = (address: string) => Promise<{ usdc: bigint; xlm: bigint }>;
+
 export interface OpenMakerSourceOptions {
   /** the indexer's discovery list (built from join_as_maker / maker_left events) */
-  list: () => Promise<{ address: string }[]>;
+  list: () => Promise<OpenListEntry[]>;
   readKey: KeyReader;
   readUrl: UrlReader;
+  /** the maker's free vault on-chain; omitted = no vault filter or ranking (tests, tools) */
+  readVault?: VaultReader;
+  /** on-chain vault reads per refresh */
+  maxReads?: number;
   /** never more than this many self-registered makers are tracked */
   maxTracked?: number;
 }
+
+export const chainVaultReader = (market: string, source: string, tokens: { usdc: string; xlm: string }): VaultReader => async (address) => {
+  const bal = async (t: string) =>
+    BigInt(scValToNative(await simulateRaw(market, "maker_balance", [new Address(address).toScVal(), new Address(t).toScVal()], source)));
+  const [usdc, xlm] = await Promise.all([bal(tokens.usdc), bal(tokens.xlm)]);
+  return { usdc, xlm };
+};
 
 /**
  * Self-registered makers, re-read from the contract: the indexer only says who
  * to look at; the key and the URL used are the ones `maker_key` / `maker_url`
  * return now. A maker that left or was removed has no key and is dropped.
+ *
+ * Crowding: at most `maxReads` vaults are read on-chain per refresh (the
+ * indexer's event-derived balances pick which), makers whose vault can't back
+ * the smallest quote are skipped, and the `maxTracked` richest free vaults are
+ * kept. Empty sybil registrations therefore can't push funded makers out.
  */
 export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
-  const listed = (await o.list()).slice(0, o.maxTracked ?? 50);
-  const makers: Maker[] = [];
+  const L = OPEN_MAKER_LIMITS;
+  const maxTracked = o.maxTracked ?? L.maxTracked;
   const skipped: { address: string; reason: string }[] = [];
+  const all = await o.list();
+  const byHint = (a: OpenListEntry, b: OpenListEntry) =>
+    (b.usdc ?? 0n) > (a.usdc ?? 0n) ? 1 : (b.usdc ?? 0n) < (a.usdc ?? 0n) ? -1
+    : (b.xlm ?? 0n) > (a.xlm ?? 0n) ? 1 : (b.xlm ?? 0n) < (a.xlm ?? 0n) ? -1 : a.address < b.address ? -1 : 1;
+  let ranked: { address: string; usdc: bigint; xlm: bigint }[];
+  if (o.readVault) {
+    const candidates = [...all].sort(byHint).slice(0, o.maxReads ?? L.maxReads);
+    const read = await Promise.all(candidates.map(async ({ address }) => {
+      try {
+        return { address, ...(await o.readVault!(address)) };
+      } catch (e) {
+        skipped.push({ address, reason: `vault read failed: ${String((e as Error).message).slice(0, 80)}` });
+        return null;
+      }
+    }));
+    ranked = [];
+    for (const v of read) {
+      if (!v) continue;
+      if (v.usdc < L.minBackingUsdc && v.xlm < L.minBackingXlm) skipped.push({ address: v.address, reason: "vault can't back any quote" });
+      else ranked.push(v);
+    }
+    ranked.sort((a, b) => byHint(a, b));
+  } else {
+    ranked = all.map((x) => ({ address: x.address, usdc: 0n, xlm: 0n }));
+  }
+  const makers: Maker[] = [];
+  const rank = new Map(ranked.map((x, i) => [x.address, i]));
   await Promise.all(
-    listed.map(async ({ address }) => {
+    ranked.slice(0, maxTracked).map(async ({ address }) => {
       try {
         const [key, url] = await Promise.all([o.readKey(address), o.readUrl(address)]);
         if (!key || key.length !== 32) return skipped.push({ address, reason: "no key on chain" });
@@ -263,7 +325,7 @@ export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ maker
       }
     }),
   );
-  makers.sort((a, b) => (a.address < b.address ? -1 : 1));
+  makers.sort((a, b) => rank.get(a.address)! - rank.get(b.address)!);
   return { makers, skipped };
 }
 
@@ -272,7 +334,14 @@ export const indexerOpenList = (indexerUrl: string, f: typeof fetch = fetch) => 
   const r = await f(`${indexerUrl}/makers?open=1`, { signal: AbortSignal.timeout(5000) });
   if (!r.ok) throw new Error(`indexer ${r.status}`);
   const j: any = await r.json();
-  return (j.makers ?? []).filter((m: any) => typeof m?.address === "string" && /^G[A-Z2-7]{55}$/.test(m.address)).map((m: any) => ({ address: m.address }));
+  const amount = (v: unknown): bigint => {
+    if (typeof v !== "string" || !/^\d+(\.\d{1,7})?$/.test(v)) return 0n;
+    const [int, frac = ""] = v.split(".");
+    return BigInt(int) * 10_000_000n + BigInt(frac.padEnd(7, "0"));
+  };
+  return (j.makers ?? [])
+    .filter((m: any) => typeof m?.address === "string" && /^G[A-Z2-7]{55}$/.test(m.address))
+    .map((m: any) => ({ address: m.address, usdc: amount(m.vault_usdc), xlm: amount(m.vault_xlm) }));
 };
 
 // ------------------------------------------------------------------ backing
@@ -285,7 +354,8 @@ const ceilDiv = (a: bigint, b: bigint) => (a + b - 1n) / b;
 /**
  * What a fill would take from the maker's vault, mirroring the contract
  * (payoff.rs collateral, fill_rfq / secondary_fill): null = the vault covers it,
- * else why not. The bond is not checked: fills never refuse on it (DECISIONS E18).
+ * else why not; also refuses a premium above the option's maximum payout. The
+ * bond is not checked: it sits outside the tradable vault (DECISIONS E18).
  * buy_back uses the instrument's
  * full collateral per unit, an upper bound of the pool share.
  */
@@ -299,6 +369,11 @@ export function vaultShortfall(
     : q.instrument.type === "CoveredCall" ? q.size
     : ceilDiv(q.size * (k2 - k1), 10_000_000n);
   const inXlm = q.instrument.type === "CoveredCall";
+  // the taker pays (buy, buy_back): never more than the option can ever pay out.
+  // For a put or a spread that is the collateral (strike x size, width x size).
+  // A covered call's payout is in XLM with no USDC ceiling, so it has no bound here.
+  if ((q.side === 0 || q.side === 3) && !inXlm && q.premium > coll)
+    return `premium ${q.premium} is more than the option can pay (${coll})`;
   const usdc = vault.usdc;
   if (q.side === 0 || q.side === 3) {
     // maker writes (buy) or returns the writer's collateral (buy_back), then receives the premium

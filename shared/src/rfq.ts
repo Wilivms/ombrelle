@@ -44,11 +44,26 @@ export async function requestQuote(req: RfqRequest, url = QUOTER_URL, signal?: A
     quote: quoteFromJson(j.quote),
     signature: Buffer.from(j.signature, "hex"),
     market: j.market,
-    premium: j.premium,
-    unitPrice: j.unit_price,
+    ...signedPrices(quoteFromJson(j.quote)),
     pricing: j.pricing,
     degraded: j.degraded,
   };
+}
+
+/** A 7-decimal amount (stroops) as a decimal string, e.g. 900000000n -> "90.0000000". */
+export function fixed7(v: bigint): string {
+  const neg = v < 0n;
+  const a = neg ? -v : v;
+  return `${neg ? "-" : ""}${a / 10_000_000n}.${(a % 10_000_000n).toString().padStart(7, "0")}`;
+}
+
+/**
+ * The premium and the unit price (USDC per unit of underlying, rounded down) of
+ * what the maker SIGNED. The `premium` / `unit_price` fields of a maker's JSON
+ * are never shown or used: a maker could sign 90 USDC and display 1.
+ */
+export function signedPrices(q: Quote): { premium: string; unitPrice: string } {
+  return { premium: fixed7(q.premium), unitPrice: q.size > 0n ? fixed7((q.premium * 10_000_000n) / q.size) : "0.0000000" };
 }
 
 export class QuoteInvalid extends Error {
@@ -216,7 +231,8 @@ export class RfqAggregator {
             const why = await this.opts.checkOpenQuote(m, res);
             if (why) throw new QuoteInvalid([`unbacked: ${why}`]);
           }
-          quotes.push({ ...res, makerId: m.id, makerName: m.name, latencyMs: Math.round(this.opts.now() - start) });
+          // shown and ranked from the signed quote only, whatever the fetcher returned
+          quotes.push({ ...res, ...signedPrices(res.quote), makerId: m.id, makerName: m.name, latencyMs: Math.round(this.opts.now() - start) });
           this.mark(m.id, true);
         } catch (e) {
           if (e instanceof RfqRejected) {

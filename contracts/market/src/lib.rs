@@ -43,9 +43,16 @@ const QUOTE_DOMAIN: &[u8] = b"ombrelle.quote.v1";
 /// Position ids per storage page of an expiry's position list. Bounds the
 /// entry each fill rewrites (SECURITY.md S3).
 const POSITIONS_PAGE: u32 = 200;
-/// Free USDC a self-registered maker must keep in its vault: 100 USDC
-/// (7 decimals). Admin-registered makers are exempt (DECISIONS E18).
+/// A self-registered maker's bond: 100 USDC (7 decimals), moved out of its
+/// tradable vault when it joins and back when it leaves or is removed, so no
+/// fill can ever pay it out. Admin-registered makers have none (DECISIONS E18).
 pub const MAKER_MIN_USDC: i128 = 100 * 10_000_000;
+/// All self-registered makers together may open at most this share of a
+/// series' `max_oi_per_series` (basis points), counted gross: closing or
+/// netting never frees it. The rest stays for admin-registered makers.
+pub const OPEN_MAKERS_OI_BPS: i128 = 5_000;
+/// One self-registered maker's share of a series' cap (basis points), gross.
+pub const OPEN_MAKER_OI_BPS: i128 = 1_000;
 /// Longest RFQ URL a maker may store on-chain, in bytes.
 pub const MAX_RFQ_URL_LEN: u32 = 128;
 
@@ -92,8 +99,12 @@ pub enum Error {
     AlreadyMaker = 30,
     /// The RFQ URL is not `https://…` or is longer than [`MAX_RFQ_URL_LEN`].
     InvalidUrl = 31,
-    /// Joining with, or withdrawing USDC to, less than [`MAKER_MIN_USDC`] free.
+    /// `join_as_maker` needs [`MAKER_MIN_USDC`] free in the vault, moved into
+    /// the bond; working capital for fills comes on top of it.
     MakerBondTooLow = 32,
+    /// Self-registered makers' share of this series' cap is used up (their
+    /// own [`OPEN_MAKER_OI_BPS`] or all of theirs [`OPEN_MAKERS_OI_BPS`]).
+    OpenMakerCapExceeded = 33,
 }
 
 #[contracttype]
@@ -269,6 +280,12 @@ enum DataKey {
     OpenMaker(Address),
     /// Removed by the admin: cannot `join_as_maker` again.
     MakerBanned(Address),
+    /// A self-registered maker's bond (USDC), outside its tradable vault.
+    MakerBond(Address),
+    /// Gross size all self-registered makers opened on a series (never decreases).
+    OpenMakersOi(u32),
+    /// Gross size one self-registered maker opened on a series (never decreases).
+    OpenMakerOi(u32, Address),
 }
 
 fn positions_page_key(u: Underlying, expiry: u64, page: u32) -> DataKey {
@@ -491,15 +508,45 @@ fn add_balance(env: &Env, maker: &Address, token: &Address, delta: i128) -> Resu
     Ok(bal)
 }
 
-/// A self-registered maker's USDC withdrawal must leave [`MAKER_MIN_USDC`] free.
-/// Fills never check it: locking collateral or paying a premium the maker signed
-/// for is normal trading and never refuses a fill or de-registers a maker; whether
-/// a quote is fillable is decided by the vault balance alone (E18).
-fn ensure_bond(env: &Env, cfg: &MarketConfig, maker: &Address) -> Result<(), Error> {
-    if env.storage().persistent().has(&DataKey::OpenMaker(maker.clone()))
-        && balance_of(env, maker, &cfg.usdc) < MAKER_MIN_USDC
-    {
-        return Err(Error::MakerBondTooLow);
+/// Move a self-registered maker's bond back into its vault (leave, removal,
+/// or admin registration). No-op when there is none.
+fn release_bond(env: &Env, maker: &Address) -> Result<(), Error> {
+    let k = DataKey::MakerBond(maker.clone());
+    let bond: i128 = env.storage().persistent().get(&k).unwrap_or(0);
+    if bond > 0 {
+        env.storage().persistent().remove(&k);
+        let usdc = config(env).usdc;
+        let bal = add_balance(env, maker, &usdc, bond)?;
+        MakerFunds {
+            maker: maker.clone(),
+            token: usdc,
+            delta: bond,
+            balance: bal,
+        }
+        .publish(env);
+    }
+    Ok(())
+}
+
+/// Count a self-registered maker's fill against its share and all
+/// self-registered makers' share of each leg's cap. Gross: never decremented.
+fn charge_open_share(env: &Env, maker: &Address, legs: &Vec<u32>, size: i128, cap: i128, expiry: u64) -> Result<(), Error> {
+    if !env.storage().persistent().has(&DataKey::OpenMaker(maker.clone())) {
+        return Ok(());
+    }
+    for id in legs.iter() {
+        for (key, bps) in [
+            (DataKey::OpenMakersOi(id), OPEN_MAKERS_OI_BPS),
+            (DataKey::OpenMakerOi(id, maker.clone()), OPEN_MAKER_OI_BPS),
+        ] {
+            let used: i128 = env.storage().persistent().get(&key).unwrap_or(0);
+            let next = used.checked_add(size).ok_or(Error::Overflow)?;
+            if next > cap / 10_000 * bps {
+                return Err(Error::OpenMakerCapExceeded);
+            }
+            env.storage().persistent().set(&key, &next);
+            bump_until(env, &key, expiry);
+        }
     }
     Ok(())
 }
@@ -743,11 +790,23 @@ impl Market {
     }
 
     /// Register (or rotate) a market maker's quote-signing ed25519 key.
-    pub fn register_maker(env: Env, maker: Address, pubkey: BytesN<32>) {
+    /// On a self-registered maker it becomes admin-registered: its bond goes
+    /// back to its vault and its on-chain URL is cleared.
+    pub fn register_maker(env: Env, maker: Address, pubkey: BytesN<32>) -> Result<(), Error> {
         admin(&env).require_auth();
         env.storage()
             .persistent()
             .remove(&DataKey::MakerBanned(maker.clone()));
+        let open = DataKey::OpenMaker(maker.clone());
+        if env.storage().persistent().has(&open) {
+            env.storage().persistent().remove(&open);
+            release_bond(&env, &maker)?;
+            MakerLeft {
+                maker: maker.clone(),
+                banned: false,
+            }
+            .publish(&env);
+        }
         env.storage()
             .persistent()
             .set(&DataKey::Maker(maker.clone()), &pubkey);
@@ -758,12 +817,13 @@ impl Market {
             active: true,
         }
         .publish(&env);
+        Ok(())
     }
 
     /// Safety action: unregister a maker. A maker removed this way cannot
     /// `join_as_maker` (or deposit) again: only the admin can re-register it.
     /// Its vault, open positions, settlement and claims are untouched.
-    pub fn remove_maker(env: Env, maker: Address) {
+    pub fn remove_maker(env: Env, maker: Address) -> Result<(), Error> {
         admin(&env).require_auth();
         let key = DataKey::Maker(maker.clone());
         let ban = DataKey::MakerBanned(maker.clone());
@@ -772,6 +832,7 @@ impl Market {
         let open = DataKey::OpenMaker(maker.clone());
         if env.storage().persistent().has(&open) {
             env.storage().persistent().remove(&open);
+            release_bond(&env, &maker)?;
             MakerLeft {
                 maker: maker.clone(),
                 banned: true,
@@ -787,12 +848,13 @@ impl Market {
             }
             .publish(&env);
         }
+        Ok(())
     }
 
     /// Open registration: a maker registers (or rotates) its own quote key and
-    /// RFQ URL. Signed by the maker; needs [`MAKER_MIN_USDC`] free in its vault
-    /// (deposit first). Cannot touch an admin-registered maker or a maker the
-    /// admin removed.
+    /// RFQ URL. Signed by the maker. The first join moves [`MAKER_MIN_USDC`]
+    /// from its vault into its bond (deposit first); a rotation keeps the bond.
+    /// Cannot touch an admin-registered maker or a maker the admin removed.
     pub fn join_as_maker(
         env: Env,
         maker: Address,
@@ -813,9 +875,23 @@ impl Market {
         if !valid_url(&rfq_url) {
             return Err(Error::InvalidUrl);
         }
-        if balance_of(&env, &maker, &config(&env).usdc) < MAKER_MIN_USDC {
-            return Err(Error::MakerBondTooLow);
+        let bond = DataKey::MakerBond(maker.clone());
+        if !st.has(&bond) {
+            let usdc = config(&env).usdc;
+            if balance_of(&env, &maker, &usdc) < MAKER_MIN_USDC {
+                return Err(Error::MakerBondTooLow);
+            }
+            let bal = add_balance(&env, &maker, &usdc, -MAKER_MIN_USDC)?;
+            st.set(&bond, &MAKER_MIN_USDC);
+            MakerFunds {
+                maker: maker.clone(),
+                token: usdc,
+                delta: -MAKER_MIN_USDC,
+                balance: bal,
+            }
+            .publish(&env);
         }
+        bump_balance(&env, &bond);
         st.set(&key, &quote_key);
         st.set(&open, &rfq_url);
         bump_balance(&env, &key);
@@ -835,8 +911,8 @@ impl Market {
         Ok(())
     }
 
-    /// A self-registered maker unregisters. Its vault stays withdrawable and
-    /// its positions settle and pay as usual.
+    /// A self-registered maker unregisters. Its bond goes back to its vault,
+    /// which stays withdrawable; its positions settle and pay as usual.
     pub fn leave_as_maker(env: Env, maker: Address) -> Result<(), Error> {
         maker.require_auth();
         let st = env.storage().persistent();
@@ -848,6 +924,7 @@ impl Market {
         let pubkey: BytesN<32> = st.get(&key).ok_or(Error::UnknownMaker)?;
         st.remove(&open);
         st.remove(&key);
+        release_bond(&env, &maker)?;
         MakerRegistered {
             maker: maker.clone(),
             pubkey,
@@ -865,6 +942,21 @@ impl Market {
     /// The RFQ URL of a self-registered maker (None for admin-registered ones).
     pub fn maker_url(env: Env, maker: Address) -> Option<String> {
         env.storage().persistent().get(&DataKey::OpenMaker(maker))
+    }
+
+    /// A self-registered maker's bond in USDC (0 when it has none).
+    pub fn maker_bond(env: Env, maker: Address) -> i128 {
+        env.storage().persistent().get(&DataKey::MakerBond(maker)).unwrap_or(0)
+    }
+
+    /// Gross size opened on a series by all self-registered makers, and by
+    /// `maker` alone when given (counts only go up).
+    pub fn open_maker_oi(env: Env, series_id: u32, maker: Option<Address>) -> i128 {
+        let key = match maker {
+            Some(m) => DataKey::OpenMakerOi(series_id, m),
+            None => DataKey::OpenMakersOi(series_id),
+        };
+        env.storage().persistent().get(&key).unwrap_or(0)
     }
 
     /// Grid-exempt series for end-to-end tests on testnet. **TEST MODE**:
@@ -981,11 +1073,7 @@ impl Market {
             return Err(Error::InvalidAmount);
         }
         let bal = add_balance(&env, &maker, &token, -amount)?;
-        // a self-registered maker leaves first to take its USDC under the minimum
-        let cfg = config(&env);
-        if token == cfg.usdc {
-            ensure_bond(&env, &cfg, &maker)?;
-        }
+        // the bond is not in the vault: everything here is withdrawable
         transfer(
             &env,
             &token,
@@ -1098,6 +1186,7 @@ impl Market {
             env.storage().persistent().set(&key, &new_oi);
             bump_until(&env, &key, s.expiry);
         }
+        charge_open_share(&env, &quote.maker, &legs, quote.size, p.max_oi_per_series, s.expiry)?;
         let collateral = payoff.collateral(quote.size).ok_or(Error::Overflow)?;
 
         // funds: maker side is debited first (fails cleanly if short)

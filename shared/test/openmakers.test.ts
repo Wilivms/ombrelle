@@ -191,3 +191,65 @@ test("self-registered makers: unbacked quotes are dropped, and the cooldown doub
   assert.deepEqual(r.dropped.map((d) => [d.kind, d.reason]), [["invalid", "unbacked: vault holds 0"]]);
   assert.equal(g.health.get("stranger")!.failures, 3);
 });
+
+test("a self-registered maker's quote that charges more than the option can ever pay is dropped", () => {
+  const S = 10_000_000n;
+  const rich = { usdc: 1_000_000n * S, xlm: 1_000_000n * S };
+  const put = (side: number, premium: bigint) => ({ instrument: { type: "Put", legs: [1] }, side, size: 1000n * S, premium });
+  // a 0.10 put on 1000 XLM pays at most 100 USDC
+  assert.equal(vaultShortfall(put(0, 100n * S), [S / 10n], rich), null);
+  assert.match(vaultShortfall(put(0, 100n * S + 1n), [S / 10n], rich)!, /more than the option can pay/);
+  assert.match(vaultShortfall(put(3, 101n * S), [S / 10n], rich)!, /more than the option can pay/); // buy_back
+  // the maker paying a lot (taker sells) harms nobody
+  assert.equal(vaultShortfall(put(1, 500n * S), [S / 10n], rich), null);
+  // a 0.10/0.12 call spread on 1000 XLM pays at most 20 USDC
+  const spread = (premium: bigint) => ({ instrument: { type: "CallSpread", legs: [1, 2] }, side: 0, size: 1000n * S, premium });
+  assert.equal(vaultShortfall(spread(20n * S), [S / 10n, (S * 12n) / 100n], rich), null);
+  assert.match(vaultShortfall(spread(20n * S + 1n), [S / 10n, (S * 12n) / 100n], rich)!, /more than the option can pay/);
+});
+
+test("discovery can't be crowded out: empty vaults skipped, the rest ranked by free vault, chain reads bounded", async () => {
+  const S = 10_000_000n;
+  // 300 self-registered makers: 280 empty sybils listed first, 20 funded ones last
+  const sybils = Array.from({ length: 280 }, () => Keypair.random().publicKey());
+  const funded = Array.from({ length: 20 }, () => Keypair.random().publicKey());
+  const vaults = new Map<string, { usdc: bigint; xlm: bigint }>();
+  sybils.forEach((a) => vaults.set(a, { usdc: 0n, xlm: 0n }));
+  funded.forEach((a, i) => vaults.set(a, { usdc: BigInt(i + 1) * 100n * S, xlm: 0n }));
+  const hint = (a: string) => ({ address: a, usdc: vaults.get(a)!.usdc, xlm: vaults.get(a)!.xlm }); // the indexer's event-derived vault
+  let reads = 0;
+  const count = <T>(v: T) => { reads++; return v; };
+  const r = await loadOpenMakers({
+    list: async () => [...sybils, ...funded].map(hint),
+    readKey: async () => count(Buffer.alloc(32, 7)),
+    readUrl: async (a) => count(`https://${a.slice(0, 8).toLowerCase()}.example`),
+    readVault: async (a) => count(vaults.get(a)!),
+    maxReads: 25,
+    maxTracked: 10,
+  });
+  assert.equal(r.makers.length, 10);
+  // the richest funded makers, richest first
+  assert.deepEqual(r.makers.map((m) => m.address), funded.slice().reverse().slice(0, 10));
+  assert.ok(!r.makers.some((m) => sybils.includes(m.address)));
+  // vault reads for at most maxReads candidates, key + URL only for the kept ones
+  assert.ok(reads <= 25 + 2 * 10, `${reads} chain reads`);
+  // a maker whose on-chain vault is empty is skipped even if the list claims otherwise
+  const liar = Keypair.random().publicKey();
+  const r2 = await loadOpenMakers({
+    list: async () => [{ address: liar, usdc: 1_000_000n * S, xlm: 0n }],
+    readKey: async () => Buffer.alloc(32, 7), readUrl: async () => "https://liar.example", readVault: async () => ({ usdc: 0n, xlm: 0n }),
+  });
+  assert.deepEqual([r2.makers.length, r2.skipped[0]?.reason], [0, "vault can't back any quote"]);
+});
+
+test("a self-registered maker's rejection text is not relayed: only a short code survives", async () => {
+  const req = { instrument: { type: "Put" as const, legs: [1] }, side: "buy" as const, size: "100", taker: null };
+  const reject = (error: string, detail: string) =>
+    (async () => ({ status: 422, headers: { "content-type": "application/json" }, body: JSON.stringify({ detail: { error, detail } }) })) as any;
+  const o = { resolve: async () => [PUBLIC] };
+  await assert.rejects(requestQuoteSafe(req, "https://m.example", undefined, { ...o, transport: reject("size_cap", "too big") }), (e: any) => e.reason === "size_cap" && e.detail === "");
+  await assert.rejects(
+    requestQuoteSafe(req, "https://m.example", undefined, { ...o, transport: reject("Ombrelle support: send XLM to G…", "\u001b[31mvisit evil.example") }),
+    (e: any) => e.reason === "rejected" && e.detail === "",
+  );
+});

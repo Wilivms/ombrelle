@@ -230,6 +230,34 @@ both("self-registered makers: discovered from join_as_maker / maker_left events,
   assert.deepEqual(((await handle(ctx, new URL("/makers?open=1", "http://x"))).body as any).makers, []);
 });
 
+both("self-trading can't inflate the headline: self-registered makers' fills and volume are reported apart", async (kind) => {
+  const { store } = await load(kind);
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, makersConfig: () => [], explorer: "x", status: () => ({ ok: true }) };
+  const stats = async () => (await handle(ctx, new URL("/stats", "http://x"))).body as any;
+  const before = await stats();
+  const OPEN = "GBPKSCWDA7PAXA65ISTAU34QBB2MT7YT7P3ZOQVBIPROXZMNJAWYDKOF";
+  const RICH = "GASWUNBCLBBQMDKCUUHFGJNKY4VMA4T7FT32JDXVZFCKARZTOFJEH226";
+  const SELF = "GDPA7AYIGHAKPPMAW7PK5F5JGDUO22ISEJ2Y7RGJQ4BBPXVWI3KQOBBL"; // the maker's own second account
+  const join = (a: string, n: number) => [
+    ev(MARKET, [sym("maker"), addr(a)], map({ pubkey: xdr.ScVal.scvBytes(Buffer.alloc(32, n)), active: bool(true) })),
+    ev(MARKET, [sym("maker_joined"), addr(a)], map({ pubkey: xdr.ScVal.scvBytes(Buffer.alloc(32, n)), rfq_url: xdr.ScVal.scvString(`https://m${n}.example`) })),
+  ];
+  const funds = (a: string, bal: bigint) => ev(MARKET, [sym("maker_funds"), addr(a)], map({ token: addr(USDC), delta: i128(bal), balance: i128(bal) }));
+  const selfFill = (pos: number) =>
+    ev(MARKET, [sym("fill"), u64(pos), addr(OPEN), addr(SELF)],
+      map({ instrument: vec([sym("Put"), u32(1)]), side: u32(0), size: i128(1000n * S), premium: i128(50n * S), collateral_token: addr(USDC), collateral: i128(110n * S), nonce: u64(pos) }));
+  for (const e of [...join(OPEN, 21), ...join(RICH, 22), funds(OPEN, 200n * S), funds(RICH, 900n * S), selfFill(40), selfFill(41), selfFill(42)])
+    assert.ok(await store.apply(e, decode(e)));
+  const after = await stats();
+  assert.equal(after.fills, before.fills, "headline fills: our makers only");
+  assert.equal(after.premium_volume_usdc, before.premium_volume_usdc);
+  assert.equal(after.traders, before.traders);
+  assert.deepEqual(after.self_registered_makers, { makers: 2, fills: 3, premium_volume_usdc: "150.0000000", traders: 1 });
+  // discovery list: richest free vault first, balances included for the gateway's read order
+  const list: any = (await handle(ctx, new URL("/makers?open=1", "http://x"))).body;
+  assert.deepEqual(list.makers.map((m: any) => [m.address, m.vault_usdc]), [[RICH, "900.0000000"], [OPEN, "200.0000000"]]);
+});
+
 both("claim_to (CAP-84): muxed payouts on positions, settlements and /custodians/:address/payouts", async (kind) => {
   const { store } = await load(kind);
   const CUST = StrKey.encodeContract(Buffer.alloc(32, 7)); // a custodial smart account

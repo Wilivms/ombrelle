@@ -3,7 +3,7 @@
 // the date tests, so the windows are checked for every day through 2027-01-31.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { b76, compact, computeCalibration, impliedVol, instrumentValue, mergeCandles, ncdf, payoff, realisedVol, spotAt, tenorBucket, YEAR, type CalInputs, type Candle } from "../src/calibration.ts";
+import { b76, compact, computeCalibration, gatherCalibration, impliedVol, instrumentValue, mergeCandles, ncdf, payoff, realisedVol, spotAt, tenorBucket, YEAR, type CalInputs, type Candle } from "../src/calibration.ts";
 
 const NOW = Math.floor(Date.parse(`${process.env.FAKE_DAY ?? new Date().toISOString().slice(0, 10)}T12:00:00Z`) / 1000);
 const close = (a: number, b: number, eps: number) => assert.ok(Math.abs(a - b) <= eps, `${a} vs ${b}`);
@@ -140,4 +140,27 @@ test("report: maker P&L signs, settled-only comparison, RFQ hit rates and spread
   assert.equal(k.svi_rmse_vol_pts, 1);
   assert.deepEqual(k.caveats.slice(0, 3), ["Few days of data", "Testnet", "Our own makers"]);
   assert.ok(JSON.stringify(k).length < 4000);
+});
+
+test("calibration's competition stats use our makers' quotes only: a self-registered maker can't move them", async () => {
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (u: any) => {
+    const url = String(u);
+    const body = url.includes("/makers")
+      ? { makers: [{ id: "reference", name: "Reference", address: "GA", self_registered: false }, { id: "open-gbpksdkof", name: "x (self-registered)", address: "GB", self_registered: true }] }
+      : url.includes("/positions") ? { positions: [] } : url.includes("/settlements") ? { settlements: [] } : null;
+    if (!body) throw new Error("offline");
+    return new Response(JSON.stringify(body), { status: 200, headers: { "content-type": "application/json" } });
+  }) as typeof fetch;
+  try {
+    const i = await gatherCalibration({
+      indexer: "http://indexer",
+      gatewayRfqs: async () => [{ ts: NOW, winner: "open-gbpksdkof", quotes: [{ maker: "reference", premium: "2" }, { maker: "open-gbpksdkof", premium: "0.0000001" }] }] as any,
+      candleCache: { get: async () => ({ XLM: [], BTC: [] }), set: async () => {} },
+    } as any);
+    assert.deepEqual(i.makers.map((m: any) => m.id), ["reference"]);
+    assert.deepEqual(i.rfqs[0].quotes, [{ maker: "reference", premium: 2 }]);
+  } finally {
+    globalThis.fetch = real;
+  }
 });

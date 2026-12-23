@@ -8,7 +8,7 @@ import { Address, scValToNative } from "@stellar/stellar-sdk";
 import { ROOT } from "./chain.ts";
 import { simulateRaw } from "./quote.ts";
 import { RfqAggregator, type RfqResponse } from "./rfq.ts";
-import { chainUrlReader, loadOpenMakers, requestQuoteSafe, OPEN_MAKER_LIMITS } from "./openmakers.ts";
+import { chainUrlReader, loadOpenMakers, requestQuoteSafe, OPEN_MAKER_LIMITS, type OpenListEntry, type VaultReader } from "./openmakers.ts";
 
 export interface MakerConfig {
   id: string;
@@ -93,7 +93,9 @@ export interface LiveOptions {
   refreshMs?: number;
   timeoutMs?: number;
   /** discovery list of self-registered makers (the indexer's /makers?open=1); omitted = team makers only */
-  openList?: () => Promise<{ address: string }[]>;
+  openList?: () => Promise<OpenListEntry[]>;
+  /** a self-registered maker's free vault on-chain (gateway: chainVaultReader): filters and ranks discovery */
+  readVault?: VaultReader;
   /** can a self-registered maker's vault back its quote? (gateway: vaultCheck) */
   checkOpenQuote?: (m: Maker, res: RfqResponse) => Promise<string | null>;
 }
@@ -116,7 +118,7 @@ export function liveAggregator(market: string, source: string, opts: LiveOptions
     if (!opts.openList || Date.now() - open.at < 60_000) return open;
     try {
       const teamAddrs = new Set((await team()).makers.map((m) => m.address).concat(loadMakerConfig().map((c) => c.address)));
-      const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl });
+      const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl, readVault: opts.readVault });
       open = { at: Date.now(), ...r };
     } catch (e) {
       open = { ...open, at: Date.now() }; // keep the last good list; retry in a minute

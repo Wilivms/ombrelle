@@ -2,7 +2,7 @@
 
 Ombrelle is an RFQ venue. A taker (a wallet, the app or the protection agent) asks every registered maker for a price. Each maker answers with a quote it signs off-chain, and the taker fills the best one on-chain with `fill_rfq`. The maker never sends a transaction to trade. It pre-funds a **vault** inside the market contract, and the contract moves premium and collateral from that vault when one of its quotes is filled.
 
-This page is the whole contract between a maker and the venue. Registration is **open**: anyone with 100 USDC can join, with no permission from us. A working maker that does everything in one command is in [`examples/maker-min/`](../examples/maker-min/maker.ts) (section 7). **The makers running today are all ours** (section 6), including the first one that registered itself.
+This page is the whole contract between a maker and the venue. Registration is **open**: anyone who locks a 100 USDC bond can join, with no permission from us. A working maker that does everything in one command is in [`examples/maker-min/`](../examples/maker-min/maker.ts) (section 7). **The makers running today are all ours** (section 6), including the first one that registered itself.
 
 ## 1. Steps
 
@@ -16,9 +16,10 @@ This page is the whole contract between a maker and the venue. Registration is *
    stellar contract invoke --network testnet --source <maker> --id $MARKET -- \
      join_as_maker --maker <G...> --quote_key <32-byte hex ed25519 public key> --rfq_url https://quotes.example.com
    ```
-   - It needs 100 USDC **free** in your vault (`MAKER_MIN_USDC`), and the URL must be `https://`, printable ASCII, at most 128 bytes.
-   - The 100 USDC is checked when you join and when you withdraw USDC: while listed, a withdrawal must leave 100 USDC free (`MakerBondTooLow`, #32); `leave_as_maker` first to take everything. **Fills never check it**: writing options with all of it, or being traded against, never refuses a fill or removes you. It isn't a fee, and nothing slashes it.
-   - Calling it again rotates your key and URL. `leave_as_maker(maker)` unregisters you: your open positions still settle and pay, and the whole vault can be withdrawn.
+   - The URL must be `https://`, printable ASCII, at most 128 bytes.
+   - **The bond.** Your first join moves **100 USDC** from your vault into a separate bond (`maker_bond`); with less than 100 USDC free it fails (`MakerBondTooLow`, #32). Fills can't touch the bond, and it comes back to your vault when you leave (or if the admin removes or re-registers you). It isn't a fee, and nothing slashes it. **You need 100 USDC plus working capital**: the bond backs no quote, your vault does.
+   - **Your share of a series.** Self-registered makers may open at most **10 %** of a series' cap each and **50 %** together, counted gross: closing or netting does not give it back (`OpenMakerCapExceeded`, #33; `open_maker_oi(series_id, maker)`). Price your quotes knowing a fill over your share fails.
+   - Calling it again rotates your key and URL and keeps the one bond. `leave_as_maker(maker)` unregisters you and returns the bond to your vault: your open positions still settle and pay, and the whole vault can be withdrawn.
    - You can't overwrite a maker the admin registered (`AlreadyMaker`, #30). If the admin removed you with `remove_maker`, you can't rejoin or deposit by yourself (`MakerBanned`, #29).
 5. **You are discovered from the chain.** The indexer reads your `maker_joined` event. Within a minute the gateway reads your key and URL back from the contract (`maker_key`, `maker_url`) and starts asking you, with the rules in section 3. Nothing to file with us.
 
@@ -79,12 +80,14 @@ Test vector: a `Put(25)` quote with taker `null` against market `CCQV33…RT2P` 
   "market": "CCQV33...",
   "premium": "0.2670874",
   "unit_price": "0.0005342",
-  "pricing": { "free-form": "shown to the user" },
+  "pricing": { "free-form": "shown to the user for our makers only" },
   "degraded": false
 }
 ```
 
-**422: a priced "no".** Return `{"detail": {"error": "<code>", "detail": "<text>"}}`. Codes we use include:
+`premium` and `unit_price` are informational: the gateway always shows the premium and unit price computed from the signed `quote`, for every maker.
+
+**422: a priced "no".** Return `{"detail": {"error": "<code>", "detail": "<text>"}}`. For a self-registered maker only the code is relayed, and only if it is snake_case (`[a-z][a-z0-9_]{0,39}`), else it shows as `rejected`; the detail is never shown. Codes we use include:
 - `series_cap`, `expiry_cap`, `maker_collateral`, `maker_premium`;
 - `too_close_to_expiry`, `size_out_of_range`, `unknown_series`, `test_series`, `no_bid`;
 - `model_unavailable`, `premium_too_small`, `bad_request`.
@@ -109,7 +112,8 @@ A 422 counts as a healthy answer.
   - **1.5 s** for the whole exchange, responses up to **16 KiB**, `content-type: application/json`;
   - any failure or invalid answer starts a cooldown that **doubles** each time (30 s up to 15 min);
   - each RFQ asks at most **4** self-registered makers, picked at random among the healthy ones (the team's makers are always asked);
-  - after the usual checks, your quote is dropped if your vault can't back it: the collateral for a fill you write, or the premium you pay;
+  - after the usual checks, your quote is dropped if your vault can't back it (the collateral for a fill you write, or the premium you pay), or if it charges the taker more than the option can ever pay (strike × size for a put, width × size for a spread);
+  - discovery reads at most 25 vaults per minute, largest first by the indexer's event-derived balance, skips vaults under 1 USDC and 10 XLM, and keeps the 20 largest free vaults: keep your vault funded to be asked;
   - your `pricing` object is not shown to takers.
 - **Ranking.** Valid quotes are ranked best first: lowest premium for a buying taker, highest for a selling taker.
   - **Ties** go to the quote valid longer (more time to fill), then to the maker id in alphabetical order. Arrival order never matters.

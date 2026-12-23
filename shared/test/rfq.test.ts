@@ -202,3 +202,20 @@ test("MAKER_URLS also accepts id=url,id=url", async () => {
   assert.deepEqual(makerUrlOverrides("a=https://a.example, b=http://b:8080"), { a: "https://a.example", b: "http://b:8080" });
   assert.throws(() => makerUrlOverrides("a=ftp://x"), /bad URL/);
 });
+
+test("the displayed premium and unit price come from the signed quote, never from the maker's JSON", async () => {
+  const liar = fake("liar");
+  const honest = fake("honest");
+  const a = agg([
+    // signs 90 USDC, claims 1 USDC (unit 0.01) in its JSON
+    [liar, async () => ({ ...quoteFor(liar, 90), premium: "1", unitPrice: "0.01" })],
+    [honest, async () => ({ ...quoteFor(honest, 95), premium: "nonsense", unitPrice: "" })],
+  ]);
+  const r = await a.request(req);
+  const byId = Object.fromEntries(r.quotes.map((q) => [q.makerId, q]));
+  assert.equal(byId.liar.premium, "90.0000000");
+  assert.equal(byId.liar.unitPrice, "0.9000000"); // 90 USDC / 100 XLM
+  assert.equal(byId.honest.premium, "95.0000000");
+  assert.equal(r.winner!.makerId, "liar", "ranked on the signed premium");
+  assert.match(r.why, /lowest premium 90\.0000 USDC/);
+});

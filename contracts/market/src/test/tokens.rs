@@ -605,3 +605,21 @@ fn pool_and_token_ttl_reach_past_expiry() {
     let inst = m.env.as_contract(&pool.long, || m.env.storage().instance().get_ttl());
     assert!(inst <= 120_960, "token instance ttl {inst}");
 }
+
+#[test]
+fn netting_does_not_free_a_self_registered_makers_share_of_the_cap() {
+    // B writes 20 000, then buys 5 000 back: its LONG nets against its SHORT
+    // and open interest falls, but the gross count it may open stays used
+    let m = tsetup();
+    let (b, kb) = m.open_maker(60, 5_000 * S);
+    let id = m.put(1_000_000);
+    let ins = Instrument::Put(id);
+    assert!(m.try_fill_as(&b, &kb, m.quote(ins.clone(), Side::TakerBuys, 20_000 * S, S)).is_ok());
+    assert!(m.try_fill_as(&b, &kb, m.quote(ins.clone(), Side::TakerSells, 5_000 * S, S)).is_ok());
+    assert!(m.market.open_interest(&id) < 25_000 * S, "netted");
+    assert_eq!(m.market.open_maker_oi(&id, &Some(b.clone())), 25_000 * S);
+    assert_eq!(
+        m.try_fill_as(&b, &kb, m.quote(ins, Side::TakerBuys, 10 * S, S)),
+        Err(Ok(Error::OpenMakerCapExceeded))
+    );
+}

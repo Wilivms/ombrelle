@@ -354,10 +354,18 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           oi[ASSET[t.underlying]] += sup;
         }
       }
-      const all = (await store.get<any>("SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem FROM positions WHERE test = 0"))!;
+      // headline fills, volume and traders count our makers only: a self-registered maker
+      // trading with its own second account must not inflate them (reported apart below)
+      const cfgAddrs = new Set((ctx.makersConfig?.() ?? []).map((c) => c.address));
+      const selfReg = (await store.all<any>("SELECT maker FROM open_makers")).map((r) => r.maker as string).filter((a) => !cfgAddrs.has(a));
+      const inSelf = selfReg.length ? `maker IN (${selfReg.map(() => "?").join(",")})` : "1 = 0";
+      const agg = (where: string) => store.get<any>(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions WHERE test = 0 AND ${where}`, ...selfReg);
+      const all = (await agg(`NOT (${inSelf})`))!;
+      const self = (await agg(inSelf))!;
       const settled = await store.all<any>("SELECT underlying, expiry FROM settlements");
       const tests = await testExpiries(store);
-      const traders = (await store.get<any>("SELECT COUNT(DISTINCT taker) AS n FROM positions WHERE test = 0"))!;
+      const traders = { n: all.traders };
       const live = (await store.get<any>("SELECT COUNT(*) AS n FROM series WHERE test = 0 AND expiry > ?", ctx.now()))!;
       return {
         status: 200,
@@ -368,6 +376,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           fills: num(all.n),
           premium_volume_usdc: dec(BigInt(all.prem)),
           traders: num(traders.n),
+          self_registered_makers: { makers: selfReg.length, fills: num(self.n), premium_volume_usdc: dec(BigInt(self.prem)), traders: num(self.traders) },
           settled_expiries: settled.filter((s) => !tests.has(`${s.underlying}:${s.expiry}`)).length,
           live_series: num(live.n),
           excludes_test_mode: true,
@@ -473,8 +482,14 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       const order = (a: string) => { const i = cfg.findIndex((c) => c.address === a); return i < 0 ? 1e9 : i; };
       if (parts[1] === undefined && q.get("open") === "1") {
         // the gateway's discovery list: active self-registered makers only
+        // with each maker's free vault from maker_funds events (the gateway orders its
+        // on-chain reads by it, then ranks on what the contract returns), richest first
         const open = [...openRows.values()].filter((r) => num(r.active) && !cfg.some((c) => c.address === r.maker));
-        return { status: 200, body: { makers: open.map((r) => ({ id: openMakerId(r.maker), name: openMakerName(r.maker, r.rfq_url), address: r.maker, pubkey: r.pubkey, rfq_url: r.rfq_url, joined_at: r.joined_at, updated_at: r.updated_at })) } };
+        const bal = new Map<string, bigint>();
+        for (const b of await store.all<any>("SELECT maker, token, balance FROM maker_balances WHERE token IN (?, ?)", ctx.usdc, ctx.xlm)) bal.set(`${b.maker}:${b.token}`, BigInt(b.balance));
+        const v = (m: string, t: string) => bal.get(`${m}:${t}`) ?? 0n;
+        open.sort((a, b) => (v(b.maker, ctx.usdc) > v(a.maker, ctx.usdc) ? 1 : v(b.maker, ctx.usdc) < v(a.maker, ctx.usdc) ? -1 : a.maker < b.maker ? -1 : 1));
+        return { status: 200, body: { makers: open.map((r) => ({ id: openMakerId(r.maker), name: openMakerName(r.maker, r.rfq_url), address: r.maker, pubkey: r.pubkey, rfq_url: r.rfq_url, joined_at: r.joined_at, updated_at: r.updated_at, vault_usdc: dec(v(r.maker, ctx.usdc)), vault_xlm: dec(v(r.maker, ctx.xlm)) })) } };
       }
       const makers = [];
       for (const a of addrs.sort((x, y) => order(x) - order(y))) makers.push(await one(a));
