@@ -90,6 +90,17 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
     ...positions.filter((x) => mine.has(x.openTx)),
     ...pending.map((d) => ({ id: `pending:${d.tx!.slice(0, 8)}`, instrument: d.leg!.type as any, asset: p.asset, expiry: d.chosen!.expiry, size: d.leg!.size, takerSide: d.leg!.side, strike: d.chosen!.strike, openTx: d.tx! })),
   ];
+  // a fixed floor holds until the latest floor put it owns (strike at or above the floor): what floor_until shows.
+  // A refloor clears it; the next cycle sets it again from what is held.
+  if (isFixed(p) && p.floorStrike != null) {
+    const held = merged.filter((x) => x.instrument === "Put" && x.takerSide === "buy" && x.expiry > now && x.strike >= p.floorStrike! - 1e-9);
+    const until = held.length ? Math.max(...held.map((x) => x.expiry)) : undefined;
+    if (until !== undefined && until !== p.floorExpiry) {
+      p = { ...p, floorExpiry: until };
+      store.update(rec.id, { policy: p });
+      rec.policy = p;
+    }
+  }
   const assetLimit = inst.assets.find((a) => a.asset === p.asset);
   const pl = plan({
     policy: p, now, spot, series, positions: merged, maxExpiry: inst.maxExpiry,

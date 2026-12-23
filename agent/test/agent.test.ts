@@ -443,19 +443,19 @@ test("executor: a policy whose rule the owner removed is cancelled, not run", as
 test("API: intent prices the draft now and says plainly whether the total budget covers it", async () => {
   const chain = new FakeChain();
   const ctx = await apiCtx(chain);
-  chain.premiumPerUnit = 0.02; // expensive: the one put costs more than the default total
+  chain.premiumPerUnit = 0.02; // expensive, but no budget was stated: the default comes from this quote, so it covers it
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
   assert.equal(r.pricing.budget_source, "default");
-  assert.equal(r.pricing.covers, false);
-  assert.ok(Number(r.pricing.total_cost_usdc) > Number(r.pricing.budget_total_usdc));
+  assert.equal(r.pricing.covers, true);
   assert.equal(r.pricing.legs[0].maker, "Tight");
-  assert.match(r.message, /Budget: [\d.,]+ USDC in total, the default/);
-  assert.match(r.message, /does not cover it, so the agent would buy nothing/);
-  // cheap enough: covered
-  chain.premiumPerUnit = 0.00005;
-  const ok: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
-  assert.equal(ok.pricing.covers, true);
-  assert.match(ok.message, /paid once: the budget covers it/);
+  assert.match(r.message, /paid once: the budget covers it/);
+  // a stated budget is kept as it is, and the answer says when it does not cover the put
+  const s: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.french_budget })).body;
+  assert.notEqual(s.pricing.budget_source, "default");
+  assert.equal(s.pricing.covers, false);
+  assert.ok(Number(s.pricing.total_cost_usdc) > Number(s.pricing.budget_total_usdc));
+  assert.match(s.message, /Budget: [\d.,]+ USDC in total\./);
+  assert.match(s.message, /does not cover it, so the agent would buy nothing/);
 });
 
 test("API: a model message claiming 'no premium cap' is corrected: a default budget applies", async () => {
@@ -588,6 +588,79 @@ test("fixed floor: 'protect half my XLM until March' on 2026-12-23 is a floor in
   // old fields kept for a front end that has not switched yet
   assert.equal(Number(r.policy.max_premium_per_week), L.budget.total_usdc);
   assert.deepEqual(L.trades, ["buy_put"]);
+});
+
+test("default budget: with none stated, the total comes from today's quote (+ 25 %), so it covers the put at any volatility the account can pay", async () => {
+  // premiumPerUnit scales every quote: ~5 to ~150 USDC for the 1,250 XLM put to 26 Feb (65 days)
+  for (const vol of [0.0005, 0.001, 0.003, 0.008, 0.015]) {
+    const chain = new FakeChain();
+    chain.long = true;
+    chain.premiumPerUnit = vol;
+    const ctx = await apiCtx(chain);
+    chain.now = () => DEC23;
+    const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+    const q = Number(r.protection.total_cost_usdc);
+    const total = Number(r.pricing.budget_total_usdc);
+    assert.equal(r.pricing.budget_source, "default", `vol ${vol}`);
+    assert.equal(r.pricing.default_budget.rule, "live_quote");
+    assert.equal(r.pricing.covers, true, `vol ${vol}: quote ${q}, budget ${total}`);
+    assert.equal(total, Math.ceil(q * 1.25 * 100) / 100, "today's quote plus 25 % (no tail put: 26 Feb is the last listable expiry)");
+    assert.ok(total <= 198, "never more than the account's USDC");
+    // the rule to sign and the policy carry the same total
+    assert.equal(r.required_limits.budget.total_usdc, total);
+    assert.equal(r.required_limits.market_limits.max_premium_per_period, total);
+    assert.equal(Number(r.policy.max_premium_total), total);
+    assert.match(r.message, /set from today's best quote .* plus 25 % in case the price moves/);
+    assert.match(r.message, /the budget covers it/);
+  }
+  // more than the account holds: capped at the balance, and the answer says so
+  const poor = new FakeChain();
+  poor.long = true;
+  poor.premiumPerUnit = 0.03;
+  const ctx = await apiCtx(poor);
+  poor.now = () => DEC23;
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.pricing.default_budget.capped_by_balance, true);
+  assert.equal(Number(r.pricing.budget_total_usdc), 198);
+  assert.equal(r.pricing.covers, false);
+  assert.match(r.message, /The account holds 198\.00 USDC, less than the .* this would need/);
+  assert.match(r.message, /more than the account holds: add USDC or protect less/);
+});
+
+test("default budget: no maker quotes, the 1 %-a-week rule stays; a stated budget is never changed", async () => {
+  const chain = new FakeChain();
+  chain.long = true;
+  chain.quote = async () => ({ quotes: [], winner: null, dropped: [], why: "no quote" }) as any;
+  const ctx = await apiCtx(chain);
+  chain.now = () => DEC23;
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.pricing.default_budget.rule, "one_percent_week");
+  // 1 % of 1,250 × 0.113 a week over the 10 weeks to the end of 1 March
+  assert.equal(Number(r.pricing.budget_total_usdc), Math.round(1250 * 0.113 * 0.01 * 10 * 100) / 100);
+  assert.match(r.message, /since no maker quoted it just now/);
+  // "budget max 3 USDC par semaine": stated, so the live default never applies
+  const c2 = new FakeChain();
+  c2.long = true;
+  c2.premiumPerUnit = 0.008;
+  const ctx2 = await apiCtx(c2);
+  const s: any = (await call(ctx2, "POST", "/intent", { sentence: SENTENCES.french_budget })).body;
+  assert.equal(s.pricing.budget_source, "stated_weekly");
+  assert.equal(s.pricing.default_budget ?? null, null);
+  assert.equal(Number(s.pricing.budget_total_usdc), 3 * Math.ceil((s.policy.end - s.policy.start) / (7 * DAY)));
+});
+
+test("floor_until: set from the floor put the policy holds, also after a refloor cleared it", async () => {
+  const { chain, setNow, record } = longChain(DEC23);
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ floorStrike: 0.098 })); // as after a refloor: strike kept, no expiry
+  setNow(DEC23);
+  const ds = await runPolicy(chain, store, rec);
+  const fill = ds.find((d) => d.kind === "fill")!;
+  assert.ok(fill, JSON.stringify(ds));
+  record(fill.tx!);
+  await runPolicy(chain, store, store.get(rec.id)!);
+  assert.equal(store.get(rec.id)!.policy.floorExpiry, fill.chosen!.expiry);
+  assert.equal(chain.fills.length, 1);
 });
 
 test("fixed floor: a stated weekly budget for puts becomes a total over the policy, a stated total is used as is", () => {

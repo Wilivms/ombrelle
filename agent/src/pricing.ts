@@ -28,6 +28,62 @@ export interface Indicative {
   total_cost_usdc?: string | null;
   budget_total_usdc?: string | null;
   floor?: Floor | null;
+  /** fixed floors with no stated budget: how the default total was set (null when a budget was stated) */
+  default_budget?: DefaultBudget | null;
+}
+
+/**
+ * The default total of a fixed floor with no stated budget. `live_quote`: today's best quote for the floor put, plus
+ * an estimate of the tail put if one will be bought, plus DEFAULT_MARGIN for price moves before the fill, capped at
+ * the account's USDC. `one_percent_week`: nobody quoted, so the old rule (1 % of the protected value a week) applies.
+ */
+export interface DefaultBudget {
+  rule: "live_quote" | "one_percent_week";
+  quote_usdc: string | null;
+  tail_estimate_usdc: string | null;
+  margin_pct: number | null;
+  /** what the rule asks for before the balance cap */
+  wanted_usdc: string | null;
+  balance_usdc: string;
+  capped_by_balance: boolean;
+}
+
+/** Margin over today's quote for a default budget (DECISIONS E20): about a 2-sigma one-day XLM move through the put's delta. */
+export const DEFAULT_MARGIN = 0.25;
+
+/**
+ * The default total for a fixed floor, from today's price: null when no maker quoted the floor put (the caller keeps
+ * the 1 %-a-week rule). The tail put (bought at the same strike once later expiries are listed) is estimated from the
+ * floor quote by the square root of time: a put's value at a given strike grows roughly with the square root of its
+ * tenor.
+ */
+export function liveDefaultBudget(p: Indicative, now: number, usdc: number): { total: number; basis: DefaultBudget } | null {
+  const f = p.floor;
+  if (!f || f.total_cost_usdc == null) return null;
+  const q = Number(f.total_cost_usdc);
+  const floorDays = Math.max((f.holds_until - now) / DAY, 1 / 24);
+  const u = f.uncovered;
+  const tail = u?.rule === "tail_put" && u.tail_until_iso ? q * Math.sqrt(Math.max(0, Date.parse(u.tail_until_iso) / 1000 - f.holds_until) / DAY / floorDays) : 0;
+  const wanted = Math.ceil((q + tail) * (1 + DEFAULT_MARGIN) * 100) / 100;
+  const balance = Math.floor(usdc * 100) / 100;
+  const total = Math.min(wanted, balance);
+  return {
+    total,
+    basis: { rule: "live_quote", quote_usdc: fmt(q), tail_estimate_usdc: tail > 0 ? fmt(tail) : null, margin_pct: DEFAULT_MARGIN * 100, wanted_usdc: fmt(wanted), balance_usdc: fmt(balance), capped_by_balance: total < wanted },
+  };
+}
+
+/** Apply a default total to the policy and its pricing (the same figures the rule to sign is built from). */
+export function applyDefaultBudget(p: Indicative, policy: Policy, total: number, basis: DefaultBudget): Indicative {
+  policy.maxPremiumTotal = total;
+  policy.maxPremiumPerWeek = total;
+  const t = fmt(total);
+  const cost = p.total_cost_usdc == null ? null : Number(p.total_cost_usdc);
+  return {
+    ...p, budget_per_week_usdc: t, budget_total_usdc: t, default_budget: basis,
+    covers: cost === null ? null : cost <= total + 1e-9,
+    floor: p.floor ? { ...p.floor, budget_total_usdc: t } : p.floor,
+  };
 }
 
 /** The fixed floor of a put policy, what /intent returns as `protection`. */
@@ -176,10 +232,15 @@ function describeFixed(modelMessage: string, p: Indicative, asset: string): stri
   }
   const px = (x: string) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 7 });
   parts.push(`Floor: ${px(f.floor_usd)} USD per ${asset} (${f.floor_pct_of_spot} % of today's price) on ${px(f.size)} ${asset}, ${n2(f.protected_value_usd)} USD in all, held until ${day(f.holds_until_iso)} 08:00 UTC by one put bought now. The floor never moves: the agent does not roll it to a lower strike.`);
-  parts.push(p.budget_source === "default"
-    ? `Budget: ${total} USDC in total, the default (what ${DEFAULTS.budgetPctPerWeek * 100} % of the protected value a week allows over the period); give me a number to change it.`
-    : `Budget: ${total} USDC in total.`);
+  const db = p.default_budget;
+  if (p.budget_source !== "default") parts.push(`Budget: ${total} USDC in total.`);
+  else if (db?.rule === "live_quote") {
+    const tail = db.tail_estimate_usdc ? `, about ${n2(db.tail_estimate_usdc)} USDC for the later put at the same strike` : "";
+    parts.push(`Budget: ${total} USDC in total, set from today's best quote (${n2(db.quote_usdc)} USDC${tail}) plus ${db.margin_pct} % in case the price moves before the agent buys; give me a number to change it.`);
+    if (db.capped_by_balance) parts.push(`The account holds ${n2(db.balance_usdc)} USDC, less than the ${n2(db.wanted_usdc)} this would need, so the budget is capped at what it holds.`);
+  } else parts.push(`Budget: ${total} USDC in total, the default (what ${DEFAULTS.budgetPctPerWeek * 100} % of the protected value a week allows over the period, since no maker quoted it just now); give me a number to change it.`);
   if (p.covers === true) parts.push(`At today's prices it costs ${n2(f.total_cost_usdc)} USDC, paid once: the budget covers it.`);
+  else if (p.covers === false && db?.capped_by_balance) parts.push(`At today's prices it costs ${n2(f.total_cost_usdc)} USDC, paid once, more than the account holds: add USDC or protect less.`);
   else if (p.covers === false) parts.push(`At today's prices it costs ${n2(f.total_cost_usdc)} USDC, paid once: the budget does not cover it, so the agent would buy nothing until the price falls or you raise the budget.`);
   else parts.push("I could not get a price right now, so I can't tell yet whether the budget covers it.");
   if (f.uncovered?.rule === "not_covered")

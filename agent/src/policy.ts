@@ -120,9 +120,13 @@ export function validateDraft(d: DraftPolicy, holdings: Holdings, spot: number, 
   // puts: one premium for the whole period, so one total budget. A stated weekly budget counts for every week of the
   // policy; with none, the default is what the old weekly default (1 % of the protected value a week) allowed in total.
   const weeks = Number.isFinite(end) ? weeksBetween(now, end) : 1;
-  const total = d.max_total_premium_usdc ?? (d.max_premium_per_week_usdc != null ? round2(d.max_premium_per_week_usdc * weeks) : Math.max(1, round2(notional * DEFAULTS.budgetPctPerWeek * weeks)));
-  if (!(total > 0)) p.push("premium budget must be positive");
-  if (total > holdings.USDC) p.push(`premium budget ${total} USDC exceeds the account's ${holdings.USDC} USDC`);
+  // with no budget stated, /intent replaces this with one set from today's quote (pricing.ts liveDefaultBudget); this
+  // rule stays only when nobody quotes. A default never exceeds the account's USDC; a stated budget is never changed.
+  const stated = d.max_total_premium_usdc ?? (d.max_premium_per_week_usdc != null ? round2(d.max_premium_per_week_usdc * weeks) : null);
+  const total = stated ?? Math.min(Math.max(1, round2(notional * DEFAULTS.budgetPctPerWeek * weeks)), Math.floor(holdings.USDC * 100) / 100);
+  if (stated === null && !(holdings.USDC >= 0.01)) p.push("the account holds no USDC to pay a premium");
+  else if (!(total > 0)) p.push("premium budget must be positive");
+  if (stated !== null && total > holdings.USDC) p.push(`premium budget ${total} USDC exceeds the account's ${holdings.USDC} USDC`);
   if (p.length) throw new PolicyRejected(p);
   return {
     strategy: d.strategy, asset: d.asset, size, putStrikePct: putPct, callStrikePct: callPct, start: Math.floor(now), end,

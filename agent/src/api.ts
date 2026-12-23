@@ -6,7 +6,7 @@ import { LIST_UNTIL, refloor, runPolicy } from "./executor.ts";
 import { chooseFloor, floorHorizon } from "./planner.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
-import { describe, indicativePricing, type Indicative } from "./pricing.ts";
+import { applyDefaultBudget, describe, indicativePricing, liveDefaultBudget, type Indicative } from "./pricing.ts";
 import type { PolicyRecord, Store } from "./store.ts";
 
 /** A draft whose account has no agent rules yet. */
@@ -129,12 +129,18 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       if (f) Object.assign(policy, { floorStrike: f.strike, floorExpiry: f.expiry });
     }
     // price it now: the owner sees the cost and whether the budget covers it before signing anything
-    const pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now, LIST_UNTIL, series ?? undefined).catch((e) => ({
+    let pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now, LIST_UNTIL, series ?? undefined).catch((e) => ({
       quoted_at: new Date(now * 1000).toISOString(), legs: [], weekly_cost_usdc: null, weekly_income_usdc: null, first_purchase_usdc: null,
       budget_per_week_usdc: policy.maxPremiumPerWeek.toFixed(7), budget_source: intent.policy!.max_premium_per_week_usdc == null && intent.policy!.max_total_premium_usdc == null ? ("default" as const) : ("stated" as const),
       covers: null, total_cost_usdc: null, budget_total_usdc: policy.maxPremiumTotal != null ? policy.maxPremiumTotal.toFixed(7) : null, floor: null,
       error: String((e as Error)?.message ?? e).slice(0, 160),
     }));
+    // no budget stated: a fixed floor's default total comes from today's quote (the 1 %-a-week rule only when nobody quotes)
+    if (isFixed(policy) && pricing.budget_source === "default") {
+      const d = liveDefaultBudget(pricing, now, holdings.USDC);
+      if (d) pricing = applyDefaultBudget(pricing, policy, d.total, d.basis);
+      else pricing.default_budget = { rule: "one_percent_week", quote_usdc: null, tail_estimate_usdc: null, margin_pct: null, wanted_usdc: null, balance_usdc: (Math.floor(holdings.USDC * 100) / 100).toFixed(7), capped_by_balance: false };
+    }
     const message = describe(intent.message, pricing, policy.asset);
     const rec = ctx.store.create({ account, rules: rules ?? NO_RULES, sentence: b.sentence, message, model, draft: intent.policy, policy });
     return {
