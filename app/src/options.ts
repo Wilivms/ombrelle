@@ -325,3 +325,11 @@ export function readOffers(res: any, ask: Ask): Offer[] {
     })
     .sort((a: Offer, b: Offer) => (pays ? a.premium - b.premium : b.premium - a.premium));
 }
+
+/** A size typed by hand, or why it isn't one. The network counts in 7 decimals. */
+export function readSize(raw: string): number | string {
+  const v = Number(raw.replace(/[,\s]/g, ""));
+  if (!raw.trim() || !Number.isFinite(v) || v < 0.0001) return "Enter a size above 0.";
+  if (v > 1e6) return "1,000,000 at most.";
+  return Number(v.toFixed(6));
+}

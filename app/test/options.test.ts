@@ -10,6 +10,7 @@ import {
   profit,
   readOffers,
   readPositions,
+  readSize,
   result,
   soldBack,
   strikesFor,
@@ -212,4 +213,12 @@ test("offers: only the signed terms count, whatever the maker writes next to the
   assert.deepEqual(read(offer("c", 1, { instrument: { type: "Put", legs: [2] } }), offer("d", NaN)), []);
   const sell = readOffers({ quotes: [offer("a", 1, { side: 2 }), offer("b", 2, { side: 2 })] }, { ...ask, side: "sell_long" });
   assert.deepEqual(sell.map((o) => o.premium), [2, 1]); // prettier-ignore
+});
+
+test("a size typed by hand: what isn't one is refused, never replaced by the last good one", () => {
+  assert.equal(readSize("1,000"), 1000);
+  assert.equal(readSize(" 0.002 "), 0.002);
+  assert.equal(readSize("1.23456789"), 1.234568);
+  for (const raw of ["", " ", "0", "-5", "abc", "1e-9", "0.00001"]) assert.equal(readSize(raw), "Enter a size above 0.", raw);
+  assert.equal(readSize("2000000"), "1,000,000 at most.");
 });

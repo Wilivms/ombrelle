@@ -33,6 +33,7 @@
 
     <main>
       <p id="offline" class="lay" role="alert" hidden></p>
+      <p id="status" class="vh" role="status"></p>
       <canvas id="beach" aria-hidden="true"></canvas>
       <section id="home">
         <div class="hero">
@@ -47,7 +48,7 @@
             <div class="slot"></div>
             <div class="quick lay">
               <div class="top">
-                <h3>Protect 1,000 XLM below <span id="qk"></span></h3>
+                <h3 aria-level="2">Protect 1,000 XLM below <span id="qk"></span></h3>
                 <span class="mute sm">now <span id="qs"></span></span>
               </div>
               <div class="ladder">
@@ -135,7 +136,7 @@
             <div>
               <div class="lay pay">
                 <div class="row">
-                  <h3 id="payT"></h3>
+                  <h3 id="payT" aria-level="2"></h3>
                   <span class="sm mute" id="payR"></span>
                 </div>
                 <svg id="pay" role="img" aria-label="Result at expiry for each price"></svg>
@@ -145,7 +146,7 @@
                 <div id="chain"></div>
               </div>
             </div>
-            <aside class="lay tick" id="tick" aria-live="polite"></aside>
+            <aside class="lay tick" id="tick"></aside>
           </div>
         </div>
       </section>
@@ -163,7 +164,7 @@
             </div>
             <div class="eg" id="eg"></div>
           </div>
-          <div class="under"><div class="slip lay" id="slip" data-shade aria-live="polite"></div></div>
+          <div class="under"><div class="slip lay" id="slip" data-shade></div></div>
         </div>
         <div class="wrap sec">
           <div class="head">
@@ -182,7 +183,7 @@
             <p class="lead" id="pL"></p>
             <div class="seg sand" id="pW" role="group" aria-label="Whose positions"></div>
           </div>
-          <div class="under"><div class="slip card lay" id="card" data-shade aria-live="polite"></div></div>
+          <div class="under"><div class="slip card lay" id="card" data-shade></div></div>
           <div class="b"><ul class="held lay" id="held"></ul></div>
         </div>
         <div class="wrap sec" id="past"></div>

@@ -8,7 +8,15 @@
       "headers": [
         { "key": "x-content-type-options", "value": "nosniff" },
         { "key": "x-frame-options", "value": "DENY" },
-        { "key": "referrer-policy", "value": "strict-origin-when-cross-origin" }
+        { "key": "referrer-policy", "value": "strict-origin-when-cross-origin" },
+        {
+          "key": "content-security-policy",
+          "value": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com data:; img-src 'self' data: blob: https://stellar.creit.tech https://uni.onekey-asset.com https://scopuly.com; connect-src 'self' https://merry-measured-bulldog.eur-1.aiven.app https://soroban-testnet.stellar.org https://horizon-testnet.stellar.org; frame-src https://albedo.link; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        },
+        {
+          "key": "permissions-policy",
+          "value": "camera=(), microphone=(), geolocation=(), payment=(), publickey-credentials-get=(self), publickey-credentials-create=(self)"
+        }
       ]
     }
   ]

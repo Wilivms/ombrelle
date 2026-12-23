@@ -135,6 +135,7 @@ const keyOf = (f: { asset: Asset; expiry: number }) => `${f.asset}:${f.expiry}`;
 
 function drawFixings() {
   const list = fixings();
+  if (!list.length) return;
   if (!list.some((f) => keyOf(f) === fixing)) fixing = keyOf(list.find((f) => f.asset === "XLM") ?? list[0]);
   $("#fixl").innerHTML = list
     .map(
@@ -257,7 +258,9 @@ export function mountHome() {
   ).join("");
   $("#strike").oninput = (e) => {
     const from = quick.strike;
-    quick.strike = floors()[Number((e.target as HTMLInputElement).value)].strike;
+    const picked = floors()[Number((e.target as HTMLInputElement).value)];
+    if (!picked) return; // prices are still loading
+    quick.strike = picked.strike;
     drawQuick(from);
   };
   $("#qx").onclick = (e) => {

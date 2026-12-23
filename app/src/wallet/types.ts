@@ -41,4 +41,6 @@ export interface AgentDraft {
   agentSigner: string;
   /** the market rule carries this name: it ties the owner's signature to one policy */
   ruleName: string;
+  /** what the owner already signed: filled as it goes, so trying again after a refusal doesn't sign the same rule twice */
+  installed: { rules: Policy["rules"]; txs: string[] };
 }

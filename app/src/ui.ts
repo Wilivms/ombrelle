@@ -7,6 +7,30 @@ export const $$ = <T extends Element = HTMLElement>(selector: string, root: Pare
 ];
 export const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
 
+const painted = new WeakMap<Element, string>();
+/** Write `html` in `el` only when it changed, and leave the keyboard where it was. */
+export function paint(el: HTMLElement, html: string) {
+  if (painted.get(el) === html) return;
+  const at = el.contains(document.activeElement) ? (document.activeElement as HTMLElement) : null;
+  el.innerHTML = html;
+  painted.set(el, html);
+  if (!at || at === el) return;
+  const same = at.id
+    ? `#${at.id}`
+    : Object.entries(at.dataset)
+        .map(([k, v]) => `[data-${k}="${CSS.escape(v!)}"]`)
+        .join("");
+  const next = same && el.querySelector<HTMLElement>(same);
+  if (!next) el.tabIndex = -1;
+  (next || el).focus({ preventScroll: true });
+}
+
+/** Tell a screen reader what just happened. */
+export function tell(text: string) {
+  const el = $("#status");
+  if (el.textContent !== text) el.textContent = text;
+}
+
 /** The parasol mark, seen from above. `lit` gores of eight are drawn: it doubles as the 30 s quote clock. */
 export function parasol(size: number, lit = 8): string {
   const point = (r: number, angle: number) => `${(20 + r * Math.cos(angle)).toFixed(2)} ${(20 + r * Math.sin(angle)).toFixed(2)}`;

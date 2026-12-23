@@ -2,7 +2,7 @@ import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, usd, type Asset } from "../format.ts";
 import { live, type Policy } from "../store.ts";
-import { $, link, parasol, still } from "../ui.ts";
+import { $, link, paint, parasol, still, tell } from "../ui.ts";
 import { refresh, session } from "../wallet/session.ts";
 import { hasAgent, type AgentDraft } from "../wallet/types.ts";
 import { readable } from "./trade.ts";
@@ -37,7 +37,8 @@ interface Answer {
 type State =
   | { name: "start" }
   | { name: "reading" }
-  | { name: "answer"; answer: Answer; sentence: string; error?: string }
+  | { name: "answer"; answer: Answer; draft?: AgentDraft; error?: string }
+  | { name: "failed"; message: string }
   | { name: "signing"; text: string }
   | { name: "on"; message: string; txs: string[] };
 let state: State = { name: "start" };
@@ -53,13 +54,28 @@ const button = (action: string, text: string, ghost = false) =>
 function drawSlip() {
   const el = $("#slip");
   if (state.name === "start")
-    return void (el.innerHTML = `<h3>One sentence, hard limits</h3>${locks(["It can only trade the options you asked for", "It can only pay the market contract, nowhere else", "It stops on the end date, or when you revoke it"])}<p class="mute">Your account's smart contract enforces these limits. The agent's key cannot go around them.</p>`);
+    return paint(
+      el,
+      `<h3 aria-level="2">One sentence, hard limits</h3>${locks(["It can only trade the options you asked for", "It can only pay the market contract, nowhere else", "It stops on the end date, or when you revoke it"])}<p class="mute">Your account's smart contract enforces these limits. The agent's key cannot go around them.</p>`,
+    );
   if (state.name === "reading" || state.name === "signing") {
     const text = state.name === "reading" ? "Reading your sentence" : state.text;
-    return void (el.innerHTML = `<div class="done" style="padding:40px 0"><div class="spin">${parasol(88)}</div><p style="margin-top:18px;font-weight:600" role="status">${esc(text)}</p></div>`);
+    return paint(
+      el,
+      `<div class="done" style="padding:40px 0"><div class="spin">${parasol(88)}</div><p style="margin-top:18px;font-weight:600" role="status">${esc(text)}</p></div>`,
+    );
   }
   if (state.name === "on")
-    return void (el.innerHTML = `<div class="done"><div style="display:grid;place-items:center">${parasol(104)}</div><h3 style="margin-top:18px;font-size:24px">The rule is on</h3><p class="mute" style="margin-bottom:16px">${esc(state.message)} It checks every five minutes, starting now.</p></div>${button("again", "Write another", true)}<p class="note">Signed on-chain: ${state.txs.map((tx) => link(txUrl(tx), tx.slice(0, 6))).join(", ")}</p>`);
+    return paint(
+      el,
+      `<div class="done"><div style="display:grid;place-items:center">${parasol(104)}</div><h3 style="margin-top:18px;font-size:24px">The rule is on</h3><p class="mute" style="margin-bottom:16px">${esc(state.message)} It checks every five minutes, starting now.</p></div>${button("again", "Write another", true)}<p class="note">Signed on-chain: ${state.txs.map((tx) => link(txUrl(tx), tx.slice(0, 6))).join(", ")}</p>`,
+    );
+
+  if (state.name === "failed")
+    return paint(
+      el,
+      `<h3 aria-level="2">The agent didn't answer</h3><p class="err" role="alert" style="margin-top:12px">${esc(state.message)}</p>${button("retry", "Try again")}`,
+    );
 
   const { answer, error } = state;
   const p = answer.policy;
@@ -70,7 +86,10 @@ function drawSlip() {
     const problems = answer.problems?.length
       ? locks([]).replace("</ul>", `${answer.problems.map((x) => `<li><span></span><span>${esc(x)}</span></li>`).join("")}</ul>`)
       : "";
-    return void (el.innerHTML = `<h3>${heading}</h3><p style="margin-bottom:16px">${esc(answer.message)}</p>${problems}${button("edit", "Change the sentence", true)}`);
+    return paint(
+      el,
+      `<h3 aria-level="2">${heading}</h3><p style="margin-bottom:16px">${esc(answer.message)}</p>${problems}${button("edit", "Change the sentence", true)}`,
+    );
   }
   const size = Number(p.size);
   const spot = live.spot[p.asset];
@@ -94,7 +113,10 @@ function drawSlip() {
     : hasAgent(w)
       ? `${button("sign", "Sign with passkey")}<p class="note">${signatures} signatures: what the agent may trade, and where your funds may go.</p>`
       : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
-  el.innerHTML = `<h3>${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`;
+  paint(
+    el,
+    `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,
+  );
 }
 
 async function read() {
@@ -108,12 +130,13 @@ async function read() {
     const account = hasAgent(session.wallet) ? session.wallet.address : undefined;
     const answer = await post<Answer>("/api/agent/intent", { sentence, account });
     if (state !== asked) return;
-    state = { name: "answer", answer, sentence };
+    state = { name: "answer", answer };
   } catch (e) {
     if (state !== asked) return;
-    state = { name: "answer", sentence, answer: { decision: "clarify", message: readable(e) } };
+    state = { name: "failed", message: readable(e) };
   }
   drawSlip();
+  tell(state.name === "failed" ? state.message : state.answer.message);
 }
 
 /** The owner signs the agent's rules on their account, then the policy starts. */
@@ -124,21 +147,20 @@ async function sign() {
   const { policy: p, required_limits, agent_signer, rule_name } = asked.answer;
   if (!p || p.account !== w.address) return read(); // drafted before connecting: read it again for this account
   if (!agent_signer || !rule_name) return;
-  const progress = (text: string) => ((state = { name: "signing", text }), drawSlip());
+  const draft = (asked.draft ??= {
+    asset: p.asset,
+    trades: required_limits!.trades,
+    size: Number(p.size),
+    weeklyBudget: Number(p.max_premium_per_week),
+    end: p.end,
+    agentSigner: agent_signer,
+    ruleName: rule_name,
+    installed: { rules: { market: -1, usdc: -1, xlm: -1 }, txs: [] },
+  });
+  const progress = (text: string) => ((state = { name: "signing", text }), drawSlip(), tell(text));
   try {
     progress("Preparing the limits");
-    const { rules, txs } = await w.installRules(
-      {
-        asset: p.asset,
-        trades: required_limits!.trades,
-        size: Number(p.size),
-        weeklyBudget: Number(p.max_premium_per_week),
-        end: p.end,
-        agentSigner: agent_signer,
-        ruleName: rule_name,
-      },
-      progress,
-    );
+    const { rules, txs } = await w.installRules(draft, progress);
     progress("Starting the agent");
     await post(`/api/agent/policies/${p.id}/activate`, { rules });
     state = { name: "on", message: asked.answer.message, txs };
@@ -168,27 +190,39 @@ function statusOf(p: Policy): { ok: boolean; text: string } {
 }
 
 let stopping = "";
+let stoppingStep = "Revoking";
+/** Rules already taken off, so that trying again after a refusal goes on from there. */
+const removed = new Set<string>();
 function drawPolicies() {
   const card = (p: Policy, own: boolean) => {
     const s = statusOf(p);
     const stop = own
-      ? `<button class="btn ghost" data-stop="${p.id}" ${stopping ? "disabled" : ""}>${stopping === p.id ? "Revoking" : "Revoke"}</button>`
+      ? `<button class="btn ghost" data-stop="${p.id}" ${stopping ? "disabled" : ""}>${stopping === p.id ? stoppingStep : "Revoke"}</button>`
       : "";
     return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, until ${day(p.end, { day: "numeric", month: "long" })}, up to ${usd(p.weeklyBudget)} USDC a week${own ? "" : ". Demo account"}</p>${stop}</li>`;
   };
-  $("#pol").innerHTML = [...session.policies.map((p) => card(p, true)), ...live.policies.map((p) => card(p, false))].join("");
+  paint($("#pol"), [...session.policies.map((p) => card(p, true)), ...live.policies.map((p) => card(p, false))].join(""));
 }
 
-/** Remove the market rule from the account: from then on the agent's key can do nothing there. */
+/** Take the agent's rules off the account: first the right to trade, then the right to pay the market. */
 async function revoke(id: string) {
   const p = session.policies.find((x) => x.id === id);
   if (!p || !hasAgent(session.wallet)) return;
+  const w = session.wallet;
+  const rules = [p.rules.market, p.rules.usdc, p.rules.xlm].filter((r) => r >= 0);
   stopping = id;
-  drawPolicies();
+  $("#polErr").hidden = true;
   try {
-    await session.wallet.removeRule(p.rules.market);
+    for (const [i, rule] of rules.entries()) {
+      stoppingStep = `Signature ${i + 1} of ${rules.length}`;
+      drawPolicies();
+      const key = `${p.account}:${rule}`;
+      if (!removed.has(key)) await w.removeRule(rule);
+      removed.add(key);
+    }
     await post(`/api/agent/policies/${id}/cancel`);
     await refresh();
+    tell("The rule is revoked.");
   } catch (e) {
     alertLine(readable(e));
   }
@@ -219,6 +253,7 @@ export function mountProtect() {
   $("#slip").onclick = async (e) => {
     const action = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
     if (action === "sign") void sign();
+    if (action === "retry") void read();
     if (action === "edit") say().focus();
     if (action === "again") ((state = { name: "start" }), drawSlip(), say().focus());
     if (action === "switch" || action === "connect") {

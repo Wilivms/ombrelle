@@ -12,6 +12,8 @@ export const session = {
   balances: null as Balances | null,
   positions: [] as Position[],
   policies: [] as Policy[],
+  /** an empty list means nothing until the positions were read once */
+  read: "no" as "no" | "failed" | "yes",
 };
 
 const listeners = new Set<() => void>();
@@ -47,11 +49,13 @@ export async function refresh() {
   const { balances } = await import("./chain.ts");
   const [b, positions, policies] = await Promise.all([
     balances(w.address).catch(() => session.balances),
-    loadPositions(w.address).catch(() => session.positions),
+    loadPositions(w.address).catch(() => null),
     w.kind === "passkey" ? loadPolicies(w.address).catch(() => session.policies) : Promise.resolve([]),
   ]);
   if (session.wallet !== w) return; // changed meanwhile
-  Object.assign(session, { balances: b, positions, policies });
+  Object.assign(session, { balances: b, policies });
+  if (positions) Object.assign(session, { positions, read: "yes" });
+  else if (session.read === "no") session.read = "failed"; // otherwise keep the last ones
   announce();
 }
 
@@ -67,9 +71,9 @@ export async function refreshUntil(done: () => boolean) {
   }
 }
 
-export async function restoreSession() {
+export async function restoreSession(triesLeft = 5) {
   const s = saved();
-  if (!s) return;
+  if (!s || session.wallet) return;
   try {
     const w =
       s.kind === "passkey"
@@ -79,6 +83,7 @@ export async function restoreSession() {
     else save(null);
   } catch (e) {
     console.warn("wallet session not restored:", e);
+    if (triesLeft) setTimeout(() => void restoreSession(triesLeft - 1), 10_000); // the network was down: the account is still there
   }
 }
 
@@ -98,7 +103,7 @@ export async function connect(method: Method, progress: Progress) {
     save({ kind: "passkey" });
     await adopt(wallet);
   }
-  if ((session.balances?.USDC ?? 0) < 1) await fund(progress);
+  if (session.balances && session.balances.USDC < 1) await fund(progress);
 }
 
 export async function fund(progress: Progress) {
@@ -115,6 +120,6 @@ export async function fund(progress: Progress) {
 export async function disconnect() {
   await session.wallet?.disconnect().catch(() => {});
   save(null);
-  Object.assign(session, { wallet: null, balances: null, positions: [], policies: [] });
+  Object.assign(session, { wallet: null, balances: null, positions: [], policies: [], read: "no" });
   announce();
 }

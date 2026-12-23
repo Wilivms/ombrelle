@@ -44,6 +44,14 @@ ul {
   padding: 0;
   list-style: none;
 }
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+p {
+  text-wrap: pretty;
+}
 h2 {
   font-weight: 600;
   font-size: clamp(27px, 3vw, 38px);
@@ -183,6 +191,17 @@ td:first-child {
 th:last-child,
 td:last-child {
   padding-right: 0;
+}
+/* a finger needs more than the height of a line */
+.tx,
+.logo {
+  position: relative;
+}
+.tx::after,
+.logo::after {
+  content: "";
+  position: absolute;
+  inset: -10px -6px;
 }
 .tx {
   color: var(--blue);
@@ -1010,7 +1029,7 @@ body[data-p="ledger"] #ledger {
   box-shadow: 0 0 0 3px var(--blue);
 }
 .size button {
-  min-height: 36px;
+  min-height: 40px;
   padding: 0 10px;
   border: 0;
   border-radius: 8px;

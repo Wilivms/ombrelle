@@ -1,4 +1,4 @@
-import { ApiError, post } from "../api.ts";
+import { ApiError, post, Unconfirmed } from "../api.ts";
 import { day, esc, num, price, signed, strike, usd, type Asset } from "../format.ts";
 import {
   bestPrice,
@@ -15,13 +15,14 @@ import {
   strikesFor,
   upperLeg,
   type Position,
+  readSize,
   type Series,
   type Strategy,
 } from "../options.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
-import { $, parasol, segmented, still } from "../ui.ts";
-import { refreshUntil, session } from "../wallet/session.ts";
+import { $, paint, parasol, segmented, still, tell } from "../ui.ts";
+import { refresh, refreshUntil, session } from "../wallet/session.ts";
 import { openWallet } from "./wallet.ts";
 import { showNew } from "./positions.ts";
 
@@ -38,6 +39,9 @@ type Phase =
 
 const t = { asset: "XLM" as Asset, strategy: "protect" as Strategy, expiry: 0, strike: 0, size: 1000 };
 let phase: Phase = { name: "idle" };
+/** What was typed in the size field, while it isn't a size. */
+let badSize: { raw: string; why: string } | null = null;
+const signing = () => phase.name === "signing";
 let clock = 0;
 let hover: number | null = null;
 
@@ -47,12 +51,14 @@ const upper = () => (t.strategy === "bet" ? upperLeg(chain(), t.strike) : undefi
 
 /** Fill the ticket from elsewhere (the hero's quick quote). */
 export function openTicket(o: Partial<typeof t>) {
+  if (signing()) return; // the trade being signed stays on screen
   Object.assign(t, o);
   toIdle();
 }
 function toIdle(error?: string) {
   clearInterval(clock);
   phase = { name: "idle", error };
+  badSize = null;
 }
 /** Keep the ticket on something listed. */
 function settle() {
@@ -177,14 +183,17 @@ function drawTicket() {
   const s = current();
   const best = s && bestPrice(chain(), s, t.strategy);
   if (!s || !best)
-    return void (el.innerHTML = `<h3>No price right now</h3><p class="mute" style="margin-top:8px">No maker is quoting this expiry. Try another date.</p>`);
+    return paint(
+      el,
+      `<h3 aria-level="2">No price right now</h3><p class="mute" style="margin-top:8px">No maker is quoting this expiry. Try another date.</p>`,
+    );
   const k = strike(t.asset, t.strike);
   const title = {
     protect: `Sell at ${k} or better`,
     earn: `Get paid to sell at ${k}`,
     bet: `Gain from ${k} to ${strike(t.asset, upper()?.strike ?? t.strike)}`,
   }[t.strategy];
-  const head = `<h3>${title}</h3><p class="mute">${t.asset} ${LABEL[t.strategy].option}, ${day(t.expiry)} at 08:00 UTC</p>`;
+  const head = `<h3 aria-level="2">${title}</h3><p class="mute">${t.asset} ${LABEL[t.strategy].option}, ${day(t.expiry)} at 08:00 UTC</p>`;
   const error = (text?: string) => (text ? `<p class="err" role="alert">${esc(text)}</p>` : "");
 
   if (phase.name === "idle") {
@@ -192,7 +201,10 @@ function drawTicket() {
     const chips = sizes()
       .map((v) => `<button type="button" data-size="${v}">${num(v)}</button>`)
       .join("");
-    el.innerHTML = `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" value="${t.size}"><span class="mute">${t.asset}</span>${chips}</div>${facts(terms(premium))}${error(phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%">Get quotes</button><p class="note">Indicative best price: ${usd(premium)} USDC, from ${MAKERS[best.index].name}.</p>`;
+    paint(
+      el,
+      `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" ${badSize ? 'aria-invalid="true" ' : ""}value="${esc(badSize?.raw ?? t.size)}"><span class="mute">${t.asset}</span>${chips}</div>${facts(terms(premium))}${error(badSize?.why ?? phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%" ${badSize ? "disabled" : ""}>Get quotes</button><p class="note">Indicative best price: ${usd(premium)} USDC, from ${MAKERS[best.index].name}.</p>`,
+    );
     return;
   }
   if (phase.name === "asking" || phase.name === "quoted") {
@@ -217,14 +229,20 @@ function drawTicket() {
       const short = shortfall(premium);
       actions = `${facts(terms(premium))}${error(q.error ?? short)}<button class="btn" data-do="buy" style="width:100%" ${short ? "disabled" : ""}>${session.wallet ? verb : "Connect to trade"}</button><button class="btn ghost" data-do="back" style="width:100%;margin-top:8px;box-shadow:none">Change the trade</button>`;
     }
-    el.innerHTML = `${head}${status}<div class="race">${lanes}</div>${actions}`;
+    paint(el, `${head}${status}<div class="race">${lanes}</div>${actions}`);
     return;
   }
   if (phase.name === "late") {
-    el.innerHTML = `${head}<p style="margin:18px 0">The quotes expired. Prices move, so makers only sign them for ${QUOTE_SECONDS} seconds.</p><button class="btn" data-do="ask" style="width:100%">Ask again</button><button class="btn ghost" data-do="back" style="width:100%;margin-top:8px;box-shadow:none">Change the trade</button>`;
+    paint(
+      el,
+      `${head}<p style="margin:18px 0">The quotes expired. Prices move, so makers only sign them for ${QUOTE_SECONDS} seconds.</p><button class="btn" data-do="ask" style="width:100%">Ask again</button><button class="btn ghost" data-do="back" style="width:100%;margin-top:8px;box-shadow:none">Change the trade</button>`,
+    );
     return;
   }
-  el.innerHTML = `${head}<div class="done" style="padding:34px 0 40px"><div class="spin">${parasol(88)}</div><p style="margin-top:18px;font-weight:600">${esc(phase.text)}</p></div>`;
+  paint(
+    el,
+    `${head}<div class="done" style="padding:34px 0 40px"><div class="spin">${parasol(88)}</div><p style="margin-top:18px;font-weight:600">${esc(phase.text)}</p></div>`,
+  );
 }
 
 const secondsLeft = (until: number) => Math.max(0, Math.min(QUOTE_SECONDS, Math.floor(until - Date.now() / 1000)));
@@ -238,6 +256,7 @@ async function ask() {
   const asked: Phase = { name: "asking" };
   phase = asked;
   drawTicket();
+  tell("Asking every maker");
   const since = Date.now();
   try {
     const request: Ask = {
@@ -262,6 +281,7 @@ async function ask() {
     }
     phase = { name: "quoted", offers, until: offers[0].until };
     drawTicket();
+    tell(`Best price: ${usd(offers[0].premium)} USDC, from ${offers[0].maker}. Valid for ${QUOTE_SECONDS} seconds.`);
     clearInterval(clock);
     clock = window.setInterval(countDown, 1000);
   } catch (e) {
@@ -277,6 +297,7 @@ function countDown() {
   if (left <= 0) {
     clearInterval(clock);
     phase = { name: "late" };
+    tell("The quotes expired.");
     return drawTicket();
   }
   $("#ck").innerHTML = parasol(44, gores(left));
@@ -293,25 +314,29 @@ async function buy() {
   }
   const winner = quoted.offers[0];
   const wallet = session.wallet;
+  const s = current();
+  if (!s) return; // no longer listed
+  // what is being signed, whatever the page does meanwhile
+  const legs = [s, upper()].filter((x) => x !== undefined);
+  const { asset, strategy, expiry, size } = t;
   clearInterval(clock);
   const progress = (text: string) => {
     phase = { name: "signing", text };
     drawTicket();
+    tell(text);
   };
   try {
     progress("Preparing the trade");
     const prepared = await post("/api/fill/prepare", { taker: wallet.address, quote: winner.quote, signature: winner.signature });
     const tx = await wallet.send(prepared, progress);
-    const up = upper();
-    const s = current()!;
     const position: Position = {
       id: `tx-${tx}`,
-      asset: t.asset,
-      strategy: t.strategy,
-      legs: up ? [s.id, up.id] : [s.id],
-      strikes: up ? [s.strike, up.strike] : [s.strike],
-      expiry: t.expiry,
-      size: t.size,
+      asset,
+      strategy,
+      legs: legs.map((x) => x.id),
+      strikes: legs.map((x) => x.strike),
+      expiry,
+      size,
       premium: winner.premium,
       maker: winner.maker,
       open: true,
@@ -326,7 +351,8 @@ async function buy() {
     void refreshUntil(() => session.positions.some((p) => p.tx === tx && p.open));
   } catch (e) {
     const text = readable(e);
-    if (secondsLeft(quoted.until) > 5) {
+    if (e instanceof Unconfirmed) void refresh();
+    if (secondsLeft(quoted.until) > 5 && !(e instanceof Unconfirmed)) {
       phase = { ...quoted, error: text };
       clock = window.setInterval(countDown, 1000);
     } else toIdle(text);
@@ -353,14 +379,14 @@ export function mountTrade() {
   $("#pay").onpointerleave = () => ((hover = null), drawPayoff());
   $("#chain").onclick = (e) => {
     const row = (e.target as Element).closest<HTMLElement>("tr[data-k]");
-    if (!row || phase.name === "signing") return;
+    if (!row || signing()) return;
     t.strike = Number(row.dataset.k);
     toIdle();
     drawTrade();
   };
   $("#tExp").onclick = (e) => {
     const b = (e.target as Element).closest("button");
-    if (!b || phase.name === "signing") return;
+    if (!b || signing()) return;
     t.expiry = Number(b.dataset.x);
     toIdle();
     drawTrade();
@@ -370,6 +396,7 @@ export function mountTrade() {
     if (!b) return;
     if (b.dataset.size) {
       t.size = Number(b.dataset.size);
+      badSize = null;
       drawTrade();
     }
     if (b.dataset.do === "ask") void ask();
@@ -379,13 +406,15 @@ export function mountTrade() {
   $("#tick").oninput = (e) => {
     const input = e.target as HTMLInputElement;
     if (input.id !== "sz") return;
-    const v = Number(input.value.replace(/[,\s]/g, ""));
-    if (!(v > 0) || v > 1e6) return;
     const { value: raw, selectionStart: caret } = input;
-    t.size = v;
-    drawChain();
-    drawPayoff();
+    const v = readSize(raw);
     toIdle();
+    if (typeof v === "string") badSize = { raw, why: v };
+    else {
+      t.size = v;
+      drawChain();
+      drawPayoff();
+    }
     drawTicket();
     const again = $<HTMLInputElement>("#sz");
     again.value = raw;
@@ -404,6 +433,7 @@ export function drawTrade() {
     ],
     t.asset,
     (v) => {
+      if (signing()) return drawTrade();
       Object.assign(t, { asset: v, size: DEFAULT_SIZE[v], expiry: t.expiry, strike: 0 });
       toIdle();
       drawTrade();
@@ -413,6 +443,7 @@ export function drawTrade() {
     (s) => [s, LABEL[s].name],
   );
   segmented($("#tStrat"), strategies, t.strategy, (v) => {
+    if (signing()) return drawTrade();
     Object.assign(t, { strategy: v, strike: 0 });
     t.size = sizes()[0]; // a covered call is capped by what the account holds
     toIdle();

@@ -30,7 +30,11 @@ mountLedger();
 mountWallet();
 
 startRouter((p) => draw(p, true));
-onUpdate(() => draw(page(), false));
+onUpdate(() => {
+  draw(page(), false);
+  const minutes = Math.floor((Date.now() - live.updatedAt) / 60_000);
+  offline(minutes >= 2 ? `The testnet gateway isn't answering: these prices are ${minutes} minutes old. Trying again.` : "");
+});
 onSession(() => draw(page(), false));
 let width = innerWidth;
 addEventListener("resize", () => {
@@ -41,20 +45,23 @@ addEventListener("resize", () => {
 setInterval(() => page() === "positions" && tickPositions(), 30_000);
 setInterval(() => !document.hidden && void refresh(), 60_000);
 
+function offline(text: string) {
+  const banner = $("#offline");
+  if (banner.textContent !== text) banner.textContent = text;
+  banner.hidden = !text;
+}
 /** The gateway may be out of reach: say so and keep trying. */
 async function boot() {
-  const banner = $("#offline");
   for (;;) {
     try {
       await start();
       break;
     } catch (e) {
-      banner.textContent = `${(e as Error).message} Trying again.`;
-      banner.hidden = false;
+      offline(`${(e as Error).message} Trying again.`);
       await new Promise((r) => setTimeout(r, 5000));
     }
   }
-  banner.hidden = true;
+  offline("");
   document.body.classList.add("loaded");
   draw(page(), true);
   await restoreSession();

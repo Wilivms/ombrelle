@@ -51,7 +51,8 @@ export const live = {
   fixings: [] as Fixing[],
   fills: [] as Fill[],
   policies: [] as Policy[],
-  demo: [] as Position[],
+  /** null until read */
+  demo: null as Position[] | null,
   calibration: null as any,
   custodian: [] as { client: string; address: string; payouts: number; total: number }[],
 };
@@ -92,9 +93,12 @@ async function loadPrices() {
       row.quotes[i] = { bid: Number(s.bid ?? 0), ask: Number(s.ask ?? 0) };
     }
   }
-  if (!byId.size) throw new Error("no maker is quoting");
+  if (!byId.size) throw new Error("No maker is quoting right now.");
   live.series = [...byId.values()];
 }
+
+/** Early exits, kept from the last good answer: without them a trade sold back would look open. */
+let earlyExits: any[] = [];
 
 async function loadLedger() {
   const [status, stats, settlements, positions, exits] = await Promise.all([
@@ -102,7 +106,7 @@ async function loadLedger() {
     get("/api/indexer/stats"),
     get("/api/indexer/settlements?limit=60"),
     get("/api/indexer/positions?limit=200"),
-    get("/api/indexer/exits?limit=1000").catch(() => ({ early_exits: [] })),
+    get("/api/indexer/exits?limit=1000").catch(() => null),
   ]);
   live.makersOnline = status.makers_online;
   for (const m of status.makers) live.makerNames.set(m.address, MAKERS.find((x) => x.id === m.id)?.name ?? m.id);
@@ -117,7 +121,8 @@ async function loadLedger() {
     settledAt: Date.parse(s.settled_at) / 1000,
     tx: s.tx_hash,
   }));
-  const sold = soldBack(positions.positions, exits.early_exits);
+  if (exits) earlyExits = exits.early_exits;
+  const sold = soldBack(positions.positions, earlyExits);
   const fixing = new Map(live.fixings.map((f) => [`${f.asset}:${f.expiry}`, f.price]));
   const payout = (p: any) => {
     if (p.instrument === "CoveredCall") return 0;
@@ -145,14 +150,13 @@ async function loadLedger() {
   }));
 }
 
-/** One account's positions, from the indexer. */
+/** One account's positions, from the indexer. Rejects if a part is missing: without the exits, a sale would read as a total loss. */
 export async function loadPositions(account: string): Promise<Position[]> {
-  const empty = (key: string) => () => ({ [key]: [] });
   const [p, t, r, x] = await Promise.all([
     get(`/api/indexer/positions?account=${account}&limit=200`),
     get(`/api/indexer/tokens?holder=${account}`).catch(() => ({ tokens: null })),
-    get(`/api/indexer/redemptions?holder=${account}`).catch(empty("redemptions")),
-    get("/api/indexer/exits?limit=1000").catch(empty("early_exits")),
+    get(`/api/indexer/redemptions?holder=${account}`),
+    get("/api/indexer/exits?limit=1000"),
   ]);
   const fixings = new Map(live.fixings.map((f) => [`${f.asset}:${f.expiry}`, f.price]));
   return readPositions(
@@ -210,15 +214,20 @@ export async function start() {
   Object.assign(live, { loaded: true, updatedAt: Date.now() });
   void loadSlow().then(announce);
   let round = 0;
-  setInterval(async () => {
-    if (document.hidden) return;
+  let busy = false;
+  const update = async () => {
+    if (document.hidden || busy) return;
+    busy = true;
     round++;
     // prices every 30 s, the rest every 2 min
     const ok = await Promise.all([loadPrices(), ...(round % 4 ? [] : [loadLedger().then(loadSlow)])]).then(
       () => true,
       () => false,
     );
+    busy = false;
     if (ok) live.updatedAt = Date.now();
     announce();
-  }, 30_000);
+  };
+  setInterval(update, 30_000);
+  document.addEventListener("visibilitychange", () => Date.now() - live.updatedAt > 30_000 && void update());
 }

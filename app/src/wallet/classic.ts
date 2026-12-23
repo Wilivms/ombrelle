@@ -2,9 +2,9 @@
 import { StellarWalletsKit } from "@creit.tech/stellar-wallets-kit/sdk";
 import { defaultModules } from "@creit.tech/stellar-wallets-kit/modules/utils";
 import { Networks } from "@creit.tech/stellar-wallets-kit/types";
-import { post } from "../api.ts";
+import { post, submit } from "../api.ts";
 import { PASSPHRASE } from "../config.ts";
-import { confirmed } from "./chain.ts";
+import { landed } from "./chain.ts";
 import type { Wallet } from "./types.ts";
 
 StellarWalletsKit.init({ modules: defaultModules(), network: Networks.TESTNET });
@@ -22,8 +22,7 @@ function wallet(address: string): Wallet {
   /** the wallet signs, the gateway checks and submits */
   const signAndSubmit = async (xdr: string) => {
     const { signedTxXdr } = await StellarWalletsKit.signTransaction(xdr, { networkPassphrase: PASSPHRASE, address });
-    const { hash } = await post<{ hash: string }>("/api/tx/submit", { xdr: signedTxXdr });
-    return confirmed(hash);
+    return (await landed(await submit("/api/tx/submit", { xdr: signedTxXdr }))).hash;
   };
   return {
     kind: "classic",

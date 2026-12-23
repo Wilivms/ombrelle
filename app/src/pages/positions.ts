@@ -4,8 +4,8 @@ import { day, esc, num, price, signed, strike, timeLeft, usd } from "../format.t
 import { closeValue, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
-import { $, $$, link, parasol, segmented } from "../ui.ts";
-import { refreshUntil, session } from "../wallet/session.ts";
+import { $, $$, link, paint, parasol, segmented, tell } from "../ui.ts";
+import { onSession, refreshUntil, session } from "../wallet/session.ts";
 import { readable } from "./trade.ts";
 import { openWallet } from "./wallet.ts";
 
@@ -29,7 +29,7 @@ export function showNew(p: Position) {
 }
 
 function rows(): Position[] {
-  if (view.who === "demo") return live.demo;
+  if (view.who === "demo") return live.demo ?? [];
   const mine = session.positions;
   if (!fresh) return mine;
   if (freshIndexed) return mine;
@@ -101,8 +101,18 @@ function drawCard(p: Position | undefined) {
   const el = $("#card");
   if (!p) {
     const connected = !!session.wallet;
-    el.innerHTML = `<h3>Nothing in the shade yet</h3><p class="mute" style="margin:8px 0 18px">Your next option will show up here, with what it is worth and a way out before expiry.</p><button class="btn" data-do="${connected ? "trade" : "connect"}" style="width:100%">${connected ? "Get quotes" : "Connect"}</button>`;
-    return;
+    const known = view.who === "demo" ? live.demo : session.read === "yes" || !connected;
+    if (!known)
+      return paint(
+        el,
+        view.who === "mine" && session.read === "failed"
+          ? `<h3 aria-level="2">Your positions didn't load</h3><p class="mute" style="margin-top:8px">They are safe on-chain. This page tries again every minute.</p>`
+          : `<h3 aria-level="2">Reading the positions</h3>`,
+      );
+    return paint(
+      el,
+      `<h3 aria-level="2">Nothing in the shade yet</h3><p class="mute" style="margin:8px 0 18px">Your next option will show up here, with what it is worth and a way out before expiry.</p><button class="btn" data-do="${connected ? "trade" : "connect"}" style="width:100%">${connected ? "Get quotes" : "Connect"}</button>`,
+    );
   }
   const close = expired(p) ? null : closeValue(p, live.series);
   const gain = close && close.value > 0 ? result(p, close) : null;
@@ -115,7 +125,10 @@ function drawCard(p: Position | undefined) {
   if (gain !== null)
     facts.push(["Result so far", `<span class="${gain < -5e-5 ? "dn" : gain > 5e-5 ? "up" : ""}">${signed(gain)} USDC</span>`]);
   facts.push(["Time left", timeLeft(p.expiry)]);
-  el.innerHTML = `<h3>${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}</p>`;
+  paint(
+    el,
+    `<h3 aria-level="2">${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}</p>`,
+  );
 }
 
 function actions(p: Position): string {
@@ -136,8 +149,10 @@ const selected = () => rows().find((p) => p.id === view.id);
 const redraw = () => drawCard(selected());
 
 async function askExit(p: Position) {
-  exit = { name: "asking" };
+  const asked: Exit = { name: "asking" };
+  exit = asked;
   redraw();
+  tell("Asking every maker");
   try {
     const request: Ask = {
       instrument: { type: INSTRUMENT[p.strategy], legs: p.legs },
@@ -145,6 +160,7 @@ async function askExit(p: Position) {
       size: p.size.toFixed(7),
     };
     const w = readOffers(await post("/api/rfq", { ...request, taker: session.wallet!.address }), request)[0];
+    if (exit !== asked) return; // another position was picked meanwhile: this price isn't for it
     exit = w
       ? {
           name: "offer",
@@ -156,16 +172,18 @@ async function askExit(p: Position) {
         }
       : { name: "none", error: "No maker is buying it right now. It still settles by itself at expiry." };
   } catch (e) {
+    if (exit !== asked) return;
     exit = { name: "none", error: readable(e) };
   }
   redraw();
+  if (exit.name === "offer") tell(`Best price: ${usd(exit.premium)} USDC, from ${exit.maker}.`);
 }
 
 async function closeNow(p: Position) {
   if (exit.name !== "offer") return;
   if (exit.until < Date.now() / 1000 + 3) return askExit(p); // too old to land: ask for a fresh price first
   const offer = exit;
-  const progress = (text: string) => ((exit = { name: "signing", text }), redraw());
+  const progress = (text: string) => ((exit = { name: "signing", text }), redraw(), tell(text));
   try {
     progress("Preparing");
     const prepared = await post("/api/fill/prepare", {
@@ -187,13 +205,17 @@ async function closeNow(p: Position) {
 
 // ------------------------------------------------------------------ page
 export function mountPositions() {
+  onSession(() => {
+    if (session.wallet) return;
+    fresh = null; // disconnected: nothing of that account stays on screen
+    exit = { name: "none" };
+  });
   $("#held").onclick = (e) => {
     const b = (e.target as Element).closest("button");
     if (!b || exit.name === "signing") return;
     view.id = b.dataset.id!;
     exit = { name: "none" };
     drawPositions();
-    $(`#held [data-id="${view.id}"]`).focus();
   };
   $("#card").onclick = (e) => {
     const action = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
@@ -207,7 +229,6 @@ export function mountPositions() {
 }
 
 export function drawPositions() {
-  if (exit.name !== "none" && exit.name !== "offer") return; // don't disturb a signature
   // real positions of the demo account until the visitor has a wallet
   view.who = view.chosen ?? (session.wallet ? "mine" : "demo");
   segmented(
@@ -218,12 +239,14 @@ export function drawPositions() {
     ],
     view.who,
     (v) => {
+      if (exit.name === "signing") return drawPositions();
       Object.assign(view, { chosen: v, id: "" });
       fresh = null;
       exit = { name: "none" };
       drawPositions();
     },
   );
+  if (exit.name === "signing") return; // the position being closed stays on screen
   const all = rows();
   const open = all.filter((p) => p.open);
   const closed = all.filter((p) => !p.open);
@@ -241,9 +264,9 @@ export function drawPositions() {
         : "Options you buy or sell appear here.";
 
   $("#held").parentElement!.style.display = open.length ? "" : "none";
-  $("#held").innerHTML = open.map(row).join("");
+  paint($("#held"), open.map(row).join(""));
   drawCard(p);
-  $("#past").innerHTML = closed.length ? history(closed) : "";
+  paint($("#past"), closed.length ? history(closed) : "");
 }
 
 function row(p: Position): string {

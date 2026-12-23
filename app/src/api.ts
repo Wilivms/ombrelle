@@ -10,6 +10,15 @@ export class ApiError extends Error {
   }
 }
 
+/** The transaction was sent, and nobody knows yet if it landed. Never say "failed" here: the user would pay twice. */
+export class Unconfirmed extends Error {
+  constructor(hash?: string) {
+    super(
+      `Stellar hasn't confirmed this yet, and it may still go through${hash ? ` (${hash.slice(0, 8)}…)` : ""}. Check your positions before trying again.`,
+    );
+  }
+}
+
 /** Contract error numbers a user can meet, in words. */
 const CONTRACT_ERRORS: [RegExp, string][] = [
   [
@@ -49,3 +58,12 @@ async function request<T>(path: string, init: RequestInit, timeoutMs: number): P
 export const get = <T = any>(path: string) => request<T>(path, {}, 20_000);
 export const post = <T = any>(path: string, body: unknown = {}) =>
   request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }, 120_000);
+
+/** Send a signed transaction. Losing the answer on the way back doesn't mean it wasn't sent. */
+export async function submit(path: string, body: unknown): Promise<string> {
+  try {
+    return (await post<{ hash: string }>(path, body)).hash;
+  } catch (e) {
+    throw e instanceof ApiError && e.status === 0 ? new Unconfirmed() : e;
+  }
+}

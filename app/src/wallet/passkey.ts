@@ -1,9 +1,9 @@
 /** Passkey smart account (Smart Account Kit): no seed phrase, no fees. Every write goes through the gateway's relay. */
 import { Address, StrKey, xdr } from "@stellar/stellar-sdk";
 import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
-import { post } from "../api.ts";
+import { post, submit } from "../api.ts";
 import { CONTRACTS, GATEWAY, PASSPHRASE, RPC_URL, SMART_ACCOUNT } from "../config.ts";
-import { address as addr, authFor, confirmed, i128, invocation, latestLedger, read, u32, u64 } from "./chain.ts";
+import { address as addr, authFor, i128, invocation, landed, latestLedger, u32, u64 } from "./chain.ts";
 import type { AgentDraft, AgentWallet, Prepared, Progress } from "./types.ts";
 
 const kit = new SmartAccountKit({
@@ -20,7 +20,7 @@ const kit = new SmartAccountKit({
 if (kit.relayer)
   kit.relayer.send = async (func, auth) => {
     try {
-      return { success: true, hash: await relay({ func, auth }) };
+      return { success: true, hash: (await relay({ func, auth })).hash };
     } catch (e) {
       return { success: false, error: (e as Error).message };
     }
@@ -62,14 +62,14 @@ function wallet(address: string): AgentWallet {
       progress("Waiting for your passkey");
       const signed = await sign(prepared, address);
       progress("Settling on Stellar");
-      return relay(signed);
+      return (await relay(signed)).hash;
     },
     async fund(progress) {
       progress("Sending you test funds");
       await post("/api/faucet", { address });
     },
     installRules: (draft, progress) => installRules(address, draft, progress),
-    removeRule: (rule) => ownerCall(address, "remove_context_rule", [u32(rule)]),
+    removeRule: (rule) => ownerCall(address, "remove_context_rule", [u32(rule)]).then((r) => r.hash),
     disconnect: () => kit.disconnect(),
   };
 }
@@ -93,16 +93,14 @@ async function sign(p: Prepared, address: string): Promise<Pick<Prepared, "func"
   }
   return { func: p.func, auth };
 }
-async function relay(signed: Pick<Prepared, "func" | "auth">): Promise<string> {
-  const { hash } = await post<{ hash: string }>("/api/relay", signed);
-  return confirmed(hash);
-}
+const relay = async (signed: Pick<Prepared, "func" | "auth">) => landed(await submit("/api/relay", signed));
+
 /**
  * A change to the account itself, signed by its owner. It goes through the kit's admin signing, which checks that the
  * passkey signs exactly this call. The kit normally takes an AssembledTransaction, but the SDK can't assemble one at
  * testnet's current rent (the fee overflows a uint32), so this hands it the same three things without the fee.
  */
-async function ownerCall(account: string, fn: string, args: xdr.ScVal[]): Promise<string> {
+async function ownerCall(account: string, fn: string, args: xdr.ScVal[]) {
   const func = invocation(account, fn, args);
   const prepared = await authFor(func);
   const auth = prepared.auth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
@@ -190,22 +188,21 @@ async function installRules(account: string, d: AgentDraft, progress: Progress) 
       limits: transferLimits(d.size, d.size * ROLLS_PER_WEEK),
     });
 
-  const rules = { market: -1, usdc: -1, xlm: -1 };
-  const txs: string[] = [];
+  const { rules, txs } = d.installed;
   for (const [i, r] of plan.entries()) {
+    if (rules[r.key] >= 0) continue; // signed before an earlier attempt stopped
     progress(
       `Signature ${i + 1} of ${plan.length}: ${r.key === "market" ? "what it may trade" : `where your ${r.key.toUpperCase()} may go`}`,
     );
-    rules[r.key] = Number(await read(account, "get_context_rules_count", [])); // ids are given in order and never reused
-    txs.push(
-      await ownerCall(account, "add_context_rule", [
-        xdr.ScVal.scvVec([symbol("CallContract"), addr(r.target)]),
-        xdr.ScVal.scvString(r.name),
-        u32(validUntil),
-        xdr.ScVal.scvVec([agent]),
-        xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: addr(r.policy), val: r.limits })]),
-      ]),
-    );
+    const { hash, value } = await ownerCall(account, "add_context_rule", [
+      xdr.ScVal.scvVec([symbol("CallContract"), addr(r.target)]),
+      xdr.ScVal.scvString(r.name),
+      u32(validUntil),
+      xdr.ScVal.scvVec([agent]),
+      xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: addr(r.policy), val: r.limits })]),
+    ]);
+    rules[r.key] = Number(value.id); // the id the account gave it: counting the rules is wrong once one was revoked
+    txs.push(hash);
   }
   return { rules, txs };
 }
