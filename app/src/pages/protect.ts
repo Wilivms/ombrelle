@@ -117,7 +117,7 @@ function drawSlip() {
     rows.push(["Earns today", `about ${usd(Number(pricing.weekly_income_usdc))} USDC a week`]);
   const short =
     pricing?.covers === false
-      ? `<p class="err">At today's price this budget buys nothing: you would stay unprotected until prices fall.</p>${button("budget", `Set the budget to ${enough(pricing)} USDC`, true)}`
+      ? `<p class="err">At today's price this budget buys nothing: you would stay unprotected until prices fall.</p>${button("budget", `Set the budget to ${enough(pricing)} USDC`)}<div style="height:10px"></div>`
       : "";
   const what = p.put_strike_pct && p.call_strike_pct ? "puts and covered calls" : p.call_strike_pct ? "covered calls" : "puts";
   const name = p.call_strike_pct && !p.put_strike_pct ? "Sell weekly calls" : "Keep a floor";
@@ -129,9 +129,9 @@ function drawSlip() {
   const w = session.wallet;
   const signatures = answer.required_limits!.trades.length + 1;
   const action = !w
-    ? `${button("connect", "Connect to turn it on")}<p class="note">Worked out on the demo account's balance. Yours is read once you connect.</p>`
+    ? `${button("connect", "Connect to turn it on", !!short)}<p class="note">Worked out on the demo account's balance. Yours is read once you connect.</p>`
     : hasAgent(w)
-      ? `${button("sign", "Sign with passkey")}<p class="note">${signatures} signatures: what the agent may trade, and where your funds may go.</p>`
+      ? `${button("sign", short ? "Sign it as it is" : "Sign with passkey", !!short)}<p class="note">${signatures} signatures: what the agent may trade, and where your funds may go.</p>`
       : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
   paint(
     el,
