@@ -50,7 +50,7 @@ async function ownerCall(fn: string, args: xdr.ScVal[]) {
 
 // 2. draft, rule, activate
 const end = new Date(Date.now() + 10 * 86_400_000).toISOString().slice(0, 10);
-const intent = await api("/api/agent/intent", { sentence: `protect 100 XLM until ${end}, budget 2 USDC per week`, account: ACCOUNT });
+const intent = await api("/api/agent/intent", { sentence: `protect 15 XLM until ${end}, budget 2 USDC per week`, account: ACCOUNT });
 if (intent.body?.decision !== "policy") throw new Error(`intent: ${intent.status} ${JSON.stringify(intent.body).slice(0, 300)}`);
 const id: string = intent.body.policy.id;
 say("draft", { policy: id, rule_name: intent.body.rule_name, message: intent.body.message, covers: intent.body.pricing?.covers });
