@@ -4,7 +4,7 @@ import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
 import { post, submit } from "../api.ts";
 import { CONTRACTS, GATEWAY, PASSPHRASE, RPC_URL, SMART_ACCOUNT } from "../config.ts";
 import { address as addr, authFor, i128, invocation, landed, latestLedger, u32, u64 } from "./chain.ts";
-import type { AgentDraft, AgentWallet, Prepared, Progress } from "./types.ts";
+import type { AgentDraft, AgentLimits, TransferLimits, AgentWallet, Prepared, Progress } from "./types.ts";
 
 const kit = new SmartAccountKit({
   rpcUrl: RPC_URL,
@@ -29,7 +29,6 @@ if (kit.relayer)
 /** The owner's own rule, created with the account: any call, signed by the passkey. */
 const OWNER_RULE = 0;
 const LEDGER_SECONDS = 5;
-const WEEK_LEDGERS = (7 * 86_400) / LEDGER_SECONDS;
 
 /** Back from a stored session, without a prompt. */
 export async function restore(): Promise<AgentWallet | null> {
@@ -131,33 +130,31 @@ const struct = (fields: Record<string, xdr.ScVal>) =>
       .sort()
       .map((k) => new xdr.ScMapEntry({ key: symbol(k), val: fields[k] })),
   );
-const TRADE_BIT = { buy_put: 1, sell_covered_call: 8 } as const;
-/** The agent rolls a policy at most twice a week; one more roll of headroom (agent/src/planner.ts, ruleCaps). */
-const ROLLS_PER_WEEK = 3;
-
-/** Limits of the market_limits policy contract: what the agent may trade, per fill and per week. */
-const marketLimits = (d: AgentDraft) =>
+/** Limits of the market_limits policy contract: what the agent may trade, per fill and per period. */
+const marketLimits = (l: AgentLimits["market_limits"]) =>
   struct({
-    allowed_trades: u32(d.trades.reduce((bits, t) => bits | TRADE_BIT[t], 0)),
-    assets: xdr.ScVal.scvVec([
-      struct({
-        underlying: u32(d.asset === "XLM" ? 0 : 1),
-        max_size_per_fill: i128(d.size),
-        max_size_per_period: i128(d.size * ROLLS_PER_WEEK),
-      }),
-    ]),
-    max_premium_per_fill: i128(d.weeklyBudget),
-    max_premium_per_period: i128(d.weeklyBudget * 2),
-    period_ledgers: u32(WEEK_LEDGERS),
-    max_expiry: u64(d.end + 86_400),
+    allowed_trades: u32(l.allowed_trades),
+    assets: xdr.ScVal.scvVec(
+      l.assets.map((a) =>
+        struct({
+          underlying: u32(a.asset === "XLM" ? 0 : 1),
+          max_size_per_fill: i128(a.max_size_per_fill),
+          max_size_per_period: i128(a.max_size_per_period),
+        }),
+      ),
+    ),
+    max_premium_per_fill: i128(l.max_premium_per_fill),
+    max_premium_per_period: i128(l.max_premium_per_period),
+    period_ledgers: u32(l.period_ledgers),
+    max_expiry: u64(l.max_expiry),
   });
-/** Limits of the transfer_to policy contract: tokens may only go to the market. */
-const transferLimits = (perTransfer: number, perWeek: number) =>
+/** Limits of the transfer_to policy contract: tokens may only go to the market, whatever the server answered. */
+const transferLimits = (l: TransferLimits) =>
   struct({
     to: addr(CONTRACTS.market),
-    max_per_transfer: i128(perTransfer),
-    max_per_period: i128(perWeek),
-    period_ledgers: u32(WEEK_LEDGERS),
+    max_per_transfer: i128(l.max_per_transfer),
+    max_per_period: i128(l.max_per_period),
+    period_ledgers: u32(l.period_ledgers),
   });
 
 /** One signature per contract the agent may touch: the market, and each token it has to pay or lock there. */
@@ -169,23 +166,29 @@ async function installRules(account: string, d: AgentDraft, progress: Progress) 
   ]);
   const validUntil = (await latestLedger()) + Math.ceil((d.end + 86_400 - Date.now() / 1000) / LEDGER_SECONDS);
   const plan: { key: "market" | "usdc" | "xlm"; target: string; name: string; policy: string; limits: xdr.ScVal }[] = [
-    { key: "market", target: CONTRACTS.market, name: d.ruleName, policy: CONTRACTS.marketLimits, limits: marketLimits(d) },
+    {
+      key: "market",
+      target: CONTRACTS.market,
+      name: d.ruleName,
+      policy: CONTRACTS.marketLimits,
+      limits: marketLimits(d.limits.market_limits),
+    },
   ];
-  if (d.trades.includes("buy_put"))
+  if (d.limits.usdc_transfer)
     plan.push({
       key: "usdc",
       target: CONTRACTS.usdc,
       name: "omb-usdc",
       policy: CONTRACTS.transferTo,
-      limits: transferLimits(d.weeklyBudget, d.weeklyBudget * 2),
+      limits: transferLimits(d.limits.usdc_transfer),
     });
-  if (d.trades.includes("sell_covered_call"))
+  if (d.limits.xlm_transfer)
     plan.push({
       key: "xlm",
       target: CONTRACTS.xlm,
       name: "omb-xlm",
       policy: CONTRACTS.transferTo,
-      limits: transferLimits(d.size, d.size * ROLLS_PER_WEEK),
+      limits: transferLimits(d.limits.xlm_transfer),
     });
 
   const { rules, txs } = d.installed;

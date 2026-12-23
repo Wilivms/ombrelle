@@ -930,6 +930,9 @@ body[data-p="ledger"] #ledger {
   color: var(--mute);
   white-space: nowrap;
 }
+#tExp button {
+  padding: 0 10px;
+}
 .tabs button[aria-pressed="true"] {
   color: var(--ink);
   border-color: var(--ink);

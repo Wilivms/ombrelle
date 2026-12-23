@@ -20,6 +20,7 @@ import {
   type AccountRows,
   type Position,
   type Series,
+  spread,
 } from "../src/options.ts";
 
 const DAY = 86_400;
@@ -233,13 +234,18 @@ test("a size typed by hand: what isn't one is refused, never replaced by the las
 });
 
 test("raising the budget rewrites the sentence instead of piling up limits", () => {
-  assert.equal(withBudget("Protect half my XLM until March.", "2.40"), "Protect half my XLM until March, max 2.40 USDC a week");
+  assert.equal(withBudget("Protect half my XLM until March.", "2.40"), "Protect half my XLM until March, max 2.40 USDC in total");
   assert.equal(
     withBudget("Hedge 0.002 BTC until January 31, max 1 USDC a week", "2.40"),
-    "Hedge 0.002 BTC until January 31, max 2.40 USDC a week",
+    "Hedge 0.002 BTC until January 31, max 2.40 USDC in total",
   );
   assert.equal(
     withBudget("Protect 10 XLM, up to 0.5 USDC per week, until March", "3.00"),
-    "Protect 10 XLM, until March, max 3.00 USDC a week",
+    "Protect 10 XLM, until March, max 3.00 USDC in total",
   );
+});
+
+test("spread keeps the first and last dates", () => {
+  assert.deepEqual(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5), [1, 3, 6, 8, 10]);
+  assert.deepEqual(spread([1, 2], 5), [1, 2]);
 });

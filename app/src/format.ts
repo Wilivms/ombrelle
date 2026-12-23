@@ -17,7 +17,7 @@ export const num = (v: number) => v.toLocaleString("en-US", { maximumFractionDig
 const DAY: Intl.DateTimeFormatOptions = { weekday: "short", day: "numeric", month: "short" };
 export const day = (unix: number, o: Intl.DateTimeFormatOptions = DAY) =>
   new Date(unix * 1000).toLocaleDateString("en-GB", { timeZone: "UTC", ...o });
-export const shortDay = (unix: number) => day(unix, { weekday: "short", day: "numeric" });
+export const shortDay = (unix: number) => day(unix, { day: "numeric", month: "short" });
 export const utcTime = (ms: number) => new Date(ms).toISOString().slice(11, 16) + " UTC";
 
 export function timeLeft(unix: number, now = Date.now()): string {

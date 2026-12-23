@@ -1,6 +1,6 @@
 import { CONTRACTS, contractUrl, txUrl } from "../config.ts";
 import { day, esc, price, short, shortDay, strike, usd, utcTime, type Asset } from "../format.ts";
-import { bestPrice, defaultStrike, expiries, MAKERS, strikesFor, type Series } from "../options.ts";
+import { bestPrice, defaultStrike, expiries, MAKERS, strikesFor, type Series, spread } from "../options.ts";
 import { live } from "../store.ts";
 import { $, $$, link, roll, segmented, still } from "../ui.ts";
 import { openTicket } from "./trade.ts";
@@ -67,8 +67,8 @@ function splash(from: number, to: number) {
 }
 
 function drawQuick(from?: number) {
-  const dates = expiries(live.series, "XLM", now());
-  if (!dates.includes(quick.expiry)) quick.expiry = dates[Math.min(2, dates.length - 1)];
+  const dates = spread(expiries(live.series, "XLM", now()), 5);
+  if (!dates.includes(quick.expiry)) quick.expiry = dates[Math.min(1, dates.length - 1)];
   const list = floors();
   if (!list.length) return;
   if (!list.some((s) => s.strike === quick.strike)) quick.strike = defaultStrike(list, "protect", live.spot.XLM)!;
@@ -190,8 +190,8 @@ function drawFixing(animate = true) {
 // ------------------------------------------------------------------ makers' spreads, as beach towels
 const towel = { expiry: 0, strike: 0 };
 function drawTowels() {
-  const dates = expiries(live.series, "XLM", now());
-  if (!dates.includes(towel.expiry)) towel.expiry = dates[Math.min(2, dates.length - 1)];
+  const dates = spread(expiries(live.series, "XLM", now()), 5);
+  if (!dates.includes(towel.expiry)) towel.expiry = dates[Math.min(1, dates.length - 1)];
   const quoted = strikesFor(live.series, "XLM", "protect", towel.expiry).filter((s) => s.quotes.some((q) => q.bid && q.ask));
   const near = [...quoted]
     .sort((a, b) => Math.abs(a.strike - live.spot.XLM) - Math.abs(b.strike - live.spot.XLM))

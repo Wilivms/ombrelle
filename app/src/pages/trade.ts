@@ -1,5 +1,5 @@
 import { ApiError, post, Unconfirmed } from "../api.ts";
-import { day, esc, num, price, signed, strike, usd, type Asset } from "../format.ts";
+import { day, esc, num, price, signed, strike, usd, type Asset, shortDay } from "../format.ts";
 import {
   bestPrice,
   defaultStrike,
@@ -456,7 +456,7 @@ export function drawTrade() {
     bet: `A capped bet on ${t.asset}`,
   }[t.strategy];
   $("#tExp").innerHTML = expiries(live.series, t.asset, Date.now() / 1000)
-    .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === t.expiry}">${day(x)}</button>`)
+    .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === t.expiry}">${shortDay(x)}</button>`)
     .join("");
   drawChain();
   drawPayoff();

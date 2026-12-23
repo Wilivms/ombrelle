@@ -329,14 +329,21 @@ export function readOffers(res: any, ask: Ask): Offer[] {
     .sort((a: Offer, b: Offer) => (pays ? a.premium - b.premium : b.premium - a.premium));
 }
 
-/** The sentence again, with a weekly budget: the one it had is replaced. */
+/** The sentence again, with a total budget: the one it had is replaced. */
 export function withBudget(sentence: string, usdc: string): string {
   const s = sentence
     .trim()
-    .replace(/[\s,]*\b(?:max(?:imum)?|up to|at most)\.?\s+[\d.,]*\d\s*(?:usdc|\$)(?:\s+(?:a|per)\s+week)?/i, "")
+    .replace(
+      /[\s,]*\b(?:max(?:imum)?|up to|at most)\.?\s+[\d.,]*\d\s*(?:usdc|\$)(?:\s+(?:(?:a|per|each)\s+week|in\s+(?:total|all)))?/i,
+      "",
+    )
     .replace(/[.,\s]+$/, "");
-  return `${s}, max ${usdc} USDC a week`;
+  return `${s}, max ${usdc} USDC in total`;
 }
+
+/** At most `n` of the dates, evenly spread from the first to the last. */
+export const spread = (dates: number[], n: number): number[] =>
+  dates.length <= n ? dates : Array.from({ length: n }, (_, i) => dates[Math.round((i * (dates.length - 1)) / (n - 1))]);
 
 /** A size typed by hand, or why it isn't one. The network counts in 7 decimals. */
 export function readSize(raw: string): number | string {

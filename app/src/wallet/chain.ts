@@ -51,7 +51,7 @@ export async function balances(address: string): Promise<Balances> {
 }
 
 export const address = (a: string) => new Address(a).toScVal();
-export const i128 = (units: number) => nativeToScVal(BigInt(Math.ceil(units * 1e7)), { type: "i128" });
+export const i128 = (units: number) => nativeToScVal(BigInt(Math.ceil(Number((units * 1e7).toFixed(3)))), { type: "i128" });
 export const u32 = (n: number) => nativeToScVal(n, { type: "u32" });
 export const u64 = (n: number) => nativeToScVal(BigInt(n), { type: "u64" });
 

@@ -30,12 +30,31 @@ export interface AgentWallet extends Wallet {
 }
 export const hasAgent = (w: Wallet | null): w is AgentWallet => w?.kind === "passkey";
 
-export interface AgentDraft {
-  asset: "XLM" | "BTC";
+/** What a token rule allows: payments to the market contract only. */
+export interface TransferLimits {
+  max_per_transfer: number;
+  max_per_period: number;
+  period_ledgers: number;
+}
+/** The exact limits the owner signs, worked out by the agent (docs/api.md) and shown on screen before signing. */
+export interface AgentLimits {
   /** allowed trades, as the agent names them */
   trades: ("buy_put" | "sell_covered_call")[];
-  size: number;
-  weeklyBudget: number;
+  budget: { kind: "total" | "weekly" };
+  market_limits: {
+    allowed_trades: number;
+    assets: { asset: "XLM" | "BTC"; max_size_per_fill: number; max_size_per_period: number }[];
+    max_premium_per_fill: number;
+    max_premium_per_period: number;
+    period_ledgers: number;
+    max_expiry: number;
+  };
+  usdc_transfer: TransferLimits | null;
+  xlm_transfer: TransferLimits | null;
+}
+
+export interface AgentDraft {
+  limits: AgentLimits;
   /** unix seconds */
   end: number;
   agentSigner: string;

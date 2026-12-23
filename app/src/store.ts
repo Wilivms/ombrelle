@@ -35,7 +35,11 @@ export interface Policy {
   asset: Asset;
   size: number;
   end: number;
-  weeklyBudget: number;
+  budget: number;
+  /** a fixed floor has one budget for its whole life; weekly calls have one per week */
+  budgetKind: "total" | "weekly";
+  /** USD per unit, null without a put */
+  floor: number | null;
   rules: { market: number; usdc: number; xlm: number };
   lastDecision: { kind: string; reason: string } | null;
 }
@@ -181,7 +185,9 @@ export async function loadPolicies(account: string): Promise<Policy[]> {
         asset: p.asset,
         size: Number(p.size),
         end: p.end,
-        weeklyBudget: Number(p.max_premium_per_week),
+        budget: Number(p.max_premium_total ?? p.max_premium_per_week),
+        budgetKind: p.budget_kind,
+        floor: p.floor_usd == null ? null : Number(p.floor_usd),
         rules: p.rules,
         lastDecision: log?.decisions?.[0] ?? null,
       };

@@ -1,18 +1,18 @@
 import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
-import { day, esc, num, price, usd, type Asset } from "../format.ts";
+import { day, esc, num, price, strike, usd, type Asset } from "../format.ts";
 import { withBudget } from "../options.ts";
 import { live, type Policy } from "../store.ts";
 import { $, link, paint, parasol, still, tell } from "../ui.ts";
 import { refresh, session } from "../wallet/session.ts";
-import { hasAgent, type AgentDraft } from "../wallet/types.ts";
+import { hasAgent, type AgentDraft, type AgentLimits } from "../wallet/types.ts";
 import { readable } from "./trade.ts";
 import { openWallet } from "./wallet.ts";
 
 const EXAMPLES = [
   "Protect half my XLM until March",
   "Sell a covered call every week on 10 XLM, 5% above the price",
-  "Hedge 0.002 BTC until January 31, max 1 USDC a week",
+  "I hold 0.002 BTC on an exchange. Protect it until January 31",
 ];
 
 /** The agent's answer to a sentence (POST /api/agent/intent). */
@@ -29,16 +29,22 @@ interface Answer {
     put_strike_pct: number | null;
     call_strike_pct: number | null;
     end: number;
-    max_premium_per_week: string;
   };
+  /** the put that keeps the floor: one strike, one expiry, paid once */
+  protection?: {
+    floor_usd: string;
+    floor_pct_of_spot: string;
+    holds_until: number;
+    total_cost_usdc: string | null;
+    /** days after the last expiry that can be bought today */
+    uncovered: { rule: "tail_put" | "not_covered" } | null;
+  } | null;
   /** what it costs today, from the makers; `covers` is null when nobody could price it */
   pricing?: {
-    weekly_cost_usdc: string | null;
     weekly_income_usdc: string | null;
-    budget_source: "stated" | "default";
     covers: boolean | null;
   };
-  required_limits?: { trades: AgentDraft["trades"] };
+  required_limits?: AgentLimits;
   agent_signer?: string;
   rule_name?: string;
 }
@@ -51,6 +57,20 @@ type State =
   | { name: "on"; message: string; txs: string[] };
 let state: State = { name: "start" };
 const say = () => $<HTMLTextAreaElement>("#say");
+
+const LONG = { day: "numeric", month: "long", year: "numeric" } as const;
+const SHORT = { day: "numeric", month: "long" } as const;
+
+/** The rule in one line, once it is signed. */
+function summary({ policy: p, protection: floor, message }: Answer): string {
+  if (!p) return message;
+  const what = `${num(Number(p.size))} ${p.asset}`;
+  const calls = p.call_strike_pct ? `It sells a covered call on ${what} every week.` : "";
+  const put = floor
+    ? `One put keeps ${what} above ${strike(p.asset, Number(floor.floor_usd))} USD until ${day(floor.holds_until, SHORT)}.`
+    : "";
+  return [put, calls].filter(Boolean).join(" ") || message;
+}
 
 const LOCK = `<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true"><rect x="2" y="9" width="16" height="11" rx="3" fill="#0b2239"/><path d="M6 9V6a4 4 0 018 0v3" fill="none" stroke="#0b2239" stroke-width="2.4"/></svg>`;
 const locks = (lines: string[]) => `<ul class="lock">${lines.map((x) => `<li>${LOCK}<span>${esc(x)}</span></li>`).join("")}</ul>`;
@@ -101,23 +121,38 @@ function drawSlip() {
   }
   const size = Number(p.size);
   const spot = live.spot[p.asset];
-  const pct = (x: number) => `${Math.round(x * 100)} % of the price, ${price(p.asset, spot * x)} today`;
   const rows: [string, string][] = [];
-  if (p.put_strike_pct) rows.push(["Floor", pct(p.put_strike_pct)]);
-  if (p.call_strike_pct) rows.push(["Sells at", pct(p.call_strike_pct)]);
-  rows.push(["Runs until", day(p.end, { day: "numeric", month: "long", year: "numeric" })]);
-  const { pricing } = answer;
-  if (p.put_strike_pct) rows.push(["Weekly budget", `${usd(Number(p.max_premium_per_week))} USDC`]);
-  if (p.put_strike_pct && pricing)
+  const { pricing, protection: floor } = answer;
+  const allowed = answer.required_limits!;
+  const cost = floor?.total_cost_usdc ?? null;
+  if (floor) {
     rows.push([
-      "Costs today",
-      pricing.weekly_cost_usdc === null ? "No price right now" : `about ${usd(Number(pricing.weekly_cost_usdc))} USDC a week`,
+      "Floor",
+      `${strike(p.asset, Number(floor.floor_usd))} USD, ${Math.round(Number(floor.floor_pct_of_spot))} % of today's price`,
     ]);
+    rows.push(["Holds until", day(floor.holds_until, LONG)]);
+    rows.push(["Costs today", cost === null ? "No price right now" : `${usd(Number(cost))} USDC, paid once`]);
+    rows.push(["Budget", `${usd(allowed.market_limits.max_premium_per_period)} USDC in all`]);
+  }
+  if (p.call_strike_pct) {
+    rows.push([
+      "Sells at",
+      `${Math.round(p.call_strike_pct * 100 - 100)} % above, ${price(p.asset, spot * p.call_strike_pct)} today`,
+    ]);
+    rows.push(["Sells calls until", day(p.end, LONG)]);
+  }
   if (p.call_strike_pct && pricing?.weekly_income_usdc)
     rows.push(["Earns today", `about ${usd(Number(pricing.weekly_income_usdc))} USDC a week`]);
+  const gap = floor?.uncovered
+    ? `<p class="mute" style="margin-bottom:14px">${
+        floor.uncovered.rule === "tail_put"
+          ? `Then, to ${day(p.end, SHORT)}: another put at the same floor, if the budget left pays for it.`
+          : `No floor from ${day(floor.holds_until, SHORT)} to ${day(p.end, SHORT)}: no option is listed that late.`
+      }</p>`
+    : "";
   const short =
-    pricing?.covers === false
-      ? `<p class="err">At today's price this budget buys nothing: you would stay unprotected until prices fall.</p>${button("budget", `Set the budget to ${enough(pricing)} USDC`)}<div style="height:10px"></div>`
+    pricing?.covers === false && cost !== null
+      ? `<p class="err">This budget is below today's price: you would stay unprotected until it falls.</p>${button("budget", `Set the budget to ${enough(cost)} USDC`)}<div style="height:10px"></div>`
       : "";
   const what = p.put_strike_pct && p.call_strike_pct ? "puts and covered calls" : p.call_strike_pct ? "covered calls" : "puts";
   const name = p.call_strike_pct && !p.put_strike_pct ? "Sell weekly calls" : "Keep a floor";
@@ -135,12 +170,12 @@ function drawSlip() {
       : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
   paint(
     el,
-    `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${short}${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,
+    `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${gap}${short}${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,
   );
 }
 
-/** A weekly budget that covers today's cost, with 20 % to spare. */
-const enough = (x: { weekly_cost_usdc: string | null }) => (Math.ceil(Number(x.weekly_cost_usdc) * 120) / 100).toFixed(2);
+/** A budget that covers today's cost, with 10 % to spare while you sign. */
+const enough = (cost: string | null) => (Math.ceil(Number(cost) * 110) / 100).toFixed(2);
 
 async function read() {
   const sentence = say().value.trim();
@@ -171,10 +206,7 @@ async function sign() {
   if (!p || p.account !== w.address) return read(); // drafted before connecting: read it again for this account
   if (!agent_signer || !rule_name) return;
   const draft = (asked.draft ??= {
-    asset: p.asset,
-    trades: required_limits!.trades,
-    size: Number(p.size),
-    weeklyBudget: Number(p.max_premium_per_week),
+    limits: required_limits!,
     end: p.end,
     agentSigner: agent_signer,
     ruleName: rule_name,
@@ -186,7 +218,7 @@ async function sign() {
     const { rules, txs } = await w.installRules(draft, progress);
     progress("Starting the agent");
     await post(`/api/agent/policies/${p.id}/activate`, { rules });
-    state = { name: "on", message: asked.answer.message, txs };
+    state = { name: "on", message: summary(asked.answer), txs };
     dispatchEvent(new CustomEvent("ombrelle:open", { detail: 120 }));
     setTimeout(() => void refresh(), 12_000); // its first trade lands within seconds
     await refresh();
@@ -198,19 +230,39 @@ async function sign() {
 
 // ------------------------------------------------------------------ running rules
 const CAP = /^(.)/;
+const ISO = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
 function statusOf(p: Policy): { ok: boolean; text: string } {
   const why = p.lastDecision?.reason ?? "";
   if (p.status === "paused") return { ok: false, text: "Paused" };
   const covered = why.match(/([\d.]+) of ([\d.]+) (\w+) already protected/);
   if (covered) return { ok: true, text: `Covered: ${num(Number(covered[1]))} of ${num(Number(covered[2]))} ${covered[3]}` };
+  const held = why.match(/floor [\d.]+ USD held on ([\d.]+) of ([\d.]+) \w+ until (\d{4}-\d\d-\d\dT[\d:.]+Z)/);
+  if (held)
+    return {
+      ok: true,
+      text: `Floor held until ${day(Date.parse(held[3]) / 1000)}${Number(held[1]) < Number(held[2]) ? `, on ${num(Number(held[1]))} of ${num(Number(held[2]))}` : ""}`,
+    };
+  if (/fixed floor: waiting for the keeper to list/.test(why)) return { ok: false, text: "Waiting for its expiry to be listed" };
+  if (p.lastDecision?.kind === "floor" || p.lastDecision?.kind === "migrated")
+    return { ok: true, text: "Floor chosen, buying the put" };
+  if (p.lastDecision?.kind === "activated") return { ok: true, text: "On, first check within minutes" };
+  if (p.lastDecision?.kind === "cancelled") return { ok: false, text: "Revoked by its owner" };
   const call = why.match(/still open until (\d{4}-\d\d-\d\dT[\d:.]+Z)/);
   if (call) return { ok: true, text: `Call open until ${day(Date.parse(call[1]) / 1000)}` };
   if (p.lastDecision?.kind === "fill") return { ok: true, text: "Just traded" };
-  if (/waiting for the on-chain period budget/.test(why)) return { ok: false, text: "Waiting: this week's limit is used" };
+  if (/waiting for the on-chain period budget/.test(why)) return { ok: false, text: "Waiting: its limit for the period is used" };
   if (p.lastDecision?.kind === "rejected") return { ok: false, text: "Stopped by its own limits" };
   if (p.lastDecision?.kind === "no_quote") return { ok: false, text: "Waiting for a price within budget" };
   if (p.lastDecision?.kind === "refused_price") return { ok: false, text: "Waiting: every bid is too low" };
-  return { ok: true, text: why ? why.replace(CAP, (c) => c.toUpperCase()).slice(0, 90) : "Starting" };
+  return {
+    ok: true,
+    text: why
+      ? why
+          .replace(ISO, (d) => day(Date.parse(d) / 1000))
+          .replace(CAP, (c) => c.toUpperCase())
+          .slice(0, 90)
+      : "Starting",
+  };
 }
 
 let stopping = "";
@@ -223,7 +275,7 @@ function drawPolicies() {
     const stop = own
       ? `<button class="btn ghost" data-stop="${p.id}" ${stopping ? "disabled" : ""}>${stopping === p.id ? stoppingStep : "Revoke"}</button>`
       : "";
-    return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, until ${day(p.end, { day: "numeric", month: "long" })}, up to ${usd(p.weeklyBudget)} USDC a week${own ? "" : ". Demo account"}</p>${stop}</li>`;
+    return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, ${p.floor === null ? "" : `floor ${strike(p.asset, p.floor)} USD, `}until ${day(p.end, SHORT)}${p.floor === null ? "" : `, up to ${usd(p.budget)} USDC ${p.budgetKind === "total" ? "in all" : "a week"}`}${own ? "" : ". Demo account"}</p>${stop}</li>`;
   };
   paint($("#pol"), [...session.policies.map((p) => card(p, true)), ...live.policies.map((p) => card(p, false))].join(""));
 }
@@ -278,8 +330,8 @@ export function mountProtect() {
     const action = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
     if (action === "sign") void sign();
     if (action === "retry") void read();
-    if (action === "budget" && state.name === "answer" && state.answer.pricing) {
-      say().value = withBudget(say().value, enough(state.answer.pricing));
+    if (action === "budget" && state.name === "answer" && state.answer.protection) {
+      say().value = withBudget(say().value, enough(state.answer.protection?.total_cost_usdc ?? null));
       void read();
     }
     if (action === "edit") say().focus();
