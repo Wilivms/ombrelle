@@ -31,7 +31,11 @@ QUOTE_TTL = int(os.environ.get("QUOTE_TTL_SECS", "30"))
 INDEXER = os.environ.get("INDEXER_URL", "http://localhost:8782")
 MAKER_ID = os.environ.get("MAKER_ID", "reference")
 HEDGE_EVERY = int(os.environ.get("HEDGE_INTERVAL_SECS", "300"))
-XLM_EVERY, BTC_EVERY, BOOK_EVERY = 3600, 600, 15
+XLM_EVERY, BTC_EVERY = 3600, 600
+# A background thread keeps the spot and the book fresh, so a quote request normally waits for no network call: the
+# gateway drops a maker after 1.5 s. A request only reads them itself when they are older than the MAX_AGE.
+SPOT_EVERY, SPOT_MAX_AGE = 8, 20
+BOOK_EVERY, BOOK_MAX_AGE = 10, 45
 DATA = Path(__file__).resolve().parents[2] / "data"
 UNDERLYING = {"XLM": 0, "BTC": 1}
 
@@ -92,9 +96,9 @@ class State:
             raise QuoteRejected("model_unavailable", "BTC vol model not loaded")
         return self.btc.vol_at(K, F, expiry, now)
 
-    def spot_of(self, asset: str) -> float:
+    def spot_of(self, asset: str, max_age: float = SPOT_MAX_AGE) -> float:
         v = self.spot.get(asset)
-        if v is None or chain.now() - v[1] > 20:
+        if v is None or chain.now() - v[1] > max_age:
             px = marketdata.oracle_spot(asset, self.dep["oracle_guard"], self.src)
             self.spot[asset] = (px, chain.now())
             return px
@@ -117,8 +121,8 @@ class State:
         self.book.series[sid] = s
         return s
 
-    def refresh_book(self, force: bool = False) -> None:
-        if not force and chain.now() - self.book_at < BOOK_EVERY:
+    def refresh_book(self, force: bool = False, max_age: float = BOOK_MAX_AGE) -> None:
+        if not force and chain.now() - self.book_at < max_age:
             return
         inv = self.http.get(f"{INDEXER}/quoter/inventory", params={"maker": self.maker}).json()
         net, series = {}, dict(self.book.series)
@@ -153,11 +157,6 @@ class State:
                 except Exception as e:  # noqa: BLE001
                     self.errors[name] = str(e)[:300]
                     chain.log("model_refresh_failed", model=name, error=str(e)[:300])
-        try:
-            self.refresh_book()
-            self.errors.pop("book", None)
-        except Exception as e:  # noqa: BLE001
-            self.errors["book"] = str(e)[:300]
         if self.hedger.venues and now - self.hedge_at > HEDGE_EVERY:
             self.hedge_at = now
             for asset in ("XLM", "BTC"):
@@ -173,6 +172,24 @@ class State:
                     chain.log("hedge_failed", asset=asset, error=str(e)[:300])
                     self.hedge_at = now - HEDGE_EVERY + 30  # retry soon
             self.refresh_book(force=True)
+
+    def refresh_inputs(self) -> None:
+        """What every quote needs from the network. One failing input doesn't stop the others."""
+        for name, fn in (
+            ("book", lambda: self.refresh_book(max_age=BOOK_EVERY)),
+            *((f"spot_{a}", lambda a=a: self.spot_of(a, max_age=SPOT_EVERY)) for a in UNDERLYING),
+            *((f"params_{a}", lambda a=a: self.market_params(a)) for a in UNDERLYING),
+        ):
+            try:
+                fn()
+                self.errors.pop(name, None)
+            except Exception as e:  # noqa: BLE001
+                self.errors[name] = str(e)[:300]
+
+    def inputs_loop(self) -> None:
+        while True:
+            self.refresh_inputs()
+            time.sleep(2)
 
     def _load_xlm(self) -> None:
         self.xlm = marketdata.build_xlm_surface(self.src)
@@ -215,7 +232,9 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     app = FastAPI(title=f"Ombrelle maker: {getattr(st, 'name', 'reference')}")
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
     if background:
+        # two threads: loading a model or hedging takes seconds and must not hold the spot and the book back
         threading.Thread(target=st.loop, daemon=True).start()
+        threading.Thread(target=st.inputs_loop, daemon=True).start()
 
     def priced_view(p) -> dict:
         g = p.greeks

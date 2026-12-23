@@ -241,11 +241,6 @@ export function migrateToFixed(store: Store, account: string, now: number): stri
 }
 
 /**
- * Operator repair: restart a fixed floor's expiry choice, keeping its strike. Fills before now no longer count as the
- * floor (they stay and settle as usual) and their premium no longer counts against the total; the on-chain window still
- * counts it. Used once, for the demo account's floors that were fixed before the keeper had listed the long expiries.
- */
-/**
  * Operator: set a fixed floor's total budget (off-chain; the on-chain rule still caps what the account can pay).
  * Never below what the policy has already paid since it became fixed; the strike and the dates do not change.
  */
@@ -261,6 +256,11 @@ export function setTotal(store: Store, id: string, total: number, now: number, w
   return store.get(id)!;
 }
 
+/**
+ * Operator repair: restart a fixed floor's expiry choice, keeping its strike. Fills before now no longer count as the
+ * floor (they stay and settle as usual) and their premium no longer counts against the total; the on-chain window still
+ * counts it. Used once, for the demo account's floors that were fixed before the keeper had listed the long expiries.
+ */
 export function refloor(store: Store, id: string, now: number, why: string) {
   const rec = store.get(id);
   if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");

@@ -89,6 +89,20 @@ test("a maker that does not answer in time is dropped, and skipped while cooling
   assert.equal(calls, 2, "retried after the cooldown");
 });
 
+test("when every maker timed out at once, the next request asks them again instead of waiting out the cooldown", { timeout: 10_000 }, async () => {
+  const [a, b] = ["alpha", "beta"].map(fake);
+  let slow = true;
+  const g = agg(
+    [a, b].map((m) => [m, (r, s) => (slow ? never(r, s) : Promise.resolve(quoteFor(m, 1.0)))]),
+    { timeoutMs: 50, now: () => NOW },
+  );
+  assert.equal((await g.request(req)).winner, null);
+  slow = false;
+  const r = await g.request(req);
+  assert.equal(r.quotes.length, 2);
+  assert.deepEqual(r.dropped, []);
+});
+
 test("a bad signature is dropped and the maker is put on cooldown", async () => {
   const [a, liar] = ["alpha", "liar"].map(fake);
   const other = Keypair.random();

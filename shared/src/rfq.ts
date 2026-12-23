@@ -235,10 +235,14 @@ export class RfqAggregator {
     const makers = this.pick((await this.opts.makers()).filter((m) => m.enabled !== false), t0);
     const dropped: Dropped[] = [];
     const quotes: MakerQuote[] = [];
+    const down = (m: Maker) => (this.health.get(m.id)?.downUntil ?? 0) > t0;
+    // a slow moment can hit every team maker at once: rather than leave the taker without a price, ask them again
+    const own = makers.filter((m) => !m.open);
+    const askAnyway = own.length > 0 && own.every(down);
     await Promise.all(
       makers.map(async (m) => {
         const h = this.health.get(m.id);
-        if (h && h.downUntil > t0) {
+        if (h && down(m) && !(askAnyway && !m.open)) {
           dropped.push({ makerId: m.id, makerName: m.name, kind: "cooling_down", reason: `skipped until ${new Date(h.downUntil).toISOString()} after: ${h.lastError}` });
           return;
         }

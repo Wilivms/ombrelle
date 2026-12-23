@@ -28,7 +28,7 @@ class OfflineState(server.State):
         self.hedger = Hedger([])
         self.spot = {"XLM": (0.113, 1e18)}
 
-    def refresh_book(self, force=False):
+    def refresh_book(self, force=False, max_age=0):
         pass
 
 
@@ -96,3 +96,54 @@ def test_secondary_sides_on_option_tokens(monkeypatch):
     assert digest(M, quote, chain.PASSPHRASE).hex() == out["buy_back"]["digest"]
     r = c.post("/rfq", json={"instrument": inst, "side": "redeem", "size": "100"})
     assert r.status_code == 422
+
+
+class SlowNetwork(server.State):
+    """Counts the network reads a State makes, without a network."""
+
+    def __init__(self):
+        self.reads, self.fail = [], set()
+        self.maker = MAKER
+        self.spot, self.params, self.errors, self.book, self.book_at = {}, {}, {}, Book(), 0.0
+        self.dep, self.src, self.market = {"oracle_guard": M}, MAKER, M
+        self.hedger, self.hedge_wanted = Hedger([]), False
+        self.http = self
+
+    def get(self, url, params=None):
+        self.note("book")
+        return self
+
+    def json(self):
+        return {"net": [], "vault": []}
+
+    def note(self, what):
+        self.reads.append(what)
+        if what in self.fail:
+            raise RuntimeError("503 try again")
+
+
+def test_a_quote_reads_nothing_from_the_network_while_the_background_keeps_up(monkeypatch):
+    st, clock = SlowNetwork(), [1_800_000_000.0]
+    monkeypatch.setattr(chain, "now", lambda: clock[0])
+    monkeypatch.setattr(server.marketdata, "oracle_spot", lambda a, *_: (st.note(f"spot_{a}"), 0.11)[1])
+    monkeypatch.setattr(chain, "read", lambda *_: (st.note("params"), {"min_size": 1})[1])
+
+    def quote_reads():
+        st.reads.clear()
+        st.refresh_book()
+        st.market_params("XLM")
+        st.spot_of("XLM")
+        return list(st.reads)
+
+    for _ in range(100):  # a request can land just before the next background round
+        st.refresh_inputs()
+        clock[0] += 9
+        assert quote_reads() == []
+    # the oracle fails: the last price serves until it is too old, then the request reads it itself
+    st.fail = {"spot_XLM"}
+    st.refresh_inputs()
+    assert "503" in st.errors["spot_XLM"] and "spot_BTC" not in st.errors and "book" not in st.errors
+    assert quote_reads() == []
+    st.fail = set()
+    clock[0] += server.SPOT_MAX_AGE
+    assert quote_reads() == ["spot_XLM"]
