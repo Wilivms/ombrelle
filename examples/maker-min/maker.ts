@@ -64,13 +64,16 @@ const bs = (S: number, K: number, T: number, call: boolean) => {
   const v = VOL * Math.sqrt(T), d1 = Math.log(S / K) / v + v / 2, d2 = d1 - v;
   return call ? S * N(d1) - K * N(d2) : K * N(-d2) - S * N(-d1);
 };
+const seriesById = new Map<number, any>(); // a series never changes: reading it once halves the answer time
 let nonce = BigInt(Date.now()) * 1000n;
 
 async function quote(body: any) {
   const { instrument, side, size, taker = null } = body;
   if (!["Put", "CoveredCall"].includes(instrument?.type) || instrument.legs?.length !== 1) throw ["unsupported_instrument", "Put and CoveredCall only"];
   if (side !== "buy" && side !== "sell") throw ["unsupported_side", "buy and sell only"];
-  const s = await read(d.market, "series", instrument.legs[0]);
+  const id = instrument.legs[0];
+  const s = seriesById.get(id) ?? await read(d.market, "series", id).catch((e) => { throw /Error\(Contract/.test(String(e?.message)) ? ["unknown_series", "not listed"] : e; });
+  seriesById.set(id, s);
   const now = Date.now() / 1000, T = (Number(s.expiry) - now) / 31_557_600;
   if (T * 31_557_600 < 600) throw ["too_close_to_expiry", "less than 10 min left"];
   if ((s.kind === 0) !== (instrument.type === "CoveredCall")) throw ["bad_instrument", "series kind does not match the instrument"];

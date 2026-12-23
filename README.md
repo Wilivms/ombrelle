@@ -8,13 +8,13 @@
 
 **The problem.** If you hold XLM, a 20 % fall costs you 20 %. On bigger coins you would buy a put, which is insurance against a fall. For XLM there is no listed market to do it: Deribit, the largest crypto options exchange, lists [none](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
 
-**What Ombrelle does.** You pick a floor for your XLM. Three market makers send signed prices, the best one wins, and one signature settles the trade on-chain. At expiry the contract reads several oracles and pays you in USDC, with nobody pressing a button. You can also earn a premium by selling a covered call, or type *"protect half my XLM until March"* and let an agent do it, inside limits your own account enforces.
+**What Ombrelle does.** You pick a floor for your XLM. Several market makers send signed prices, the best one wins, and one signature settles the trade on-chain. At expiry the contract reads several oracles and pays you in USDC, with nobody pressing a button. You can also earn a premium by selling a covered call, or type *"protect half my XLM until March"* and let an agent do it, inside limits your own account enforces.
 
 ## For judges: try it in 3 minutes
 Nothing to install, no XLM needed: the network fees are paid for you.
 
 1. **Open [ombrelle.vercel.app](https://ombrelle.vercel.app)** and press *Connect* → *Create an account with a passkey* (Touch ID, Face ID or a security key). You receive 20 XLM and 100 test USDC. Prefer a wallet? Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet.
-2. **Buy protection.** *Trade* → *Get quotes*: three makers answer with signed prices. Take the best one. The *Positions* page opens with your option and its transaction.
+2. **Buy protection.** *Trade* → *Get quotes*: up to four makers answer with signed prices. Take the best one. The *Positions* page opens with your option and its transaction.
 3. **Get out early.** On *Positions*, press *Sell it back before expiry*: the makers bid for your option and you are paid right away.
 4. **Hand it to the agent** (passkey accounts). *Protect* → write a sentence → read the limits it proposes → sign them. It makes its first trade within a minute or so.
 5. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
@@ -311,18 +311,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-353 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+357 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
 | `market`, `oracle_guard`, shared types | `cargo test` | 116 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 157 |
-| Front: option logic, positions | `cd app && npm install && npm test` | 15 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 160 |
+| Front: option logic, positions | `cd app && npm install && npm test` | 16 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks | `cd quoter && PYTHONPATH=src uv run pytest -q` | 46 |
 
-- 3 of the 157 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 160 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 31 January 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 

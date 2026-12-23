@@ -11,6 +11,7 @@ import {
   readOffers,
   readPositions,
   readSize,
+  withBudget,
   result,
   soldBack,
   strikesFor,
@@ -229,4 +230,16 @@ test("a size typed by hand: what isn't one is refused, never replaced by the las
   assert.equal(readSize("1.23456789"), 1.234568);
   for (const raw of ["", " ", "0", "-5", "abc", "1e-9", "0.00001"]) assert.equal(readSize(raw), "Enter a size above 0.", raw);
   assert.equal(readSize("2000000"), "1,000,000 at most.");
+});
+
+test("raising the budget rewrites the sentence instead of piling up limits", () => {
+  assert.equal(withBudget("Protect half my XLM until March.", "2.40"), "Protect half my XLM until March, max 2.40 USDC a week");
+  assert.equal(
+    withBudget("Hedge 0.002 BTC until January 31, max 1 USDC a week", "2.40"),
+    "Hedge 0.002 BTC until January 31, max 2.40 USDC a week",
+  );
+  assert.equal(
+    withBudget("Protect 10 XLM, up to 0.5 USDC per week, until March", "3.00"),
+    "Protect 10 XLM, until March, max 3.00 USDC a week",
+  );
 });

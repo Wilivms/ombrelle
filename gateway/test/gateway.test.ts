@@ -102,6 +102,30 @@ test("rate limit: per IP and per class, 429 with Retry-After, refills over time"
   assert.equal(rl.take("x", "a"), 60);
 });
 
+test("a malformed RFQ stops at the gateway: no maker ever sees it", async () => {
+  const seen: any[] = [];
+  const gw = await gateway({}, { rfq: async (r) => (seen.push(r), { quotes: [] }), seriesLive: async (legs) => legs.every((l) => l < 100) });
+  const good = { instrument: { type: "Put", legs: [7] }, side: "buy", size: "100" };
+  const ask = (over: any) => call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ ...good, ...over }) });
+  for (const bad of [
+    { instrument: { type: "Put", legs: [] } }, // froze our three makers for 30 s
+    { instrument: { type: "Put", legs: [7, 8] } }, { instrument: { type: "CallSpread", legs: [7] } }, { instrument: { type: "CallSpread", legs: [7, 7] } },
+    { instrument: { type: "Put", legs: ["7"] } }, { instrument: { type: "Put", legs: [1.5] } }, { instrument: { type: "Put", legs: [-1] } }, { instrument: { type: "Swap", legs: [7] } },
+    { size: "1e3" }, { size: "0" }, { size: "0.00000001" }, { size: "NaN" }, { size: "Infinity" }, { size: "0x10" }, { size: "9".repeat(40) }, { size: [5] },
+    { taker: "GNOTANADDRESS" }, { taker: 5 },
+    { instrument: { type: "Put", legs: [100] } }, // a series that isn't listed, or has expired
+  ]) assert.equal((await ask(bad)).status, 400, JSON.stringify(bad));
+  assert.equal(seen.length, 0);
+  assert.equal((await ask({ size: 100 })).status, 200);
+  assert.equal((await ask({ instrument: { type: "CallSpread", legs: [7, 8] }, size: "0.0000001", taker: MARKET })).status, 200);
+  assert.deepEqual(seen.map((r) => r.size), ["100", "0.0000001"]);
+});
+
+test("an RFQ still goes through when the series list can't be read", async () => {
+  const gw = await gateway({}, { seriesLive: async () => { throw new Error("indexer down"); } });
+  assert.equal((await call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [7] }, side: "buy", size: "1" }) })).status, 200);
+});
+
 test("body limit: 413 over maxBody, 400 on bad JSON or bad shape", async () => {
   const gw = await gateway();
   const big = JSON.stringify({ instrument: { type: "Put", legs: [1] }, side: "buy", size: "1", pad: "x".repeat(2000) });

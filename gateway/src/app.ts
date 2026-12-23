@@ -25,7 +25,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
-import { TAKER_SIDES } from "../../shared/src/quote.ts";
+import { parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
@@ -58,6 +58,8 @@ export const DEFAULT_MARKET_FNS = ["fill_rfq", "claim", "claim_to", "redeem_long
 export interface Deps {
   fetch: typeof fetch;
   rfq(req: any): Promise<any>;
+  /** are these series listed and not expired? rejects when nobody can tell */
+  seriesLive?(legs: number[]): Promise<boolean>;
   prepareFill(body: any): Promise<any>;
   relay(func: string, auth: string[], invocation: { contract: string; fn: string }): Promise<any>;
   /** deploy a passkey smart account (createContractV2 of the Smart Account Kit WASM), gasless */
@@ -257,9 +259,10 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       if (area === "rfq") {
         limit("rfq", ip);
         const b = await readBody(req, cfg.maxBody);
-        if (!b?.instrument?.type || !Array.isArray(b.instrument.legs) || !(TAKER_SIDES as string[]).includes(b.side) || !(Number(b.size) > 0))
-          throw new HttpError(400, { error: "bad_request", detail: "{ instrument: { type, legs }, side: buy|sell|sell_long|buy_back, size, taker? }" });
-        const rq = { instrument: b.instrument, side: b.side, size: String(b.size), taker: b.taker ?? null };
+        const rq = parseRfq(b);
+        if (typeof rq === "string") throw new HttpError(400, { error: "bad_request", detail: rq });
+        if (deps.seriesLive && !(await deps.seriesLive(rq.instrument.legs).catch(() => true)))
+          throw new HttpError(400, { error: "unknown_series", detail: "This option isn't listed, or it has expired." });
         const res = await deps.rfq(rq);
         if (deps.rfqLog) await deps.rfqLog.add(toRecord(rq, res, Math.floor(deps.now() / 1000))).catch((e) => deps.log("rfq_log_failed", { error: String(e?.message ?? e).slice(0, 200) }));
         return { status: 200, body: res };

@@ -2,7 +2,7 @@
 // maker signature + the request it answers), aggregate several makers, and
 // build the fill_rfq invocation. The HTTP contract is in docs/MAKERS.md.
 import { Address, Keypair, StrKey } from "@stellar/stellar-sdk";
-import { fillArgs, quoteDigest, quoteFromJson, SIDE, takerPays, type InstrumentType, type Quote, type TakerSide } from "./quote.ts";
+import { fillArgs, quoteDigest, quoteFromJson, SIDE, TAKER_SIDES, takerPays, type InstrumentType, type Quote, type TakerSide } from "./quote.ts";
 import type { Invocation } from "./smartaccount.ts";
 import type { Maker } from "./makers.ts";
 
@@ -13,6 +13,26 @@ export interface RfqRequest {
   side: TakerSide; // taker's side
   size: string; // decimal, underlying units
   taker?: string | null;
+}
+
+const LEGS: Record<InstrumentType, number> = { Put: 1, CoveredCall: 1, CallSpread: 2, PutSpread: 2 };
+
+/**
+ * A stranger's request, checked before any maker sees it: a maker that chokes on it would look broken and be
+ * skipped for everybody. Returns the request, or what is wrong with it.
+ */
+export function parseRfq(b: any): (RfqRequest & { taker: string | null }) | string {
+  const { type, legs } = b?.instrument ?? {};
+  if (typeof type !== "string" || !Object.hasOwn(LEGS, type)) return `instrument.type must be one of ${Object.keys(LEGS).join(", ")}`;
+  const n = LEGS[type as InstrumentType];
+  if (!Array.isArray(legs) || legs.length !== n || new Set(legs).size !== n || !legs.every((l) => Number.isInteger(l) && l >= 0 && l <= 0xffffffff))
+    return `${type} takes ${n === 1 ? "one series id" : "two different series ids"} in instrument.legs`;
+  if (!TAKER_SIDES.includes(b.side)) return `side must be one of ${TAKER_SIDES.join(", ")}`;
+  const size = typeof b.size === "number" ? String(b.size) : b.size;
+  if (typeof size !== "string" || !/^\d{1,12}(\.\d{1,7})?$/.test(size) || !(Number(size) > 0)) return "size must be a positive decimal with at most 7 decimals";
+  const taker = b.taker ?? null;
+  if (taker !== null && !(typeof taker === "string" && (StrKey.isValidEd25519PublicKey(taker) || StrKey.isValidContract(taker)))) return "taker must be a G... or C... address";
+  return { instrument: { type: type as InstrumentType, legs }, side: b.side, size, taker };
 }
 
 export interface RfqResponse {
@@ -39,6 +59,8 @@ export async function requestQuote(req: RfqRequest, url = QUOTER_URL, signal?: A
   const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: signal ?? AbortSignal.timeout(15_000) });
   const j: any = await r.json();
   if (r.status === 422 && j.detail?.error) throw new RfqRejected(j.detail.error, j.detail.detail);
+  // the maker is up and says the request is wrong: that must never put it on cooldown
+  if (r.status === 422 || r.status === 400) throw new RfqRejected("bad_request", JSON.stringify(j).slice(0, 160));
   if (!r.ok) throw new Error(`quoter ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return {
     quote: quoteFromJson(j.quote),
@@ -141,7 +163,8 @@ export interface AggregatorOptions {
   random?: () => number;
 }
 
-const fmt = (x: bigint) => (Number(x) / 1e7).toFixed(4);
+/** 4 decimals, or all 7 when that would read as zero. */
+const fmt = (x: bigint) => (Number(x) / 1e7).toFixed(x < 1000n ? 7 : 4);
 
 /**
  * Best first for the taker: a buyer wants the lowest premium, a seller the

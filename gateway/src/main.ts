@@ -222,6 +222,20 @@ async function refillKeeper() {
   }
 }
 
+// Listed series, from the indexer. A miss reads the list again (a series may just have been listed), at most every 3 s.
+let listed: { at: number; expiry: Map<number, number> } = { at: 0, expiry: new Map() };
+async function seriesLive(legs: number[]): Promise<boolean> {
+  const all = () => legs.every((l) => (listed.expiry.get(l) ?? 0) > Date.now() / 1000);
+  if (all()) return true;
+  if (Date.now() - listed.at > 3000) {
+    const r = await fetch(`${indexerUrl}/series?status=live&include_test=1&limit=1000`, { signal: AbortSignal.timeout(3000) });
+    if (!r.ok) throw new Error(`indexer ${r.status}`);
+    const { series } = (await r.json()) as { series: { id: number; expiry: number }[] };
+    listed = { at: Date.now(), expiry: new Map(series.map((s) => [Number(s.id), Number(s.expiry)])) };
+  }
+  return all();
+}
+
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 
 const handler = createGateway(
@@ -255,6 +269,7 @@ const handler = createGateway(
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
     prepareTx: prepareWalletTx,
     submitTx: (tx) => submitWalletTx(tx, feePayer),
+    seriesLive,
     async rfq(req) {
       const a = await agg.request(req);
       const view = (q: any) => ({

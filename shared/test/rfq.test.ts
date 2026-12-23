@@ -1,6 +1,7 @@
 // RFQ aggregator: fan-out, timeouts, invalid quotes, ranking and ties.
 // Makers are in-process fakes with real ed25519 keys; no network.
 import { test } from "node:test";
+import { createServer } from "node:http";
 import assert from "node:assert/strict";
 import { Keypair } from "@stellar/stellar-sdk";
 import { signQuote, type Quote } from "../src/quote.ts";
@@ -136,6 +137,26 @@ test("a priced rejection and a transport error are reported, not thrown", async 
   assert.match(r.why, /dropped: DOWN \(unavailable\), FULL \(rejected series_cap\)/);
   assert.equal(g.health.get("full")!.downUntil, 0);
   assert.ok(g.health.get("down")!.downUntil > NOW);
+});
+
+test("a maker that refuses the request as malformed is healthy: no cooldown, whoever sent the request", async () => {
+  const seen: number[] = [];
+  const server = createServer((_q, res) => {
+    const code = [422, 400, 500][seen.length];
+    seen.push(code);
+    res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify({ detail: [{ type: "too_short", loc: ["body", "instrument", "legs"] }] })); // FastAPI's own shape
+  });
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const a = fake("alpha");
+  a.maker.rfq_url = `http://127.0.0.1:${(server.address() as any).port}`;
+  const g = new RfqAggregator({ market: MARKET, makers: () => [a.maker], now: () => NOW });
+  try {
+    for (const kind of ["rejected", "rejected", "unavailable"]) assert.equal((await g.request(req)).dropped[0].kind, kind);
+  } finally {
+    server.close();
+  }
+  assert.deepEqual(seen, [422, 400, 500]); // it was asked each time: only the crash puts it on cooldown
+  assert.ok(g.health.get("alpha")!.downUntil > NOW);
 });
 
 test("no valid quote: winner is null and the reason lists every maker", async () => {

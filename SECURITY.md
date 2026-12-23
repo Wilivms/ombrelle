@@ -118,6 +118,11 @@ False positives, rejected with evidence:
   - the hosted keeper settled at T+130 s with the complete TWAP, then claimed.
 - Details are in docs/STATUS.md → "Run E".
 
+### Off-chain services, 2026-12-23
+| # | Severity | Where | Finding | Fix |
+|---|---|---|---|---|
+| O1 | Medium | gateway | A malformed RFQ (no series, for example) made every maker answer with an error the aggregator read as an outage. All makers were then skipped for 30 s, for everyone, and a stranger could repeat it. | The gateway checks the request and that the series is live before any maker sees it. A 400 or 422 from a maker never counts as an outage. Tests: `a malformed RFQ stops at the gateway`, `a maker that refuses the request as malformed is healthy`. |
+
 ## Known limitations
 
 - **The admin key is fully trusted.** It is one ed25519 key (`ombrelle-admin`). It can upgrade both contracts, repoint the oracle sources and the market's `oracle_guard`, pause fills, register or rotate maker keys (including the key that spends a maker's vault, by re-registering it), and remove makers. Production would need a multisig or smart account with a timelock on `upgrade`, `set_config` and `register_maker`, plus maker co-signature on key changes.

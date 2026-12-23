@@ -561,6 +561,6 @@ See `docs/architecture.md` → "Divergences from the design".
 1. ~~Front end~~: live on Vercel since 2026-12-22 (top of this file).
 2. ~~Hosting on Aiven~~: done 2026-12-18 (see the top of this file).
 3. ~~BTC settlement with `submit_pyth`~~: done live on 2026-12-17 (rule `pyth_preferred`).
-4. Third-party makers: share `docs/MAKERS.md`; registration stays admin-gated until the bond design (roadmap).
+4. Third-party makers: share `docs/MAKERS.md`; anyone can register with `join_as_maker`. No outside maker has joined yet.
 5. Watch the daily settlements: `curl -s https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements`.
 6. Optional: a passkey (WebAuthn verifier) owner for the demo account, created from the front with Smart Account Kit.

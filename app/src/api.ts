@@ -26,6 +26,8 @@ const CONTRACT_ERRORS: [RegExp, string][] = [
     "Your balance is too low for this trade.",
   ],
   [/quote_invalid|expired/i, "The quote expired. Ask for new ones."],
+  [/rule_still_installed/, "Stellar still shows the rule on your account. Wait a few seconds, then press Revoke again."],
+  [/chain_unreadable/, "Stellar isn't answering. The agent's rule is already off your account; press Revoke again in a moment."],
   [/trustline/i, "Your wallet has no USDC trustline yet. Get test USDC first."],
 ];
 

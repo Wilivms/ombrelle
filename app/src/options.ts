@@ -329,6 +329,15 @@ export function readOffers(res: any, ask: Ask): Offer[] {
     .sort((a: Offer, b: Offer) => (pays ? a.premium - b.premium : b.premium - a.premium));
 }
 
+/** The sentence again, with a weekly budget: the one it had is replaced. */
+export function withBudget(sentence: string, usdc: string): string {
+  const s = sentence
+    .trim()
+    .replace(/[\s,]*\b(?:max(?:imum)?|up to|at most)\.?\s+[\d.,]*\d\s*(?:usdc|\$)(?:\s+(?:a|per)\s+week)?/i, "")
+    .replace(/[.,\s]+$/, "");
+  return `${s}, max ${usdc} USDC a week`;
+}
+
 /** A size typed by hand, or why it isn't one. The network counts in 7 decimals. */
 export function readSize(raw: string): number | string {
   const v = Number(raw.replace(/[,\s]/g, ""));

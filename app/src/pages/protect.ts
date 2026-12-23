@@ -1,6 +1,7 @@
 import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, usd, type Asset } from "../format.ts";
+import { withBudget } from "../options.ts";
 import { live, type Policy } from "../store.ts";
 import { $, link, paint, parasol, still, tell } from "../ui.ts";
 import { refresh, session } from "../wallet/session.ts";
@@ -29,6 +30,13 @@ interface Answer {
     call_strike_pct: number | null;
     end: number;
     max_premium_per_week: string;
+  };
+  /** what it costs today, from the makers; `covers` is null when nobody could price it */
+  pricing?: {
+    weekly_cost_usdc: string | null;
+    weekly_income_usdc: string | null;
+    budget_source: "stated" | "default";
+    covers: boolean | null;
   };
   required_limits?: { trades: AgentDraft["trades"] };
   agent_signer?: string;
@@ -98,7 +106,19 @@ function drawSlip() {
   if (p.put_strike_pct) rows.push(["Floor", pct(p.put_strike_pct)]);
   if (p.call_strike_pct) rows.push(["Sells at", pct(p.call_strike_pct)]);
   rows.push(["Runs until", day(p.end, { day: "numeric", month: "long", year: "numeric" })]);
+  const { pricing } = answer;
   if (p.put_strike_pct) rows.push(["Weekly budget", `${usd(Number(p.max_premium_per_week))} USDC`]);
+  if (p.put_strike_pct && pricing)
+    rows.push([
+      "Costs today",
+      pricing.weekly_cost_usdc === null ? "No price right now" : `about ${usd(Number(pricing.weekly_cost_usdc))} USDC a week`,
+    ]);
+  if (p.call_strike_pct && pricing?.weekly_income_usdc)
+    rows.push(["Earns today", `about ${usd(Number(pricing.weekly_income_usdc))} USDC a week`]);
+  const short =
+    pricing?.covers === false
+      ? `<p class="err">At today's price this budget buys nothing: you would stay unprotected until prices fall.</p>${button("budget", `Set the budget to ${enough(pricing)} USDC`, true)}`
+      : "";
   const what = p.put_strike_pct && p.call_strike_pct ? "puts and covered calls" : p.call_strike_pct ? "covered calls" : "puts";
   const name = p.call_strike_pct && !p.put_strike_pct ? "Sell weekly calls" : "Keep a floor";
   const limits = [`Can only trade ${p.asset} ${what}, up to ${num(size)} ${p.asset} a time`];
@@ -115,9 +135,12 @@ function drawSlip() {
       : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
   paint(
     el,
-    `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,
+    `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${short}${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,
   );
 }
+
+/** A weekly budget that covers today's cost, with 20 % to spare. */
+const enough = (x: { weekly_cost_usdc: string | null }) => (Math.ceil(Number(x.weekly_cost_usdc) * 120) / 100).toFixed(2);
 
 async function read() {
   const sentence = say().value.trim();
@@ -186,6 +209,7 @@ function statusOf(p: Policy): { ok: boolean; text: string } {
   if (/waiting for the on-chain period budget/.test(why)) return { ok: false, text: "Waiting: this week's limit is used" };
   if (p.lastDecision?.kind === "rejected") return { ok: false, text: "Stopped by its own limits" };
   if (p.lastDecision?.kind === "no_quote") return { ok: false, text: "Waiting for a price within budget" };
+  if (p.lastDecision?.kind === "refused_price") return { ok: false, text: "Waiting: every bid is too low" };
   return { ok: true, text: why ? why.replace(CAP, (c) => c.toUpperCase()).slice(0, 90) : "Starting" };
 }
 
@@ -254,6 +278,10 @@ export function mountProtect() {
     const action = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
     if (action === "sign") void sign();
     if (action === "retry") void read();
+    if (action === "budget" && state.name === "answer" && state.answer.pricing) {
+      say().value = withBudget(say().value, enough(state.answer.pricing));
+      void read();
+    }
     if (action === "edit") say().focus();
     if (action === "again") ((state = { name: "start" }), drawSlip(), say().focus());
     if (action === "switch" || action === "connect") {
