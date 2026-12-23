@@ -58,6 +58,8 @@ We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, wi
 
 **It isn't free.** The put costs 1.4 % of the XLM covered per 5 days on average and gave back 39 % of that. So it is made for a period you worry about, not for ever; rolled for seven years, it would have eaten almost everything. Selling a 5 % covered call paid 2.4 % per 5 days for 2.5 % of gains given up: about the same return as holding, with half the swings. Every result, the worst cases and the method: [docs/replay.md](docs/replay.md).
 
+**Why Protect buys one put to the date.** Over 70 days, fourteen rolled 5-day puts kept the first day's floor in 23 % of the falls beyond 10 %; one put to the date always keeps it, premium aside, and cost 13.7 % on average against 24.3 % ([replay](docs/replay.md#why-protect-buys-one-put-to-the-date-not-a-new-one-every-week)).
+
 ## What is different here
 Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 22 December 2026:
 
@@ -207,7 +209,7 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 | **Fixed floor**: "protect half my XLM until March" is one put, 1250 XLM, strike 0.100 USD, to 26 Feb 2027, 12.85 USDC paid once (Mistral won among 3 quotes) | [`792903d8…`](https://stellar.expert/explorer/testnet/tx/792903d8528ec7ea47cd20835c538b3df74e13bccc31b93194400b543cd0defe) |
 | Market horizon raised to 70 days for the long expiries (`set_config`, no WASM change) | [`4f366020…`](https://stellar.expert/explorer/testnet/tx/4f366020a01e312b1e0033e0e397ae2d4e3bec07abacd4d9e985231b6b1fabb8) |
 | "sell a covered call every week…": the agent sells a 1000 XLM covered call | [`e9f349af…`](https://stellar.expert/explorer/testnet/tx/e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9) |
-| Multi-maker, agent: **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
+| Multi-maker, agent (old rolling agent): **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
 | Multi-maker, agent: **Sirocco** wins a BTC put | [`42f48a47…`](https://stellar.expert/explorer/testnet/tx/42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4) |
 
 **Open maker registration (23 December 2026)**

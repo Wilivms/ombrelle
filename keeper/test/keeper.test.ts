@@ -28,7 +28,7 @@ async function run(chain: FakeChain, k: Keeper, from: number, to: number, step =
 }
 
 test("clock is the faked date when FAKE_DAY is set", () => {
-  if (process.env.FAKE_DAY) assert.equal(new Date(NOW * 1000).toISOString().slice(0, 10), process.env.FAKE_DAY);
+  if (process.env.FAKE_DAY) assert.equal(new Date().toISOString().slice(0, 10), process.env.FAKE_DAY); // the real (faked) clock, not the capped NOW
 });
 
 const XLM_SPOT7 = 1_100_000n, BTC_SPOT7 = 440_000_000_000n; // FakeChain spots, 7 dp

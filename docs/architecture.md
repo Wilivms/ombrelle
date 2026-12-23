@@ -23,7 +23,7 @@ The design is adapted to what is actually live on testnet (see `research.md`).
 
 ### market (as built, session 2)
 - **Series** `(underlying ∈ {XLM, BTC}, kind ∈ {Call, Put}, strike, expiry)` in persistent storage, keyed by id and by `(underlying, kind, strike, expiry)`. `list_series` is permissionless and idempotent. It requires all of:
-  - expiry on the grid (08:00 UTC, so weekly Fridays are a subset of the dailies), ≥1 h and ≤35 days ahead;
+  - expiry on the grid (08:00 UTC, so weekly Fridays are a subset of the dailies), ≥1 h and ≤ `max_horizon_secs` ahead (70 days since 2026-12-23, set by `set_config`);
   - strike on the per-asset tick (XLM 0.005 USD, BTC 500 USD);
   - strike within 0.5×–2× of the oracle_guard spot (Reflector CEX, ≤15 min old).
   The keeper lists the grid every day; nothing is hard-coded. `list_test_series` is **TEST MODE**: admin-only, off-grid (e.g. expiry in 5 minutes), flagged `test: true` in storage and in the `series` event.
@@ -137,7 +137,7 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 Text goes to the LLM, which returns a policy JSON matching a schema: `{assets, max_notional, max_premium_per_period, period, side, strategy: protective_put | covered_call_weekly | collar, duration}`. Then:
 1. The app shows the policy.
 2. The user signs with a passkey once, which installs rules A and B.
-3. The executor runs on a schedule. It requests RFQs, picks the best quote, submits `fill_rfq` signed by the agent key under those rules, and rolls at expiry.
+3. The executor runs on a schedule. It requests RFQs, picks the best quote, submits `fill_rfq` signed by the agent key under those rules. A protective put is one put with a fixed strike to the last listed expiry before the end, paid once from a total budget (DECISIONS E19); covered calls are rolled at expiry.
 4. Any limit breach is rejected on-chain. The test suite proves this with a tx hash.
 
 ### Keeper (plain bot)

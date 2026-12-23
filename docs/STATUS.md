@@ -19,7 +19,7 @@ Design and the reasons: `docs/DECISIONS.md` E19. Commits `cbff6e4` … `f183a89`
 - **Demo policies now:** `777e5853` holds its floor to 26 Feb. `a91109df` (1500 XLM to 15 Jan) is unprotected: best quote 6.70 USDC against 6.10 left, and the floor is not lowered. `ceea31d0` (BTC to 10 Jan) holds 42,000 to 27 Dec; the 8 Jan put at 45,000 costs 3.60 USDC against 2.61 left. Its 8–10 Jan tail would also not fit the BTC size cap (0.004, of which 0.002 is used). Not reinstalled again: a refloor resets which fills a policy counts as its own, so `777e5853` would buy a second put.
 - **Checks:** CI green on `ab4fe6c` (run 51342381822); `node scripts/verify.ts` all passed (47 transactions); `npx tsc` clean; agent tests 36/36 on `f183a89`.
 
-**Watch:** team makers sometimes take > 1.5 s on covered-call RFQs and then all three cool down for 30 s together (seen on 28 Dec and 15 Jan calls, not tenor-related). `app/` still installs 7-day rules from `max_premium_per_week` (= the total for a fixed floor), so `budget_enforcement` reads `"weekly"` for accounts the front end onboards until it switches.
+**Watch:** team makers sometimes take > 1.5 s on covered-call RFQs and then all three cool down for 30 s together (seen on 28 Dec and 15 Jan calls, not tenor-related). The front end now signs the exact `required_limits` (`f5ff173`, read back on-chain by the front-end session).
 
 ## RFQ guard deployed, keeper balance, top-ups (2026-12-23, 11:09 UTC)
 - **Review of `5d6eeef`** (gateway refuses malformed/unlisted RFQs, O1): sound, two gaps fixed in `2249f00` with tests that fail on the old code:
