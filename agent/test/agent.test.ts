@@ -8,7 +8,7 @@ import type { IncomingMessage } from "node:http";
 import { FixtureModel } from "../src/llm.ts";
 import { accountRuleLimits, coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
 import { pickBest, plan, ROLL_MIN_TENOR, type SeriesInfo } from "../src/planner.ts";
-import { LIST_UNTIL, migrateToFixed, runPolicy } from "../src/executor.ts";
+import { LIST_UNTIL, LISTING_WAIT, migrateToFixed, refloor, runPolicy } from "../src/executor.ts";
 import { gridExpiries } from "../../shared/src/grid.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
@@ -674,4 +674,53 @@ test("account rule: policies sharing one rule get one window over the longest, p
   // fixed puts: put + tail each; the covered call: one per week left plus one (4 weeks to the end of 14 Jan)
   assert.equal(L.assets[0].max_size_per_period, 1250 * 2 + 1500 * 2 + 1000 * 5);
   assert.equal(L.allowed_trades, 9);
+});
+
+test("fixed floor: right after a deploy it waits for the keeper to list the long expiry instead of fixing a short floor", async () => {
+  // what happened live on 2026-12-23: the agent migrated the demo floors minutes before the keeper listed the
+  // month-end Fridays, and bought puts to 28 Dec
+  const { chain, setNow } = longChain(DEC23);
+  chain.long = false; // only the next 5 days listed so far
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ fixedSince: DEC23 }));
+  const ds = await runPolicy(chain, store, rec);
+  assert.equal(chain.fills.length, 0);
+  assert.match(ds[0].reason, /waiting for the keeper to list 2027-02-26T08:00/);
+  assert.equal(store.get(rec.id)!.policy.floorStrike, undefined, "nothing fixed while waiting");
+  // the keeper lists it: one put to 26 Feb
+  chain.long = true;
+  setNow(DEC23 + 1800);
+  await runPolicy(chain, store, store.get(rec.id)!);
+  assert.equal(chain.fills.length, 1);
+  assert.equal(chain.lastFilled!.expiry, FEB26);
+  // if the listing never comes, it does not wait forever: after LISTING_WAIT it uses what is listed
+  const c2 = longChain(DEC23);
+  c2.chain.long = false;
+  const s2 = await freshStore();
+  const r2 = activeRecord(s2, fixedPolicy({ fixedSince: DEC23 }));
+  c2.setNow(DEC23 + LISTING_WAIT + 60);
+  await runPolicy(c2.chain, s2, r2);
+  assert.equal(c2.chain.fills.length, 1);
+  assert.ok(c2.chain.lastFilled!.expiry < FEB26);
+});
+
+test("refloor (operator): keeps the strike, chooses the expiry again, takes what was paid off the total", async () => {
+  const { chain, setNow, record } = longChain(DEC23);
+  chain.long = false;
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ fixedSince: DEC23 - LISTING_WAIT - 60 })); // past the wait: buys short
+  await runPolicy(chain, store, rec);
+  record(store.decisions(rec.id, 5).find((d) => d.kind === "fill")!.tx!);
+  const paid = chain.fills[0].premium;
+  assert.ok(chain.lastFilled!.expiry < FEB26);
+  chain.long = true;
+  setNow(DEC23 + 600);
+  const r = refloor(store, rec.id, DEC23 + 600, "test");
+  assert.equal(r.policy.floorStrike, 0.098);
+  assert.equal(r.policy.floorExpiry, undefined);
+  assert.ok(Math.abs(r.policy.maxPremiumTotal! - (20 - paid)) < 1e-6);
+  await runPolicy(chain, store, store.get(rec.id)!);
+  assert.equal(chain.fills.length, 2, "the short put is no longer the floor: one put to the last listed expiry");
+  assert.equal(chain.lastFilled!.expiry, FEB26);
+  assert.equal(chain.lastFilled!.strike, 0.098, "same strike");
 });

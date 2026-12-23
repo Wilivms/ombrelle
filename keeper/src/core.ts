@@ -2,7 +2,7 @@
 // goes through the `Chain` interface (real: chain.ts, tests: an in-memory
 // fake), and time is passed in, so the logic is tested over simulated days.
 import { lifetimePass, type LifetimeChain, type LifetimeConfig, type LifetimeReport, type Target } from "./lifetime.ts";
-import { DAY, DEFAULT_LADDERS, gridExpiries, type Ladder, LONG_LADDERS, LONG_TENOR_SECS, listUntil, strikeLadder, underlyingName, type UnderlyingName } from "../../shared/src/grid.ts";
+import { DAY, DEFAULT_LADDERS, GRID_DEFAULTS, gridExpiries, type Ladder, LONG_LADDERS, LONG_TENOR_SECS, listUntil, strikeLadder, underlyingName, type UnderlyingName } from "../../shared/src/grid.ts";
 import { TARGET } from "../../shared/src/runway.ts";
 
 export interface Series {
@@ -107,8 +107,8 @@ export interface KeeperConfig {
 
 export const DEFAULT_CONFIG: KeeperConfig = {
   underlyings: [0, 1],
-  listExpiries: 5,
-  listWeeklies: 4,
+  listExpiries: GRID_DEFAULTS.dailies,
+  listWeeklies: GRID_DEFAULTS.weeklies,
   listUntil: listUntil(TARGET),
   listBudgetPerTick: 12,
   ladders: DEFAULT_LADDERS,

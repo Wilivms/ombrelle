@@ -30,29 +30,31 @@ test("clock is the faked date when FAKE_DAY is set", () => {
 });
 
 const XLM_SPOT7 = 1_100_000n, BTC_SPOT7 = 440_000_000_000n; // FakeChain spots, 7 dp
-/** series the keeper should list at `now`: near expiries on the narrow ladder, far ones on the wide one */
+/** series keys the keeper should list at `now`: near expiries on the narrow ladder, far ones on the wide one */
 function expectedGrid(now: number, cfg = DEFAULT_CONFIG) {
   const exps = gridExpiries(now, { dailies: cfg.listExpiries, weeklies: cfg.listWeeklies, until: cfg.listUntil });
-  const n = (t: number) => {
+  const keys = new Set<string>();
+  for (const t of exps) {
     const L = t - now > LONG_TENOR_SECS ? LONG_LADDERS : DEFAULT_LADDERS;
-    return 2 * (strikeLadder(XLM_SPOT7, L.XLM).length + strikeLadder(BTC_SPOT7, L.BTC).length);
-  };
-  return { exps, count: exps.reduce((a, t) => a + n(t), 0), n };
+    for (const [u, spot, ladder] of [[0, XLM_SPOT7, L.XLM], [1, BTC_SPOT7, L.BTC]] as const)
+      for (const k of strikeLadder(spot, ladder)) for (const kind of [0, 1]) keys.add(`${u}:${kind}:${k}:${t}`);
+  }
+  return { exps, keys, count: keys.size };
 }
+const listedKeys = (chain: FakeChain) => new Set(chain.seriesList.map((s) => `${s.underlying}:${s.kind}:${s.strike}:${s.expiry}`));
 
 test("lists the grid (next 5 days, next 4 Fridays, month-end Fridays) with strike ladders, idempotently", async () => {
   const { chain, k } = setup();
   await k.tick(NOW);
-  const { exps, count } = expectedGrid(NOW);
-  assert.equal(chain.seriesList.length, count);
+  const { exps, keys } = expectedGrid(NOW);
+  assert.deepEqual(listedKeys(chain), keys);
   assert.deepEqual([...new Set(chain.seriesList.map((s) => s.expiry))].sort(), exps);
-  const before = chain.seriesList.length;
   chain.now += 3600;
   await k.tick(chain.now);
-  // an hour later nothing new unless a new expiry entered the grid
+  // an hour later: what was listed stays; new expiries, or an expiry that came within 8 days (finer near ladder), add series
   const later = expectedGrid(chain.now);
-  const added = later.exps.filter((t) => !exps.includes(t)).reduce((a, t) => a + later.n(t), 0);
-  assert.equal(chain.seriesList.length, before + added);
+  assert.deepEqual(listedKeys(chain), new Set([...keys, ...later.keys]));
+  assert.equal(chain.seriesList.length, listedKeys(chain).size, "no duplicates");
 });
 
 test("long expiries: every listed one is 08:00 UTC, the far ones are Fridays, nothing settles after the run ends", () => {

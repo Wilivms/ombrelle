@@ -8,11 +8,19 @@ import type { MakerQuote } from "../../shared/src/rfq.ts";
 import { chooseFloor, floorHorizon, freeAt, periodBudget, pickBest, plan, premiumUsedAt, rollFits, sizeUsedAt, spentLastWeek, type Offer } from "./planner.ts";
 import { isFixed } from "./policy.ts";
 import type { Decision, PolicyRecord, Store } from "./store.ts";
-import { listUntil } from "../../shared/src/grid.ts";
+import { GRID_DEFAULTS, gridExpiries, listUntil } from "../../shared/src/grid.ts";
 import { TARGET } from "../../shared/src/runway.ts";
 
 /** Nothing is bought that expires after the services stop settling (shared/src/grid.ts). */
 export const LIST_UNTIL = listUntil(TARGET);
+/**
+ * A fixed floor waits this long for the keeper to list the expiry its grid will list (right after a deploy the
+ * month-end Fridays can be minutes to an hour away), rather than fixing a shorter floor. After that it uses what is listed.
+ */
+export const LISTING_WAIT = 3 * 3600;
+
+/** The last expiry the keeper's grid lists on or before `last` (null: none). */
+export const gridTarget = (now: number, last: number) => gridExpiries(now, { ...GRID_DEFAULTS, until: last }).at(-1) ?? null;
 
 const fmtSize = (x: number) => x.toFixed(7).replace(/\.?0+$/, "");
 const iso = (t: number) => new Date(t * 1000).toISOString();
@@ -46,6 +54,18 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   const [spot, bal, inst, series, positions] = await Promise.all([
     chain.spot(p.asset), chain.balances(rec.account), chain.installed(rec.account, rec.rules.market), chain.series(p.asset), chain.positions(rec.account),
   ]);
+  // a fixed floor waits for the expiry the grid will list before it fixes or buys anything shorter
+  if (isFixed(p)) {
+    const last = floorHorizon(p.end, inst.maxExpiry, LIST_UNTIL);
+    const want = gridTarget(now, last);
+    const have = Math.max(0, ...series.filter((s) => s.kind === "put" && s.expiry <= last).map((s) => s.expiry));
+    const since = p.fixedSince ?? p.start;
+    if (want !== null && have < want && now - since < LISTING_WAIT) {
+      log({ kind: "skip", reason: `fixed floor: waiting for the keeper to list ${iso(want)} (last listed ${have ? iso(have) : "none"}); a shorter floor is used only after ${iso(since + LISTING_WAIT)}` });
+      store.update(rec.id, { last_run_at: new Date(now * 1000).toISOString() });
+      return out;
+    }
+  }
   // a fixed floor migrated from a rolling policy has no strike yet: it is chosen once, now, and kept
   if (isFixed(p) && p.floorStrike == null) {
     const f = chooseFloor(series, spot, p.putStrikePct!, now, floorHorizon(p.end, inst.maxExpiry, LIST_UNTIL));
@@ -207,4 +227,20 @@ export function migrateToFixed(store: Store, account: string, now: number): stri
     done.push(rec.id);
   }
   return done;
+}
+
+/**
+ * Operator repair: restart a fixed floor's expiry choice, keeping its strike. Fills before now no longer count as the
+ * floor (they stay and settle as usual) and their premium no longer counts against the total; the on-chain window still
+ * counts it. Used once, for the demo account's floors that were fixed before the keeper had listed the long expiries.
+ */
+export function refloor(store: Store, id: string, now: number, why: string) {
+  const rec = store.get(id);
+  if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");
+  const p = rec.policy;
+  const spent = store.decisions(id, 1000).filter((d) => d.kind === "fill" && d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
+  const total = Math.max(0, Math.round(((p.maxPremiumTotal ?? 0) - spent) * 1e7) / 1e7);
+  store.update(id, { policy: { ...p, fixedSince: Math.floor(now), floorExpiry: undefined, maxPremiumTotal: total, maxPremiumPerWeek: total } });
+  store.log({ ts: Math.floor(now), policy: id, kind: "migrated", reason: `floor expiry chosen again (strike ${p.floorStrike} kept): ${why}; ${spent.toFixed(7)} USDC already paid comes off the total, now ${total} USDC; puts already held settle as usual` });
+  return store.get(id)!;
 }

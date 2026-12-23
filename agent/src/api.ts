@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
-import { LIST_UNTIL, runPolicy } from "./executor.ts";
+import { LIST_UNTIL, refloor, runPolicy } from "./executor.ts";
 import { chooseFloor, floorHorizon } from "./planner.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
@@ -223,6 +223,14 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       ctx.store.update(rec.id, { status: "active" });
       ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "activated", reason: "resumed by the operator" });
       ctx.onActivated?.();
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && action === "refloor") {
+      // operator only (not relayed by the gateway, like pause/resume)
+      if (rec.status !== "active" || !isFixed(rec.policy)) throw new HttpError(409, { error: "not an active fixed-floor policy" });
+      const body = await readBody(req);
+      const why = typeof body.reason === "string" ? body.reason.slice(0, 200) : "operator";
+      refloor(ctx.store, rec.id, ctx.chain.now(), why);
       return { status: 200, body: view(ctx.store.get(rec.id)!) };
     }
     if (method === "POST" && action === "run") {

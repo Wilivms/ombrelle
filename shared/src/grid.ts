@@ -52,6 +52,9 @@ export function gridExpiries(nowSecs: number, o: GridOpts): number[] {
   return [...new Set([...daily, ...weekly, ...monthly])].sort((a, b) => a - b);
 }
 
+/** What the keeper keeps listed (keeper DEFAULT_CONFIG listExpiries / listWeeklies). */
+export const GRID_DEFAULTS = { dailies: 5, weeklies: 4 } as const;
+
 /** Last listable expiry for a run that ends at `runUntil` (unix). */
 export const listUntil = (runUntil: number) => runUntil - LIST_MARGIN_SECS;
 
