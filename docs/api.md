@@ -28,8 +28,8 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `POST /api/tx/submit` | classic wallets: `{xdr}` signed → `{kind, hash, status}`. Accepts exactly one operation: a relayable market call (same allow-list as `/api/relay`) or a trustline to Circle testnet USDC for the transaction's own source. Fee bumps and anything else: `403` |
 | `POST /api/faucet` | `{address: G... or C...}` → 20 XLM + 100 test USDC (below) |
 | `POST /api/faucet/trustline` | `{address: G...}` → `{xdr}`: the unsigned USDC `changeTrust` for the wallet to sign |
-| `POST /api/agent/intent` | `{sentence}` → structured policy (LLM) |
-| `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|pause\|cancel>` | protection-agent policies |
+| `POST /api/agent/intent` | `{sentence}` → structured policy (LLM), priced at today's quotes |
+| `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|cancel>` | protection-agent policies. `cancel` is accepted only once the owner removed the policy's rule on-chain; `pause`/`resume` are not public (below) |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
 - **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 12/hour.
@@ -66,7 +66,8 @@ Run both steps end to end with a throwaway key: `node scripts/wallet-smoke.ts --
 ### `GET /api/status`
 Cached 15 s.
 ```json
-{ "ok": true, "time": "2026-12-18T10:35:00.000Z", "market": "C...",
+{ "ok": true, "checks": { "indexer": true, "maker_online": true, "live_series": true, "fee_payer": true }, "services_ok": true,
+  "time": "2026-12-18T10:35:00.000Z", "market": "C...",
   "services": { "gateway": {"ok": true}, "indexer": {"ok": true, "latest_ledger": 6313052, "last_ingest": 1797588917, "latency_ms": 12},
                 "keeper": {"ok": true, "last_tick_age_s": 14}, "agent": {"ok": true, "active_policies": 4, "last_cycle": "..."} },
   "makers_online": "3/3",
@@ -76,9 +77,11 @@ Cached 15 s.
                "error": null, "self_registered": true, "rfq_url": "https://abc.trycloudflare.com", "last_ok_at": "...", "failures": 0, "cooling_down_until": null} ],
   "last_settlement": { "asset": "XLM", "expiry": 1797580800, "price": "0.11730903000000", "rule": "median", "used": [ {"source": "reflector_cex", "price": "...", "ts": 1797580800} ], "rejected": [], "tx_hash": "..." },
   "next_expiry": { "asset": "XLM", "expiry": 1797667200, "expiry_iso": "2026-12-19T08:00:00.000Z", "series": 16 },
-  "runway": { "computed_at": "...", "target": "2027-01-31T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [],
-              "rows": [ { "id": "keeper", "kind": "fee_payer", "account": "G...", "asset": "XLM", "balance": 9959.83, "burn_per_day": 13.39,
-                          "basis": "fees it paid over 72 h (40.17 XLM)", "days": 743.5, "lasts_until": "2028-12-...", "reaches_target": true, "action": null } ] } }
+  "runway": { "computed_at": "...", "target": "2027-01-31T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [], "unknown": [],
+              "rows": [ { "id": "admin", "kind": "fee_payer", "account": "G...", "asset": "XLM", "balance": 31100.97, "burn_per_day": 83.3,
+                          "basis": "fees it paid over 72 h (250 XLM; 11 one-off transactions over 1000 XLM (78166 XLM) not counted)",
+                          "days": 373, "lasts_until": "2028-01-...", "reaches_target": true, "action": null, "state": "ok" } ],
+              "top_ups": [ { "at": "2026-12-23T10:05:00.000Z", "id": "gateway", "ok": true, "tx": "421dc0cc...", "xlm": 10000 } ] } }
 ```
 - `lifetime` (keeper, DECISIONS E12): every code and instance entry the product calls, with:
   - `days_left`;
@@ -91,9 +94,21 @@ Cached 15 s.
                 "contracts": [ { "label": "market code", "id": "c5a9f0e9…", "days_left": 13, "next_step_days": 3, "next_step_cost_xlm": 6028.21,
                                  "rent_per_day_xlm": 2009.4, "done": false, "last_extension_tx": "956c3662…", "alert": null } ] }
   ```
-- `ok` is true when every service is up and the runway reaches the target.
+- `ok` answers one question: **can someone trade right now?** It is true when every trading check passes:
+  - `checks.indexer`: the indexer answers (the site reads series and positions from it);
+  - `checks.maker_online`: at least one of the team's makers answered;
+  - `checks.live_series`: at least one expiry is listed (`"unknown"` when the indexer can't be read);
+  - `checks.fee_payer`: the gateway's fee payer holds ≥ 100 XLM to sponsor fees (`"unknown"` if the runway can't be read yet; unknown does not block `ok`, `false` does).
+- `services_ok` is true when indexer, keeper and agent all answer. The keeper and agent don't block trading, so they don't make `ok` false.
+- `runway` is reported apart and never makes `ok` false.
+- Data that couldn't be read is the string `"unknown"`, never an empty list or `null`: `last_settlement` and `next_expiry` are an object, `null` (there is none) or `"unknown"`.
 - `makers_online` counts the team's makers only. Self-registered makers (`join_as_maker`, DECISIONS E18) are in `makers` with `self_registered: true` and counted in `open_makers`, and they never make `ok` false. Their `online` is the RFQ aggregator's own view, because the gateway never probes a stranger's URL: answered within the last 15 min and not cooling down. A maker that hasn't been asked yet shows `online: false` and `last_ok_at: null`.
-- Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn. Fee payers short of the target or under 1000 XLM are topped up by friendbot daily; anything else short is listed in `manual_refills` with the account to refill. Same table from the CLI: `node scripts/runway.ts`.
+- Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM, self-registered makers of ours included), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn.
+  - Fee payers short of the target or under 1000 XLM are topped up by friendbot daily. Each attempt is recorded in `top_ups` (time, tx or error).
+  - `state`: `ok` (reaches the target), `auto` (short, refilled automatically), `short` (needs a human: also listed in `manual_refills`; an automatic top-up that failed lands here), `unknown` (couldn't be read: `balance` and `reaches_target` are `null`, `basis` starts with `unknown:`, also listed in `unknown`).
+  - `runway.ok`: `true` (nothing needs a human), `false` (something is `short`), `null` (something is `unknown`).
+  - A fee payer's burn is the fees it paid over 72 h / 3, **without single transactions over 1,000 XLM** (contract uploads, upgrades, manual code extensions: one-offs, listed in `basis`). The keeper keeps them, because its large fees are its planned rent steps.
+  - Same table from the CLI: `node scripts/runway.ts`.
 
 The sections below describe each service's own API (local ports in development).
 
@@ -176,7 +191,7 @@ Field notes:
 Returns one position object, or 404.
 
 ### `GET /settlements`
-Query parameters: `asset`, `limit`, `include_test=1`. Results are newest expiry first.
+Query parameters: `asset`, `limit`, `include_test=1`. Results are newest expiry first. Test-mode expiries are excluded before `limit` is applied, so `?limit=1` is the latest real settlement even when newer test ones exist.
 ```json
 { "settlements": [ {
   "asset": "XLM", "expiry": 1797459600, "expiry_iso": "2026-12-16T22:20:00.000Z",
@@ -373,8 +388,14 @@ The response depends on `decision`:
     "required_limits": { "trades": ["buy_put"], "asset": "XLM", "maxExpiry": 1803945599, "premiumPerWeek": 1.42 },
     "installed_limits": { "allowedTrades": 9, "assets": [ { "asset": "XLM", "maxSizePerFill": 2000, "maxSizePerPeriod": 5000 } ],
                           "maxPremiumPerFill": 20, "maxPremiumPerPeriod": 50, "periodLedgers": 120960, "maxExpiry": 1800058762 },
-    "coverage_problems": [] }
+    "coverage_problems": [],
+    "pricing": { "quoted_at": "...", "budget_per_week_usdc": "1.4200000", "budget_source": "default", "covers": false,
+                 "weekly_cost_usdc": "2.1984811", "weekly_income_usdc": null, "first_purchase_usdc": "1.9578864",
+                 "legs": [ { "side": "buy", "type": "Put", "size": "1250.0000000", "series": 44, "expiry_iso": "...", "maker": "Mistral",
+                             "premium_usdc": "1.9578864", "per_week_usdc": "2.1984811" } ] } }
   ```
+  - `message` is the model's sentence, corrected if it claimed there was no budget, followed by facts from code: the weekly budget (and that it is the default, 1 % of the protected value, when the user gave none) and whether today's prices fit in it. For example: "… Budget: 1.42 USDC a week, the default (1 % of the protected value); give me a number to change it. At today's prices the protection costs about 2.20 USDC a week (first purchase 1.96 USDC): the budget does not cover it, so the agent would buy nothing until prices fall or you raise the budget."
+  - `pricing` prices the legs the executor would trade now (same planner, every maker quoted). `covers`: `true` the budget covers the first purchase and the weekly cost, `false` it doesn't, `null` no price right now. `weekly_income_usdc` is what a covered call would earn (collar, covered calls).
   - `draft` is the model's raw output.
   - `policy` is what the code validated and resolved, e.g. a fraction of holdings turned into a size.
   - `coverage_problems` is non-empty when the on-chain rule does not allow the policy. The owner must first install or extend the rules (a passkey signature in the front).
@@ -394,12 +415,20 @@ Policy rules:
 - The executor never picks an expiry past min(`end`, on-chain `max_expiry`).
 
 ### `POST /policies/:id/activate`
-- Moves a `draft` or `paused` policy to `active`, runs it at once and returns the policy object.
+- Moves a `draft` policy to `active`, runs it at once and returns the policy object. Any other status: **409**.
 - Body for a draft on a passkey account: `{ "rules": { "market": 4, "usdc": 5 } }`, the ids of the rules the owner just signed. **409** `rule_not_for_this_policy` if the market rule's name is not this policy's `rule_name`, so nobody can activate a policy on someone else's account.
 - **409** `{ "error": "onchain_limits_missing", "problems": [...], "required_limits": {...} }` if the account's rule A does not cover the policy.
 
-### `POST /policies/:id/pause`, `POST /policies/:id/cancel`
-Stop the executor for this policy. Open positions are not closed: they settle at their expiry.
+### `POST /policies/:id/cancel`
+Policy ids are public, so a cancel proves nothing by itself: it is accepted only once the policy's market rule is gone from the account on-chain. The owner removes it first (`remove_context_rule`, a passkey signature through `/api/relay`), then calls cancel. Open positions are not closed: they settle at their expiry.
+- `200`: the policy, `status: "cancelled"` (again: same answer).
+- **409** `rule_still_installed`: the rule is still on the account. The agent re-reads it for up to 20 s first, to allow for RPC lag.
+- **409** `nothing_to_cancel`: a draft (no rule on the account, it never trades).
+- **503** `chain_unreadable`: the account's rules couldn't be read; never taken as "removed".
+- The executor also cancels a policy by itself when its rule has disappeared (decision `cancelled`).
+
+### `POST /policies/:id/pause`, `POST /policies/:id/resume` (operator only)
+Not relayed by the gateway: the agent accepts them with the internal token only. `pause` stops an `active` policy; `resume` restarts a `paused` one if the on-chain rule still covers it.
 
 ### `POST /policies/:id/run`
 Runs one executor cycle now, for an `active` policy. Returns `{ "decisions": [Decision...] }`.
@@ -432,8 +461,9 @@ Every candidate series is quoted by every maker through the shared aggregator ([
 - `skip`: nothing to do, with the reason.
 - `no_quote`: every quote was refused or over budget.
 - `rejected`: the smart-account policy refused the fill on-chain.
+- `refused_price`: a covered call was not sold because every bid was under 70 % of the reference model's value (mid × size, from the reference maker's `/surface`), or the model value couldn't be read. The reason lists each series, bid, maker and model value.
 - `error`
-- `activated`, `paused`, `ended`
+- `activated`, `paused`, `cancelled`, `ended`
 
 ### `GET /health`
 ```json
