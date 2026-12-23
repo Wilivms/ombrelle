@@ -85,10 +85,20 @@ export function chooseFloor(series: SeriesInfo[], spot: number, pct: number, now
   return null;
 }
 
-/** The series a fixed floor buys now: the put at exactly `strike` with the last listed expiry on or before `last`. */
+/**
+ * The series a fixed floor buys now: on the last listed expiry on or before `last`, the put at `strike`, or else the
+ * lowest listed strike above it (far expiries are listed on a coarser ladder: BTC 5,000 USD steps against 500 near
+ * expiry). The floor can only go up this way, and the protection keeps its date: a shorter put at the exact strike
+ * is never chosen over the expiry the policy asked for.
+ */
 export function floorSeries(series: SeriesInfo[], strike: number, now: number, last: number): SeriesInfo | null {
-  const c = series.filter((s) => s.kind === "put" && Math.abs(s.strike - strike) < EPS && s.expiry >= now + MIN_TENOR && s.expiry <= last);
-  return c.sort((a, b) => b.expiry - a.expiry)[0] ?? null;
+  const puts = series.filter((s) => s.kind === "put" && s.expiry >= now + MIN_TENOR && s.expiry <= last);
+  const expiries = [...new Set(puts.map((s) => s.expiry))].sort((a, b) => b - a);
+  for (const e of expiries) {
+    const c = puts.filter((s) => s.expiry === e && s.strike >= strike - EPS).sort((a, b) => a.strike - b.strike);
+    if (c.length) return c[0];
+  }
+  return null;
 }
 
 function eligibleExpiries(inp: PlanInput): number[] {
@@ -139,8 +149,11 @@ export function plan(inp: PlanInput): Plan {
       else {
         const s = floorSeries(inp.series, K, now, last);
         const size = Math.min(need, inp.maxSizePerFill);
-        if (!s) skipped.push(`puts: no listed put at the floor strike ${K} USD expiring by ${iso(last)}; the floor is never lowered, so nothing is bought`);
-        else legs.push({ side: "buy", type: "Put", size, candidates: [s], fixed: true, reason: `fixed floor: ${size} of ${need} unprotected ${p.asset} (target ${p.size}) at ${K} USD until ${iso(s.expiry)}` });
+        if (!s) skipped.push(`puts: no listed put at or above the floor strike ${K} USD expiring by ${iso(last)}; the floor is never lowered, so nothing is bought`);
+        else {
+          const at = Math.abs(s.strike - K) < EPS ? `at ${K} USD` : `at ${s.strike} USD (floor ${K} USD: the nearest listed strike above it on that expiry)`;
+          legs.push({ side: "buy", type: "Put", size, candidates: [s], fixed: true, reason: `fixed floor: ${size} of ${need} unprotected ${p.asset} (target ${p.size}) ${at} until ${iso(s.expiry)}` });
+        }
       }
     }
   } else if (p.strategy !== "covered_call_weekly") {

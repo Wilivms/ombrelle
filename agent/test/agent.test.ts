@@ -518,6 +518,29 @@ function longChain(start: number) {
 }
 const fixedPolicy = (o: Partial<Policy> = {}): Policy => policy({ mode: "fixed", size: 1250, start: DEC23, end: MAR1_END, maxPremiumTotal: 20, maxPremiumPerWeek: 20, ...o });
 
+test("fixed floor: a strike missing from the far ladder takes the nearest listed strike above it on the target expiry, never a shorter put", () => {
+  // live 2026-12-23: a BTC floor of 42,000 (near ladder, 500 USD steps); far expiries are listed on 5,000 USD steps
+  const p = fixedPolicy({ asset: "BTC", size: 0.002, floorStrike: 42000, end: Date.UTC(2027, 0, 10, 23, 59, 59) / 1000, maxPremiumTotal: 3, maxPremiumPerWeek: 3 });
+  const dec27 = Date.UTC(2026, 11, 27, 8) / 1000, jan8 = Date.UTC(2027, 0, 8, 8) / 1000;
+  const series: SeriesInfo[] = [
+    { id: 1, asset: "BTC", kind: "put", strike: 42000, expiry: dec27 },
+    { id: 2, asset: "BTC", kind: "put", strike: 40000, expiry: jan8 },
+    { id: 3, asset: "BTC", kind: "put", strike: 45000, expiry: jan8 },
+    { id: 4, asset: "BTC", kind: "put", strike: 50000, expiry: jan8 },
+  ];
+  const inp = { policy: p, now: DEC23, spot: 46700, series, positions: [], maxExpiry: p.end + DAY, maxSizePerFill: 0.002, xlmFree: 0 };
+  const leg = plan(inp).legs[0];
+  assert.equal(leg.candidates[0].id, 3, "8 Jan at 45,000: the floor goes up, never down, and keeps its date");
+  assert.match(leg.reason, /at 45000 USD \(floor 42000 USD: the nearest listed strike above it/);
+  // the exact strike is taken when the target expiry lists it
+  const exact = plan({ ...inp, series: [...series, { id: 5, asset: "BTC", kind: "put", strike: 42000, expiry: jan8 }] }).legs[0];
+  assert.equal(exact.candidates[0].id, 5);
+  assert.match(exact.reason, /at 42000 USD until 2027-01-08/);
+  // a put above the floor already held counts as the floor
+  const held = [{ id: "h", instrument: "Put" as const, asset: "BTC" as const, expiry: jan8, size: 0.002, takerSide: "buy" as const, strike: 45000, openTx: "t" }];
+  assert.equal(plan({ ...inp, positions: held }).legs.length, 0);
+});
+
 test("fixed floor: 'protect half my XLM until March' on 2026-12-23 is a floor in USD held until 26 Feb, with a total cost, and days after it said plainly", async () => {
   const chain = new FakeChain();
   chain.long = true;
