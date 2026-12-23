@@ -13,6 +13,10 @@
 //
 //   node scripts/fixed-floor-rules.ts            # print the plan (dry run)
 //   node scripts/fixed-floor-rules.ts --apply    # send it
+//   ... --apply --tag=fixed_floor2               # key prefix for the txs in deployments/testnet-agent.json
+//
+// Removing a policy deletes its fill history, so the new window starts empty: run it right after the operator
+// `refloor` (which takes what was already paid off each total), before the agent buys again.
 import { nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -24,6 +28,7 @@ import { DEFAULT_LIFETIME } from "../keeper/src/lifetime.ts";
 
 loadEnv();
 const APPLY = process.argv.includes("--apply");
+const TAG = process.argv.find((a) => a.startsWith("--tag="))?.slice(6) || "fixed_floor";
 const GATEWAY = process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app";
 const d = loadDeployment() as any;
 const OUT = join(ROOT, "deployments", "testnet-agent.json");
@@ -115,7 +120,7 @@ state.limits = {
   usdc_per_transfer: L.usdc_transfer.max_per_transfer, usdc_total: L.usdc_transfer.max_per_period,
   assets: L.assets, max_expiry: L.max_expiry, valid_until_ledger: validUntil, resized_at: new Date().toISOString(),
 };
-state.txs = { ...state.txs, ...Object.fromEntries(Object.entries(txs).map(([k, v]) => [`fixed_floor_${k}`, v])) };
+state.txs = { ...state.txs, ...Object.fromEntries(Object.entries(txs).map(([k, v]) => [`${TAG}_${k}`, v])) };
 writeFileSync(OUT, JSON.stringify(state, null, 2) + "\n");
 const after = scValToNative(await simulateRaw(d.policy_market_limits, "state", [nativeToScVal(ACCOUNT, { type: "address" }), u32(RULES.A)], d.admin));
 console.log("installed A:", JSON.stringify(after.limits, (_k, v) => (typeof v === "bigint" ? v.toString() : v)));
