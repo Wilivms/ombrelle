@@ -87,7 +87,7 @@ Cached 15 s.
   - `days_left`;
   - `next_step_days` and `next_step_cost_xlm` (simulated now);
   - `rent_per_day_xlm`, and `alert` when a step was refused.
-  The top level adds `keeper_balance_xlm`, `rent_per_day_xlm`, `runway_days` and `to_keep_until_xlm` (XLM still needed to keep everything to `keep_until`). The keeper extends an entry under 4 days by 3 days with `ExtendFootprintTTL`, and fee-bumps steps over 429.5 XLM.
+  The top level adds `keeper_balance_xlm`, `rent_per_day_xlm`, `runway_days` and `to_keep_until_xlm` (XLM still needed to keep everything to `keep_until`). `keeper_balance_xlm` is `0` only when Horizon says the account doesn't exist (404) and `null` when Horizon can't tell (then `runway_days` is `null` too); an unknown balance never holds back a due step and never triggers a top-up. The keeper extends an entry under 4 days by 3 days with `ExtendFootprintTTL`, and fee-bumps steps over 429.5 XLM.
   ```json
   "lifetime": { "checked_at": "...", "keep_until": "2027-02-05T00:00:00.000Z", "keeper_balance_xlm": 38327.44, "rent_per_day_xlm": 5125.18,
                 "runway_days": 7.5, "to_keep_until_xlm": 127409.34,

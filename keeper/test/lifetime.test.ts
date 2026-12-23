@@ -3,7 +3,7 @@
 // left, next-step cost and runway. Simulated day by day through 2027-01-31.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DEFAULT_LIFETIME, LEDGER_SECS, lifetimePass, type LifetimeChain, type Target } from "../src/lifetime.ts";
+import { DEFAULT_LIFETIME, horizonXlm, LEDGER_SECS, lifetimePass, type LifetimeChain, type Target } from "../src/lifetime.ts";
 import { DEFAULT_CONFIG, emptyState, Keeper } from "../src/core.ts";
 import { FakeChain, FakePyth } from "./fake-chain.ts";
 
@@ -84,7 +84,7 @@ test("one pass: extend under minDays, nothing past keepUntil, archived flagged, 
   assert.match(by("old code").alert!, /archived/);
   assert.ok(logs.some((l) => l.startsWith("alert")));
   assert.equal(r.rent_per_day_xlm, 1502);
-  assert.equal(r.runway_days, Math.round((r.balance_xlm / 1502) * 10) / 10);
+  assert.equal(r.runway_days, Math.round((r.balance_xlm! / 1502) * 10) / 10);
   // to keep the market code alive to Feb 5 at 1,500 XLM/day from 7 days left
   const daysToKeep = (DEFAULT_LIFETIME.keepUntil - T0) / DAY;
   assert.ok(Math.abs(r.to_keep_until_xlm - (1500 * (daysToKeep - 7) + 2 * (daysToKeep - 7))) < 20);
@@ -184,4 +184,36 @@ test("an upgrade (new code hash) is picked up within 10 minutes, not at the next
   const dd = k.state.lifetime!.targets.find((x) => x.id === "dd");
   assert.ok(dd, "new code hash in the report");
   assert.equal(Math.round(dd!.days_left!), 7);
+});
+
+test("Horizon balance: only a 404 is 0; a 5xx, a 429, a timeout or a bad body is unknown (null)", async () => {
+  const reply = (status: number, body: unknown = {}): typeof fetch => (async () => new Response(JSON.stringify(body), { status })) as any;
+  const ok = { balances: [{ asset_type: "credit_alphanum4", balance: "5" }, { asset_type: "native", balance: "1234.5000000" }] };
+  assert.equal(await horizonXlm("h", "G", reply(200, ok)), 1234.5);
+  assert.equal(await horizonXlm("h", "G", reply(404)), 0);
+  for (const s of [500, 502, 503, 429, 400]) assert.equal(await horizonXlm("h", "G", reply(s)), null, String(s));
+  assert.equal(await horizonXlm("h", "G", reply(200, { balances: [] })), null);
+  assert.equal(await horizonXlm("h", "G", (async () => { throw new Error("timeout"); }) as any), null);
+});
+
+test("an unknown keeper balance neither blocks a due step nor reads as 0", async () => {
+  for (const unknown of [async () => null, async () => { throw new Error("horizon 503"); }]) {
+    const c = fake();
+    c.live.set("CMARKET", c.ledger() + 1 * DL); // due
+    (c as any).balanceXlm = unknown;
+    const logs: string[] = [];
+    const r = await lifetimePass(c, TARGETS.slice(1, 2), DEFAULT_LIFETIME, T0, (l, m) => logs.push(`${l} ${m}`));
+    assert.equal(c.paid.length, 1, "the due step is paid");
+    assert.equal(r.targets[0].alert, undefined);
+    assert.ok(!logs.some((l) => /cannot pay/.test(l)));
+    assert.equal(r.balance_xlm, null);
+    assert.equal(r.runway_days, null);
+  }
+  // a known short balance still holds the step back
+  const c = fake();
+  c.live.set("CMARKET", c.ledger() + 1 * DL);
+  c.balance = 1;
+  const r = await lifetimePass(c, TARGETS.slice(1, 2), DEFAULT_LIFETIME, T0, () => {});
+  assert.equal(c.paid.length, 0);
+  assert.match(r.targets[0].alert!, /too low/);
 });

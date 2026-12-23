@@ -121,7 +121,7 @@ False positives, rejected with evidence:
 ### Off-chain services, 2026-12-23
 | # | Severity | Where | Finding | Fix |
 |---|---|---|---|---|
-| O1 | Medium | gateway | A malformed RFQ (no series, for example) made every maker answer with an error the aggregator read as an outage. All makers were then skipped for 30 s, for everyone, and a stranger could repeat it. | The gateway checks the request and that the series is live before any maker sees it. A 400 or 422 from a maker never counts as an outage. Tests: `a malformed RFQ stops at the gateway`, `a maker that refuses the request as malformed is healthy`. |
+| O1 | Medium | gateway | A malformed RFQ (no series, for example) made every maker answer with an error the aggregator read as an outage. All makers were then skipped for 30 s, for everyone, and a stranger could repeat it. | The gateway checks the request and that the series is live before any maker sees it. A 400 or 422 from a maker never counts as an outage. The same holds for self-registered makers and for a 400 that isn't JSON, and concurrent unknown-series checks share one indexer read. Tests: `a malformed RFQ stops at the gateway`, `a maker that refuses the request as malformed is healthy`, `requestQuoteSafe: a self-registered maker's 400/422 is a rejection`, `a team maker's 400 that isn't JSON`, `series check: concurrent misses share one indexer read`. |
 
 ## Known limitations
 

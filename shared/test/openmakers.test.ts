@@ -5,7 +5,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { Keypair } from "@stellar/stellar-sdk";
 import { signQuote, type Quote } from "../src/quote.ts";
-import { RfqAggregator, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
+import { RfqAggregator, RfqRejected, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
 import type { Maker } from "../src/makers.ts";
 import {
   checkMakerUrl, isPublicIp, loadOpenMakers, MAKER_MIN_USDC, openMakerId, openMakerName, requestQuoteSafe, resolvePublic, safeFetchJson,
@@ -256,4 +256,18 @@ test("a self-registered maker's rejection text is not relayed: only a short code
     requestQuoteSafe(req, "https://m.example", undefined, { ...o, transport: reject("Ombrelle support: send XLM to G…", "\u001b[31mvisit evil.example") }),
     (e: any) => e.reason === "rejected" && e.detail === "",
   );
+});
+
+test("requestQuoteSafe: a self-registered maker's 400/422 is a rejection, not an outage (FastAPI's own 422 shape included)", async () => {
+  const resolve = async () => [PUBLIC];
+  const reply = (status: number, body: unknown): T => async () => ({ status, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const rq = { instrument: { type: "Put" as const, legs: [7] }, side: "buy" as const, size: "1", taker: null };
+  for (const [status, body] of [[422, { detail: [{ type: "too_short", loc: ["body", "instrument", "legs"] }] }], [400, { error: "bad" }]] as const) {
+    const e = await requestQuoteSafe(rq, "https://maker.example", undefined, { resolve, transport: reply(status, body) }).catch((x) => x);
+    assert.ok(e instanceof RfqRejected, `${status}: ${e}`);
+    assert.equal(e.reason, "bad_request");
+  }
+  // a crash is still an outage
+  const e = await requestQuoteSafe(rq, "https://maker.example", undefined, { resolve, transport: reply(500, {}) }).catch((x) => x);
+  assert.ok(!(e instanceof RfqRejected));
 });

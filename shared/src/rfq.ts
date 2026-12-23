@@ -57,10 +57,17 @@ export class RfqRejected extends Error {
 
 export async function requestQuote(req: RfqRequest, url = QUOTER_URL, signal?: AbortSignal): Promise<RfqResponse> {
   const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: signal ?? AbortSignal.timeout(15_000) });
-  const j: any = await r.json();
-  if (r.status === 422 && j.detail?.error) throw new RfqRejected(j.detail.error, j.detail.detail);
-  // the maker is up and says the request is wrong: that must never put it on cooldown
-  if (r.status === 422 || r.status === 400) throw new RfqRejected("bad_request", JSON.stringify(j).slice(0, 160));
+  const text = await r.text();
+  let j: any;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    j = undefined;
+  }
+  if (r.status === 422 && j?.detail?.error) throw new RfqRejected(j.detail.error, j.detail.detail);
+  // the maker is up and says the request is wrong (JSON or not): that must never put it on cooldown
+  if (r.status === 422 || r.status === 400) throw new RfqRejected("bad_request", (j === undefined ? text : JSON.stringify(j)).slice(0, 160));
+  if (j === undefined) throw new Error(`quoter ${r.status}: not JSON`);
   if (!r.ok) throw new Error(`quoter ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
   return {
     quote: quoteFromJson(j.quote),

@@ -159,6 +159,20 @@ test("a maker that refuses the request as malformed is healthy: no cooldown, who
   assert.ok(g.health.get("alpha")!.downUntil > NOW);
 });
 
+test("a team maker's 400 that isn't JSON (a proxy's page) is a rejection too, not an outage", async () => {
+  const server = createServer((_q, res) => res.writeHead(400, { "content-type": "text/plain" }).end("Bad Request"));
+  await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
+  const a = fake("alpha");
+  a.maker.rfq_url = `http://127.0.0.1:${(server.address() as any).port}`;
+  const g = new RfqAggregator({ market: MARKET, makers: () => [a.maker], now: () => NOW });
+  try {
+    assert.equal((await g.request(req)).dropped[0].kind, "rejected");
+  } finally {
+    server.close();
+  }
+  assert.ok(!(g.health.get("alpha")?.downUntil! > NOW));
+});
+
 test("no valid quote: winner is null and the reason lists every maker", async () => {
   const [a] = ["alpha"].map(fake);
   const g = agg([[a, async () => { throw new RfqRejected("too_close_to_expiry", ""); }]]);

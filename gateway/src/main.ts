@@ -4,6 +4,7 @@
 //   Aiven: gateway/Containerfile, env INDEXER_URL, AGENT_URL, KEEPER_URL, MAKER_URLS, INTERNAL_TOKEN,
 //          CHANNELS_API_KEY (secret), GATEWAY_FEE_SECRET (secret), TREASURY_SECRET (secret, faucet), ALLOWED_ORIGINS, DATABASE_URL,
 //          FAUCET_DAILY_CAP (grants per UTC day, default 200)
+import { seriesChecker } from "./series.ts";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -222,19 +223,12 @@ async function refillKeeper() {
   }
 }
 
-// Listed series, from the indexer. A miss reads the list again (a series may just have been listed), at most every 3 s.
-let listed: { at: number; expiry: Map<number, number> } = { at: 0, expiry: new Map() };
-async function seriesLive(legs: number[]): Promise<boolean> {
-  const all = () => legs.every((l) => (listed.expiry.get(l) ?? 0) > Date.now() / 1000);
-  if (all()) return true;
-  if (Date.now() - listed.at > 3000) {
-    const r = await fetch(`${indexerUrl}/series?status=live&include_test=1&limit=1000`, { signal: AbortSignal.timeout(3000) });
-    if (!r.ok) throw new Error(`indexer ${r.status}`);
-    const { series } = (await r.json()) as { series: { id: number; expiry: number }[] };
-    listed = { at: Date.now(), expiry: new Map(series.map((s) => [Number(s.id), Number(s.expiry)])) };
-  }
-  return all();
-}
+// Listed series, from the indexer (gateway/src/series.ts).
+const seriesLive = seriesChecker(async () => {
+  const r = await fetch(`${indexerUrl}/series?status=live&include_test=1&limit=1000`, { signal: AbortSignal.timeout(3000) });
+  if (!r.ok) throw new Error(`indexer ${r.status}`);
+  return ((await r.json()) as { series: { id: number; expiry: number }[] }).series;
+});
 
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 

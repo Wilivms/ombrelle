@@ -7,6 +7,7 @@ import { createServer, type Server } from "node:http";
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
 import { checkRelay, createGateway, isAccountDeploy, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
 import { clientIp, originMatcher, RateLimiter } from "../src/limits.ts";
+import { seriesChecker } from "../src/series.ts";
 
 const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
 const ACCOUNT = StrKey.encodeContract(Buffer.alloc(32, 2));
@@ -287,4 +288,25 @@ test("activate forwards the owner's rule ids to the agent; option-token reads ar
   assert.equal((await call(gw, "/api/agent/policies/p1/activate", { method: "POST", body: JSON.stringify({ rules: { market: 4, usdc: 5 } }) })).status, 200);
   assert.deepEqual(JSON.parse(seen.find((s) => s.path === "agent/policies/p1/activate")!.body), { rules: { market: 4, usdc: 5 } });
   for (const p of ["tokens?holder=CX", "exits", "redemptions?holder=CX"]) assert.equal((await call(gw, `/api/indexer/${p}`)).status, 200, p);
+});
+
+test("series check: concurrent misses share one indexer read, a new listing is seen after the gap, expired is refused", async () => {
+  let reads = 0, t = 1_000_000_000_000;
+  let rows = [{ id: 7, expiry: t / 1000 + 3600 }];
+  let release!: () => void;
+  const gate = new Promise<void>((r) => (release = r));
+  const live = seriesChecker(async () => (reads++, await gate, rows), () => t);
+  const burst = Promise.all(Array.from({ length: 20 }, (_, i) => live([100 + i])));
+  release();
+  assert.deepEqual(await burst, Array(20).fill(false));
+  assert.equal(reads, 1);
+  assert.equal(await live([7]), true);
+  assert.equal(await live([8]), false); // within the gap: no new read
+  assert.equal(reads, 1);
+  rows = [...rows, { id: 8, expiry: t / 1000 + 3600 }];
+  t += 3001;
+  assert.equal(await live([8]), true);
+  assert.equal(reads, 2);
+  t += 3_600_000;
+  assert.equal(await live([7]), false);
 });

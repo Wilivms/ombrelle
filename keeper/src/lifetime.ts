@@ -34,7 +34,8 @@ export interface LifetimeChain {
   /** simulated XLM cost of extending `t` to live `extendTo` ledgers past the current one */
   extendCost(t: Target, extendTo: number): Promise<number>;
   extend(t: Target, extendTo: number): Promise<{ hash: string; feeXlm: number }>;
-  balanceXlm(): Promise<number>;
+  /** the keeper's XLM: 0 only when Horizon says the account doesn't exist (404); null when it can't tell */
+  balanceXlm(): Promise<number | null>;
 }
 
 export interface LifetimeConfig {
@@ -75,7 +76,8 @@ export interface TargetStatus {
 export interface LifetimeReport {
   checked_at: number;
   keep_until: number;
-  balance_xlm: number;
+  /** null: Horizon couldn't tell (an error, not a 404). Never read as 0. */
+  balance_xlm: number | null;
   rent_per_day_xlm: number;
   runway_days: number | null;
   /** XLM still needed to keep every target alive to keep_until at today's prices */
@@ -123,7 +125,8 @@ export async function lifetimePass(
         if (cost > cfg.maxStepXlm) {
           st.alert = `step to ${r1(to / DAY_LEDGERS)} days priced at ${r2(cost)} XLM (> ${cfg.maxStepXlm}): not paid`;
           log("alert", "lifetime: step too expensive, not paid", { target: t.label, cost_xlm: r2(cost), days: r1(to / DAY_LEDGERS) });
-        } else if ((await chain.balanceXlm()) < cost + 50) {
+        } else if (((bal) => bal !== null && bal < cost + 50)(await chain.balanceXlm().catch(() => null))) {
+          // only a balance we know is short holds a step back; an unknown one lets the step try (the chain refuses it if funds are short)
           st.alert = `keeper balance too low for a ${r2(cost)} XLM step`;
           log("alert", "lifetime: keeper cannot pay the next step", { target: t.label, cost_xlm: r2(cost) });
         } else {
@@ -149,11 +152,12 @@ export async function lifetimePass(
       log("warn", "lifetime: target failed", { target: t.label, error: st.alert });
     }
   }
-  const balance = await chain.balanceXlm();
+  const balance = await chain.balanceXlm().catch(() => null);
+  if (balance === null) log("warn", "lifetime: keeper balance unknown (Horizon error)", {});
   const perDay = out.reduce((a, t) => a + (t.done ? 0 : t.rent_per_day_xlm ?? 0), 0);
   return {
-    checked_at: now, keep_until: cfg.keepUntil, balance_xlm: r2(balance), rent_per_day_xlm: r2(perDay),
-    runway_days: perDay > 0 ? r1(balance / perDay) : null, to_keep_until_xlm: r2(toKeep), targets: out,
+    checked_at: now, keep_until: cfg.keepUntil, balance_xlm: balance === null ? null : r2(balance), rent_per_day_xlm: r2(perDay),
+    runway_days: perDay > 0 && balance !== null ? r1(balance / perDay) : null, to_keep_until_xlm: r2(toKeep), targets: out,
   };
 }
 
@@ -256,11 +260,23 @@ export class RpcLifetime implements LifetimeChain {
     const fee = Number(charged?.toString?.() ?? built.fee) / 1e7;
     return { hash: sent.hash, feeXlm: fee };
   }
-  async balanceXlm() {
-    const r = await fetch(`${this.horizon}/accounts/${this.kp.publicKey()}`, { signal: AbortSignal.timeout(15_000) });
-    if (!r.ok) return 0;
+  async balanceXlm(): Promise<number | null> {
+    return horizonXlm(this.horizon, this.kp.publicKey());
+  }
+}
+
+/** An account's XLM on Horizon: 0 only on a 404 (no account); null on any other error (5xx, 429, timeout, bad body). */
+export async function horizonXlm(horizon: string, address: string, f: typeof fetch = fetch): Promise<number | null> {
+  try {
+    const r = await f(`${horizon}/accounts/${address}`, { signal: AbortSignal.timeout(15_000) });
+    if (r.status === 404) return 0;
+    if (!r.ok) return null;
     const j: any = await r.json();
-    return Number(j.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0);
+    const native = j?.balances?.find?.((b: any) => b.asset_type === "native")?.balance;
+    const n = Number(native);
+    return native === undefined || !Number.isFinite(n) ? null : n;
+  } catch {
+    return null;
   }
 }
 

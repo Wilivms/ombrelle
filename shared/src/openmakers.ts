@@ -214,6 +214,8 @@ export async function requestQuoteSafe(req: RfqRequest, url: string, signal?: Ab
     const code = String(j.detail.error);
     throw new RfqRejected(/^[a-z][a-z0-9_]{0,39}$/.test(code) ? code : "rejected", "");
   }
+  // up, and says the request is wrong: a rejection like any other, never a cooldown (same rule as requestQuote)
+  if (status === 422 || status === 400) throw new RfqRejected("bad_request", "");
   if (status !== 200) throw new Error(`maker ${status}`);
   if (!j?.quote || typeof j.signature !== "string" || !/^[0-9a-f]{128}$/i.test(j.signature)) throw new Error("malformed quote response");
   return {
