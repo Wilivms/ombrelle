@@ -29,11 +29,11 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 |---|---|
 | **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
 | **Innovation** (25) | [What is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
-| **Market fit** (25) | [Who it is for](#who-it-is-for) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) |
+| **Market fit** (25) | [Who it is for](#who-it-is-for) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) |
 | **Code quality** (20) | [Tests](#tests) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
-[Who it is for](#who-it-is-for) · [What is different here](#what-is-different-here) · [What is new](#built-on-what-stellar-shipped-in-2026) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
+[Who it is for](#who-it-is-for) · [Seven years replayed](#would-it-have-helped-seven-years-replayed) · [What is different here](#what-is-different-here) · [What is new](#built-on-what-stellar-shipped-in-2026) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
 
 ## Who it is for
 | Who | What they do here | What they get |
@@ -45,6 +45,18 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
 On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)).
+
+## Would it have helped? Seven years replayed
+We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, with the live quoter's code and only the data known that day. The XLM prices are real; the premiums are our model's, since no XLM option traded then.
+
+| Crash (put already running that day) | Hold XLM | With the put, premium included |
+|---|---:|---:|
+| 12 March 2020 | −27.2 % | **−11.8 %** |
+| 19 May 2021 | −35.8 % | **−12.9 %** |
+| 10 October 2025 | −14.1 % | **−10.5 %** |
+| 9 December 2024, after a fast rise | −12.5 % | −12.6 % |
+
+**It isn't free.** The put costs 1.4 % of the XLM covered per 5 days on average and gave back 39 % of that. So it is made for a period you worry about, not for ever; rolled for seven years, it would have eaten almost everything. Selling a 5 % covered call paid 2.4 % per 5 days for 2.5 % of gains given up: about the same return as holding, with half the swings. Every result, the worst cases and the method: [docs/replay.md](docs/replay.md).
 
 ## What is different here
 Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 22 December 2026:
@@ -293,12 +305,13 @@ node scripts/rfq-fill.ts Put <series-id> buy 500   # ask every maker, fill the b
 node scripts/policy-e2e.ts                         # smart account, limits, agent trade, rejected trades
 node scripts/custodian-demo.ts --new               # custodian: 3 clients, settlement, one payout per client (about 30 min)
 node scripts/calibration.ts                        # rebuild the pricing report from public data
+(cd quoter && PYTHONPATH=src uv run python ../scripts/replay.py)   # rebuild docs/replay.md
 ```
 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-336 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+339 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -307,7 +320,7 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 143 |
 | Front: option logic, positions | `cd app && npm install && npm test` | 15 |
-| Pricing: put-call parity, no-arbitrage bounds, Greeks | `cd quoter && PYTHONPATH=src uv run pytest -q` | 43 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks | `cd quoter && PYTHONPATH=src uv run pytest -q` | 46 |
 
 - 3 of the 143 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 31 January 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
@@ -350,7 +363,7 @@ indexer/     chain events → PostgreSQL → read API
 shared/      quotes, signatures, RFQ aggregation, smart-account helpers
 examples/maker-min/   a maker in about 50 lines
 scripts/     deploy, verify, end-to-end flows, date tests
-docs/        architecture, decisions, API, makers, calibration, deployment, status
+docs/        architecture, decisions, API, makers, calibration, replay, deployment, status
 ```
 
 ## Roadmap
