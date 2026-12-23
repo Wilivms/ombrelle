@@ -17,7 +17,16 @@
     "resize_add_policy": "37b0631d3cf6fa87e9a8d4ba350b944ed16658d16da821386f00999534c1486e",
     "resize_valid_until_A_market": "2a1cb901adc22e71dd18b567d8da98634dfd1b7c2475ca540cacbb30c889d0e1",
     "resize_valid_until_B_usdc": "1972736e6216da50978e8bdf35922da6c8b19ab64ffd79ae4433d2ec00941882",
-    "resize_valid_until_C_xlm": "e747e530d47e24bf2f6c54918890347f2d1e4242296b787a6266559a70607078"
+    "resize_valid_until_C_xlm": "e747e530d47e24bf2f6c54918890347f2d1e4242296b787a6266559a70607078",
+    "fixed_floor_close_A": "796d98a41870cd63a914f54a03935d3d4345acbcc1802e448f6575f80146b8a9",
+    "fixed_floor_remove_policy_A": "948f01e54f458b69a0608e93c54cb508f1103c26de64ec0a3e23de78012e27d5",
+    "fixed_floor_add_policy_A": "0e6edfbf30220ef310e9b971aac35f0d42e75b7ccc8d542378428402f4868e4a",
+    "fixed_floor_close_B": "ab33aaef0c190635e665f0c8a4b16b5c8505ffc34e418e82362a57775c952e0d",
+    "fixed_floor_remove_policy_B": "dc603eb745a8c9cd1a3a94597e3eaafeda72e6313c2ce7dc0a235c51b0740e06",
+    "fixed_floor_add_policy_B": "9bc6dfca32e5220a3ddcb5c8f67237a9a4d0af0c9da14d8195b17eabd5db596c",
+    "fixed_floor_valid_until_A": "86c0d57196af4fd6e45c69b9e1b12f376959e29bc720b8962949f9d0f1b3e5f5",
+    "fixed_floor_valid_until_B": "c1e9c71edc7f23b0cb32295dfbf53614f93bf6de03ec241f4758e660125fa5ae",
+    "fixed_floor_valid_until_C": "2ec8e2c86c80c9e64fb80a1fa6b0ebed72fda048dc46ee70bd98644748651402"
   },
   "rules": {
     "A_market": 1,
@@ -32,12 +41,29 @@
     "xlm_per_fill": 1500,
     "xlm_per_week": 9000,
     "btc_per_fill": 0.002,
-    "premium_per_fill": 20,
+    "premium_per_fill": 14.2,
     "premium_per_week": 50,
     "max_expiry": 1804031999,
-    "valid_until_ledger": 7117827,
+    "valid_until_ledger": 7618947,
     "btc_per_week": 0.006,
-    "resized_at": "2026-12-22T14:52:13.741Z"
+    "resized_at": "2026-12-23T13:07:24.558Z",
+    "kind": "total (one window over the longest policy, DECISIONS E19)",
+    "period_days": 70.45,
+    "premium_total": 24.28,
+    "usdc_per_transfer": 14.2,
+    "usdc_total": 24.28,
+    "assets": [
+      {
+        "asset": "XLM",
+        "max_size_per_fill": 1500,
+        "max_size_per_period": 10500
+      },
+      {
+        "asset": "BTC",
+        "max_size_per_fill": 0.002,
+        "max_size_per_period": 0.004
+      }
+    ]
   },
   "agent_fill": {
     "series": 25,
