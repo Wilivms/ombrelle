@@ -166,7 +166,7 @@ All are **operated by the Ombrelle team** to show competition, including the fir
 | `mistral` | Mistral | same model, 0.6× spread, 0.25× inventory caps, unhedged | 8785 |
 | `sirocco` | Sirocco | BTC-focused: 0.5× spread on BTC, 2× on XLM, smaller caps, unhedged | 8786 |
 | `maker-min` | maker-min (example, 2026-12-17) | fixed 80 % vol, mid ± 15 %; admin-registered, `enabled: false` (kept for its fill proof) | 8787 |
-| `open-…` | maker-min run of 2026-12-22 | the same example, **self-registered** with `join_as_maker` through a temporary tunnel from our Mac (MAKER_RUN) | tunnel |
+| `open-ganrs7qf5` | maker-min run of 2026-12-23, `GANRSEU6…7QF5` | the same example, **self-registered** with `join_as_maker` ([`e0cac81b…`](https://stellar.expert/explorer/testnet/tx/e0cac81b248d3934ac3b24d18224f7247129d6e8acaa290e471a9525736b5781)) through a temporary tunnel from our Mac; filled through the public gateway ([`f3a80a3f…`](https://stellar.expert/explorer/testnet/tx/f3a80a3f71d899a99d94298f1b1bcda8f50d86c819a27e8a19c958d63b133a31)) and from the live site ([`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df)), then left ([`82385a8f…`](https://stellar.expert/explorer/testnet/tx/82385a8fbee50eadd801f7e06fcf416adfe10239cdf8383ef83d58ebfff71f17)) | tunnel |
 
 A strategy is a `spread_mult` / `cap_mult` per asset in `makers.json`, applied by the quoter (`MAKER_ID=<id> python -m ombrelle_quoter.server`). Live state is at `GET /makers` on the indexer: on-chain key, vault balances, fills and premium volume (test-mode excluded).
 
@@ -185,3 +185,5 @@ The script:
 5. serves `POST /rfq` and `GET /health` on `PORT` (default 8787).
 
 Every step is skipped when already done, so running it again just serves. Within a minute the public gateway asks it for quotes (`POST /api/rfq`), and it shows in `GET /api/makers` with `self_registered: true`.
+
+To stop for good: `node examples/maker-min/maker.ts --leave` calls `leave_as_maker`. The bond goes back to the vault, open positions still settle, and `maker_withdraw` takes the vault out.

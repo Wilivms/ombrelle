@@ -101,6 +101,11 @@ test("ids and names never carry the maker's free text", () => {
   assert.equal(openMakerId(a), "open-gbpksdkof");
   assert.equal(openMakerName(a, "https://Quotes.Maker.example/rfq"), "quotes.maker.example (self-registered)");
   assert.equal(openMakerName(a, "garbage"), "GBPKS…DKOF (self-registered)");
+  // A long host is cut at the start, never the end: the shown name still ends with the real domain.
+  const long = "loading-bunch-incident-auckland.trycloudflare.com";
+  assert.equal(openMakerName(a, `https://${long}/rfq`), `…${long.slice(-47)} (self-registered)`);
+  const spoof = openMakerName(a, `https://bank.example.com.${"a".repeat(40)}.attacker.net/`);
+  assert.ok(spoof.endsWith(".attacker.net (self-registered)") && !spoof.includes("bank.example.com"), spoof);
 });
 
 test("discovery: the indexer says who, the contract says which key and URL", async () => {

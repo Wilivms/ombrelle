@@ -1,6 +1,32 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-22 (front end live, README, CI). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-23 (open maker registration live on testnet). Deadline: 2026-12-29 20:00 UTC._
+
+## Open maker registration (2026-12-23)
+Design and the hostile-maker review: `docs/DECISIONS.md` E18, `docs/MAKERS.md`, `SECURITY.md`.
+
+- **Deployed:** `main` at `b0abb4a` on all 7 Aiven services (RUNNING); the app commit `879471c` from the front-end session sits on top.
+- **Contract hashes** (x86_64 Linux, `scripts/verify-build.sh` prints ok for all five in CI run [51218253352](https://github.com/Wilivms/ombrelle/actions/runs/51218253352)):
+  - market `f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598` (63,682 bytes);
+  - oracle_guard `a59b2214…`, option_token `4848a91a…`, market_limits_policy `7b28fa2a…`, transfer_to_policy `b1699b59…`.
+- **Guard:** upgraded to `a59b2214` [`3c383f4b…`](https://stellar.expert/explorer/testnet/tx/3c383f4b0c5e16cd15efcb3f0db7b9212553694baaab3e813ab9465d7ddb5a02), code extended to 2027-03-15 [`460b2d15…`](https://stellar.expert/explorer/testnet/tx/460b2d1547b94e22523e3cc6f627ca1af6fff74c537af7ba2743b487712a8d6b).
+- **Market upgrade** at 01:14–01:20 UTC, outside the 07:30–10:00 fixing window:
+  - WASM from CI run [51210296974](https://github.com/Wilivms/ombrelle/actions/runs/51210296974) (artifact `wasm-x86_64-linux`);
+  - upload [`ed85e363…`](https://stellar.expert/explorer/testnet/tx/ed85e363c7a7fabd1410969fa3bf732a920c36ef555114dd503215e575a5bc21) (4.77 XLM), upgrade [`3d920f0d…`](https://stellar.expert/explorer/testnet/tx/3d920f0d6bb096386360c72023da1a2af8060130f19a9817a42d9e987b41e37e) (ledger 6393020);
+  - rollback: previous WASM hash `c5a9f0e9…`, read from chain before the upgrade (`stellar contract upgrade` back to it if needed);
+  - code extended to 2027-03-15 [`2580cfd6…`](https://stellar.expert/explorer/testnet/tx/2580cfd60377039315400317c5210305d5f781d912cbcef5a9dce280ab4cec9d) (45.02 XLM).
+- **State before/after the upgrade:** dumps of every market entry at 01:14:24 and after the upgrade. The only differences are positions 57–59, `expiry_positions`, one maker vault (Mistral) and the market's USDC balance. Each is explained by 7 live trades from smart accounts during the dumps (fills `cf6cc2c3`, `bef5579f`, `4534ee72`; exit and redeem `67c4e322`, `5a3fe394`). The market USDC delta −13,976,505 = 15,200,224 + 19,831,536 − 21,055,255. No difference comes from the upgrade itself. The two exits after 01:19:17 ran on the new code.
+- **Local drill** (`scripts/drill-local.sh`, run 8): all 12 steps pass on the final code in 2,084 s; local market upgraded to `f2870de6`, state identical (7,921 bytes).
+- **wallet-smoke** after the deploy: fill [`c87f5d20…`](https://stellar.expert/explorer/testnet/tx/c87f5d20decd88fcf9b67cdedf5fe1125b8b596853347d843293ad5e2cdea0c5) (Mistral wins).
+- **maker-min run as a self-registered maker** (`GANRSEU6C2LXXAQTJ3A5JJJPTXICUMOGEKI2OIR3EXOMG7NCVMOV7QF5`, through a cloudflared quick tunnel from this Mac):
+  - trustline `4a306669…`, XLM→USDC swap `31852fd1…`, USDC deposit `5091c5ff…`, XLM deposit `80ae4e66…`;
+  - `join_as_maker` [`e0cac81b…`](https://stellar.expert/explorer/testnet/tx/e0cac81b248d3934ac3b24d18224f7247129d6e8acaa290e471a9525736b5781): `maker_bond` = 100 USDC on-chain;
+  - listed by the indexer 01:30:53, online in the gateway 01:35:14;
+  - `wallet-smoke --maker open-` fill [`f3a80a3f…`](https://stellar.expert/explorer/testnet/tx/f3a80a3f71d899a99d94298f1b1bcda8f50d86c819a27e8a19c958d63b133a31): it won with 0.0009126 against Mistral 0.0020, Reference 0.0022, Sirocco 0.0028;
+  - a second fill came from the live site [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df); `/stats` counts both under `self_registered_makers` (fills 2, 1.5086 USDC), apart from the headline;
+  - then `leave_as_maker` [`82385a8f…`](https://stellar.expert/explorer/testnet/tx/82385a8fbee50eadd801f7e06fcf416adfe10239cdf8383ef83d58ebfff71f17): bond 0, vault 949.37 USDC. Its two positions settle as normal. Tunnel and server stopped.
+- **Open:** `/api/status` reports `ok: false` only because of `runway` (admin burn ~26k XLM/day since the 2026-12-22 rent spike; automatic top-ups keep it running). This predates this work.
+- **Date sweep** (`scripts/date-test.sh`, every day to 2027-01-31 at 4 times of day): SWEEP_RESULT
 
 ## Front end (2026-12-22)
 - Live at https://ombrelle.vercel.app (Vercel project `ombrelle`, root `app/`, deployed on every push to `main`).

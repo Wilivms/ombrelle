@@ -145,7 +145,7 @@ Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs
 | oracle_guard | [`CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) |
 | MarketLimitsPolicy (rule A) | [`CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) |
 | TransferToPolicy (rules B/C) | [`CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) |
-| makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) |
+| makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) · self-registered: maker-min `GANRSEU6…7QF5` (ours, left after its proof run) |
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
@@ -196,13 +196,27 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 | Multi-maker, agent: **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
 | Multi-maker, agent: **Sirocco** wins a BTC put | [`42f48a47…`](https://stellar.expert/explorer/testnet/tx/42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4) |
 
+**Open maker registration (23 December 2026)**
+
+Anyone can join as a maker with a 100 USDC bond. The first self-registered maker is ours: `examples/maker-min`, run from our Mac behind a temporary tunnel ([MAKERS.md](docs/MAKERS.md#6-the-makers-we-run-testnet)).
+
+| What | Transaction |
+|---|---|
+| Market upgraded in place to the open-maker code (WASM `f2870de6…`, built by x86_64 CI); state compared before and after | [`3d920f0d…`](https://stellar.expert/explorer/testnet/tx/3d920f0d6bb096386360c72023da1a2af8060130f19a9817a42d9e987b41e37e) |
+| New market code kept alive until 15 March 2027 (45 XLM) | [`2580cfd6…`](https://stellar.expert/explorer/testnet/tx/2580cfd60377039315400317c5210305d5f781d912cbcef5a9dce280ab4cec9d) |
+| Oracle guard upgraded to its reproducible Linux build (`a59b2214…`) | [`3c383f4b…`](https://stellar.expert/explorer/testnet/tx/3c383f4b0c5e16cd15efcb3f0db7b9212553694baaab3e813ab9465d7ddb5a02) |
+| Guard code kept alive until 15 March 2027 | [`460b2d15…`](https://stellar.expert/explorer/testnet/tx/460b2d1547b94e22523e3cc6f627ca1af6fff74c537af7ba2743b487712a8d6b) |
+| `join_as_maker`: 100 USDC moved from the maker's vault into a bond, RFQ URL stored on-chain | [`e0cac81b…`](https://stellar.expert/explorer/testnet/tx/e0cac81b248d3934ac3b24d18224f7247129d6e8acaa290e471a9525736b5781) |
+| Found by the indexer, quoted through the public gateway, beats our three makers on a small put (0.00091 USDC vs 0.0020 / 0.0022 / 0.0028) and is filled | [`f3a80a3f…`](https://stellar.expert/explorer/testnet/tx/f3a80a3f71d899a99d94298f1b1bcda8f50d86c819a27e8a19c958d63b133a31) |
+| The same maker wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
+| `leave_as_maker`: the bond goes back to the vault; its open positions still settle | [`82385a8f…`](https://stellar.expert/explorer/testnet/tx/82385a8fbee50eadd801f7e06fcf416adfe10239cdf8383ef83d58ebfff71f17) |
+
 **Option tokens, muxed payouts and contract lifetime**
 
 | What | Transaction |
 |---|---|
 | **Option tokens**: a buy mints LONG to the buyer, SHORT to the maker (`oXLM-P-0.1127-22DEC26-L/S`, SEP-41) | [`276ba516…`](https://stellar.expert/explorer/testnet/tx/276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91) |
 | LONG sent to another wallet with a plain SEP-41 `transfer` | [`2dd81fda…`](https://stellar.expert/explorer/testnet/tx/2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca) |
-| A self-registered maker (ours, through `join_as_maker`) wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
 | Early exit: LONG sold back to a maker by RFQ (`sell_long`) | [`72582043…`](https://stellar.expert/explorer/testnet/tx/725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80) |
 | After expiry: LONG redeemed to a muxed address (`redeem_long`) | [`787c2695…`](https://stellar.expert/explorer/testnet/tx/787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1) |
 | **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | [`67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |

@@ -48,7 +48,10 @@ export const openMakerId = (address: string) => `open-${address.slice(0, 5).toLo
 export function openMakerName(address: string, url: string | null | undefined): string {
   let host = "";
   try {
-    host = new URL(String(url)).hostname.toLowerCase().replace(/[^a-z0-9.-]/g, "").slice(0, 48);
+    host = new URL(String(url)).hostname.toLowerCase().replace(/[^a-z0-9.-]/g, "");
+    // A long host keeps its end, which names the domain; cutting the end would show
+    // a different, possibly look-alike, domain (e.g. "bank.example.attacker.net").
+    if (host.length > 48) host = `…${host.slice(-47)}`;
   } catch {
     host = "";
   }

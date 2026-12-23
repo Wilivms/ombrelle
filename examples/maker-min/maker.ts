@@ -8,6 +8,8 @@
 // 4. join_as_maker(quote key, URL), signed by this account: moves 100 USDC of the vault into a bond
 //    (returned on leave); the rest of the vault is working capital for fills
 // 5. serve POST /rfq and GET /health on PORT (default 8787)
+// To stop quoting for good: `node examples/maker-min/maker.ts --leave` (leave_as_maker: the bond goes back
+// to the vault; open positions still settle; withdraw the vault with maker_withdraw).
 // Pricing: fixed 80 % vol Black-Scholes at the oracle spot, mid ± 15 %, puts and covered calls only. See docs/MAKERS.md.
 import { createServer } from "node:http";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
@@ -18,8 +20,9 @@ import { quoteDigest, quoteToJson, signQuote, simulateRaw, type Quote } from "..
 
 const VOL = 0.8, SPREAD = 0.15, TTL = 30; // 80 % vol, mid ± 15 %, quotes valid 30 s
 const SWAP_XLM = Number(process.env.SWAP_XLM ?? 500), KEEP_XLM = 1000, VAULT_XLM = Number(process.env.VAULT_XLM ?? 3000);
+const LEAVE = process.argv[2] === "--leave";
 const url = (process.argv[2] ?? process.env.PUBLIC_URL ?? "").replace(/\/+$/, "");
-if (!/^https:\/\/[^/]+/.test(url)) throw new Error("usage: node examples/maker-min/maker.ts https://<public URL>  (the market only accepts https)");
+if (!LEAVE && !/^https:\/\/[^/]+/.test(url)) throw new Error("usage: node examples/maker-min/maker.ts https://<public URL>  (the market only accepts https)");
 const d = loadDeployment();
 const keyFile = join(ROOT, "examples", "maker-min", ".maker-secret");
 if (!process.env.MAKER_SECRET && !existsSync(keyFile)) writeFileSync(keyFile, Keypair.random().secret() + "\n", { mode: 0o600 });
@@ -81,6 +84,12 @@ async function quote(body: any) {
     market: d.market, valid_for_s: TTL, premium: (Number(premium) / 1e7).toFixed(7), unit_price: unit.toFixed(7), pricing: { spot, mid, vol: VOL }, degraded: false };
 }
 
+if (LEAVE) {
+  const market = await Contract.connect(d.market, MARKET_ERRORS, key);
+  say("leave_as_maker", { tx: (await market.send("leave_as_maker", { maker: me })).hash });
+  say("left", { vault_usdc: Number(await market.read("maker_balance", { maker: me, token: d.usdc })) / 1e7, bond: Number(await market.read("maker_bond", { maker: me })) / 1e7 });
+  process.exit(0);
+}
 if (!process.env.SKIP_SETUP) await setup();
 createServer(async (req, res) => {
   const send = (code: number, b: unknown) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(b));
