@@ -1,6 +1,6 @@
 // Contract lifetime (E12): the keeper extends code + instance entries in short
 // steps, never past keepUntil, refuses an overpriced step, and publishes days
-// left, next-step cost and runway. Simulated day by day through 2027-01-31.
+// left, next-step cost and runway. Simulated day by day through 2027-02-28.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_LIFETIME, horizonXlm, LEDGER_SECS, lifetimePass, type LifetimeChain, type Target } from "../src/lifetime.ts";
@@ -60,7 +60,7 @@ function fake() {
   c.rate.set("aa", 1500);
   c.live.set("CMARKET", c.ledger() + 2 * DL);
   c.rate.set("CMARKET", 2);
-  c.live.set("bb", c.ledger() + 60 * DL); // past keepUntil already
+  c.live.set("bb", c.ledger() + 83 * DL); // just past keepUntil (2027-03-15 is 82.4 days after T0)
   c.rate.set("bb", 400);
   c.live.set("cc", null); // archived
   return c;
@@ -85,7 +85,7 @@ test("one pass: extend under minDays, nothing past keepUntil, archived flagged, 
   assert.ok(logs.some((l) => l.startsWith("alert")));
   assert.equal(r.rent_per_day_xlm, 1502);
   assert.equal(r.runway_days, Math.round((r.balance_xlm! / 1502) * 10) / 10);
-  // to keep the market code alive to Feb 5 at 1,500 XLM/day from 7 days left
+  // to keep the market code alive to keepUntil at 1,500 XLM/day from 7 days left
   const daysToKeep = (DEFAULT_LIFETIME.keepUntil - T0) / DAY;
   assert.ok(Math.abs(r.to_keep_until_xlm - (1500 * (daysToKeep - 7) + 2 * (daysToKeep - 7))) < 20);
 });
@@ -101,15 +101,15 @@ test("a step priced over maxStepXlm is not paid (alert instead)", async () => {
   assert.ok(logs.some((l) => l.includes("too expensive")));
 });
 
-test("every day through 2027-01-31: entries never drop under 3 days, never paid past keepUntil", async () => {
+test("every day through 2027-02-28: entries never drop under 3 days, never paid past keepUntil", async () => {
   const c = fake();
   c.live.delete("cc");
-  c.balance = 100_000; // ~1,500 XLM/day for the market code from Dec 29 to Feb 5
+  c.balance = 200_000; // ~1,500 XLM/day for the market code from Dec 29 to Mar 15
   const chain = new FakeChain();
   const k = new Keeper(chain, new FakePyth(chain), DEFAULT_CONFIG, emptyState(), () => {});
   k.lifetime = { chain: c, targets: async () => TARGETS.slice(0, 3), cfg: DEFAULT_LIFETIME };
   const keepLedger = Math.floor(DEFAULT_LIFETIME.keepUntil / LEDGER_SECS);
-  for (let t = T0; t <= Date.UTC(2027, 0, 31, 23) / 1000; t += 6 * 3600) {
+  for (let t = T0; t <= Date.UTC(2027, 1, 28, 23) / 1000; t += 6 * 3600) {
     c.t = t;
     chain.now = t;
     await k.tick(t);
@@ -123,9 +123,10 @@ test("every day through 2027-01-31: entries never drop under 3 days, never paid 
   assert.ok(k.state.lifetime && k.state.lifetime.targets.length === 3);
   // short steps: each payment adds at most stepDays + a day
   for (const p of c.paid) assert.ok(p.to <= (DEFAULT_LIFETIME.minDays + DEFAULT_LIFETIME.stepDays) * DL);
-  // what it cost the market code: ~ (Feb 5 - Dec 29) days x 1,500
+  // what it cost the market code: from Dec 29 (7 fresh days) to the end of the run plus the last step, x 1,500
   const spent = c.paid.filter((p) => p.id === "aa").reduce((a, p) => a + p.fee, 0);
-  assert.ok(spent > 1500 * 35 && spent < 1500 * 42, `market code rent ${spent}`);
+  const days = (Date.UTC(2027, 1, 28, 23) / 1000 - (T0 + 7 * DAY)) / DAY;
+  assert.ok(spent > 1500 * days && spent < 1500 * (days + 8), `market code rent ${spent}`);
 });
 
 test("keeper short of XLM: hourly retries, the step is paid within the hour of a top-up, nothing runs out", async () => {

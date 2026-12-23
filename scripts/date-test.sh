@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run every JS/TS test suite with the clock faked to each day from today until
-# 2027-01-31 (end of the judging period), at 4 times of day. faketime cannot
+# 2027-02-28 (end of the run: the last month-end expiry, 26 Feb, settles and pays), at 4 times of day. faketime cannot
 # hook SIP-protected /bin binaries on macOS, so it wraps Homebrew node directly.
 #
 #   scripts/date-test.sh                 # all suites
@@ -9,7 +9,7 @@
 #   START=2027-01-21 scripts/date-test.sh # resume from a day (default: today)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-END=${END:-2027-01-31}
+END=${END:-2027-02-28}
 NODE=$(command -v node)
 SUITES=${SUITES:-"scripts/test/*.test.mjs scripts/test/*.test.ts shared/test/*.test.ts keeper/test/*.test.ts indexer/test/*.test.ts agent/test/*.test.ts gateway/test/*.test.ts"}
 PY=quoter/.venv/bin/python

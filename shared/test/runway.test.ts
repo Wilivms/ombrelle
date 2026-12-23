@@ -1,4 +1,4 @@
-// Runway: days left per account, against the 2027-01-31 target, from pure observations.
+// Runway: days left per account, against the 2027-02-28 target, from pure observations.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { computeRunway, makerNet7d, needsTopUp, TARGET, type Observations } from "../src/runway.ts";

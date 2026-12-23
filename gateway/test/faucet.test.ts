@@ -1,7 +1,7 @@
 // Faucet (limits, two-step USDC for classic accounts, smart accounts, daily cap,
 // concurrency, Postgres store), the classic-wallet submit checks, and the
 // faucet treasury's runway rows. The clock comes from FAKE_DAY when the date
-// tests run (scripts/date-test.sh), so every day through 2027-01-31 is covered.
+// tests run (scripts/date-test.sh), so every day through 2027-02-28 is covered.
 import assert from "node:assert/strict";
 import { test, after } from "node:test";
 import { createServer, type Server } from "node:http";

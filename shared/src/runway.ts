@@ -1,11 +1,12 @@
 // Fund runway: how many days each account's balance lasts at its current
-// burn, and whether that reaches the target date (end of January 2027, the
-// judging period). Used by scripts/runway.ts and the gateway's /api/status.
+// burn, and whether that reaches the target date (end of February 2027: the
+// judging period, and the last month-end expiry, 26 Feb, settling and paid out). Used by scripts/runway.ts and the gateway's /api/status.
 //
 // Burn, per account kind:
 //   fee payers (XLM)   fees this account paid itself over the last 72 h (Horizon fee_charged)
 //   maker vaults       realised option P&L over the last 7 days (premiums in, payouts out), when negative
-//   agent accounts     the weekly premium caps of its active policies (worst case), / 7
+//   agent accounts     the weekly premium caps of its active policies (worst case), / 7; a total budget counts
+//                      as total / weeks left
 //   Noether collateral balance change since a snapshot ≥ 20 h old (gateway database), else unmeasured
 //   faucet treasury    what the faucet sent over the last 72 h (gateway database) / 3, per asset
 //
@@ -16,7 +17,8 @@
 // those rows say exactly what to refill by hand.
 import { Account, Address, Horizon, Keypair, Networks, Operation, scValToNative, TransactionBuilder } from "@stellar/stellar-sdk";
 
-export const TARGET_ISO = "2027-01-31T23:59:59Z";
+/** The date the services must run to. The keeper lists no expiry later than this minus 2 days (shared/src/grid.ts listUntil). */
+export const TARGET_ISO = "2027-02-28T23:59:59Z";
 export const TARGET = Date.parse(TARGET_ISO) / 1000;
 export const HORIZON = process.env.HORIZON_URL ?? "https://horizon-testnet.stellar.org";
 export const FRIENDBOT = process.env.FRIENDBOT_URL ?? "https://friendbot.stellar.org";
@@ -324,7 +326,9 @@ export async function gatherRunway(d: GatherDeps): Promise<Observations> {
         const dec: any = await getJson(`${d.agentUrl}/policies/${p.id}/decisions?limit=500`, d.agentHeaders).catch(() => ({ decisions: [] }));
         for (const x of dec.decisions ?? []) if (x.kind === "fill" && x.ts >= now - 7 * 86_400 && x.leg?.side === "buy") spent += Number(x.chosen?.premium ?? 0);
       }
-      return { ...a, usdc: await d.balance(d.usdc, a.address), weeklyCap: active.reduce((s, p) => s + Number(p.max_premium_per_week), 0), spent7d: spent, activePolicies: active.length };
+      // a fixed floor's budget is a total for its whole life: spread over the weeks it has left (DECISIONS E19)
+      const weekly = (p: any) => (p.budget_kind === "total" && p.max_premium_total != null ? Number(p.max_premium_total) / Math.max(1, (Number(p.end) - now) / (7 * 86_400)) : Number(p.max_premium_per_week));
+      return { ...a, usdc: await d.balance(d.usdc, a.address), weeklyCap: active.reduce((s, p) => s + weekly(p), 0), spent7d: spent, activePolicies: active.length };
     }),
   );
   const noether = d.accounts.noether ? { address: d.accounts.noether.address, balance: await d.balance(d.accounts.noether.token, d.accounts.noether.address), before: d.noetherBefore } : undefined;

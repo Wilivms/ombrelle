@@ -1,6 +1,6 @@
 // Calibration report: Black-76 and implied vol, payoffs, candles, realised vol,
 // and the report's aggregates on a fixture. The clock comes from FAKE_DAY in
-// the date tests, so the windows are checked for every day through 2027-01-31.
+// the date tests, so the windows are checked for every day through 2027-02-28.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { b76, compact, computeCalibration, gatherCalibration, impliedVol, instrumentValue, mergeCandles, ncdf, payoff, realisedVol, spotAt, tenorBucket, YEAR, type CalInputs, type Candle } from "../src/calibration.ts";

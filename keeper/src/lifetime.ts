@@ -49,7 +49,8 @@ export interface LifetimeConfig {
 }
 
 export const DEFAULT_LIFETIME: LifetimeConfig = {
-  keepUntil: Date.UTC(2027, 1, 5) / 1000,
+  // services run through 2027-02-28 (shared/src/runway.ts TARGET); the last expiry (26 Feb) is kept 14 days after it
+  keepUntil: Date.UTC(2027, 2, 15) / 1000,
   minDays: 4,
   stepDays: 3,
   maxStepXlm: 25_000,

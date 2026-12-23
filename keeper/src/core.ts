@@ -2,7 +2,8 @@
 // goes through the `Chain` interface (real: chain.ts, tests: an in-memory
 // fake), and time is passed in, so the logic is tested over simulated days.
 import { lifetimePass, type LifetimeChain, type LifetimeConfig, type LifetimeReport, type Target } from "./lifetime.ts";
-import { DAY, DEFAULT_LADDERS, type Ladder, listableExpiries, strikeLadder, underlyingName, type UnderlyingName } from "../../shared/src/grid.ts";
+import { DAY, DEFAULT_LADDERS, gridExpiries, type Ladder, LONG_LADDERS, LONG_TENOR_SECS, listUntil, strikeLadder, underlyingName, type UnderlyingName } from "../../shared/src/grid.ts";
+import { TARGET } from "../../shared/src/runway.ts";
 
 export interface Series {
   id: number;
@@ -69,9 +70,15 @@ export interface KeeperConfig {
   underlyings: number[];
   /** how many upcoming daily grid expiries to keep listed */
   listExpiries: number;
+  /** how many upcoming Friday expiries to keep listed (plus every month's last Friday) */
+  listWeeklies: number;
+  /** no expiry later than this (unix): what's listed must settle and be paid while the services run */
+  listUntil: number;
   /** Max list_series txs per tick, so listing never delays fixings or settlement. */
   listBudgetPerTick: number;
   ladders: Record<UnderlyingName, Ladder>;
+  /** ladders for expiries more than LONG_TENOR_SECS away (wider: a 2-month move is larger) */
+  longLadders: Record<UnderlyingName, Ladder>;
   /** oracle_guard parameters (mirrors on-chain config) */
   windowSecs: number;
   finalizeDelaySecs: number;
@@ -101,8 +108,11 @@ export interface KeeperConfig {
 export const DEFAULT_CONFIG: KeeperConfig = {
   underlyings: [0, 1],
   listExpiries: 5,
+  listWeeklies: 4,
+  listUntil: listUntil(TARGET),
   listBudgetPerTick: 12,
   ladders: DEFAULT_LADDERS,
+  longLadders: LONG_LADDERS,
   windowSecs: 1800,
   finalizeDelaySecs: 120,
   extendSecs: 7200,
@@ -244,17 +254,18 @@ export class Keeper {
     }
   }
 
-  /** Keep the next N daily expiries listed with a strike ladder around spot, calls and puts. */
+  /** Keep the grid expiries listed (next N days, next Fridays, month-end Fridays) with a strike ladder around spot, calls and puts. */
   async listGrid(now: number) {
-    const expiries = listableExpiries(now).slice(0, this.cfg.listExpiries);
+    const expiries = gridExpiries(now, { dailies: this.cfg.listExpiries, weeklies: this.cfg.listWeeklies, until: this.cfg.listUntil });
     const have = new Set(Object.values(this.state.series).filter((s) => !s.test).map((s) => `${s.underlying}:${s.kind}:${s.strike}:${s.expiry}`));
     let budget = this.cfg.listBudgetPerTick;
     for (const u of this.cfg.underlyings) {
       const spot7 = (await this.chain.spot(u)) / 10_000_000n;
-      const strikes = strikeLadder(spot7, this.cfg.ladders[underlyingName(u)]);
+      const near = strikeLadder(spot7, this.cfg.ladders[underlyingName(u)]);
+      const far = strikeLadder(spot7, this.cfg.longLadders[underlyingName(u)]);
       for (const t of expiries)
         for (const kind of [0, 1])
-          for (const k of strikes) {
+          for (const k of t - now > LONG_TENOR_SECS ? far : near) {
             if (have.has(`${u}:${kind}:${k}:${t}`)) continue;
             if (budget-- <= 0) return; // continue next tick; lastListing not advanced
             try {

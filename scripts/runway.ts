@@ -1,5 +1,5 @@
 // Fund runway per account: how many days each balance lasts at the current
-// burn, and whether it reaches 2027-01-31 (see shared/src/runway.ts).
+// burn, and whether it reaches 2027-02-28 (see shared/src/runway.ts).
 //
 //   node scripts/runway.ts                     # table + manual refills (local indexer/agent)
 //   node scripts/runway.ts --json              # the same as JSON (what /api/status embeds)

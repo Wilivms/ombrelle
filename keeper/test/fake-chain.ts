@@ -1,7 +1,7 @@
 // In-memory Chain that mirrors the contracts' rules closely enough to test
 // the keeper's scheduling: grid checks, fixing window, finalize delay, Pyth
 // window, claims.
-import { DAY, EXPIRY_TIME_OF_DAY } from "../../shared/src/grid.ts";
+import { DAY, EXPIRY_TIME_OF_DAY, MAX_HORIZON_SECS } from "../../shared/src/grid.ts";
 import type { Chain, PositionInfo, PythSource, Series, TokenPoolInfo } from "../src/core.ts";
 
 export class ContractErr extends Error {
@@ -43,7 +43,7 @@ export class FakeChain implements Chain {
   }
   async listSeries(u: number, kind: number, strike: bigint, expiry: number) {
     if (expiry % DAY !== EXPIRY_TIME_OF_DAY) throw new ContractErr("OffGrid");
-    if (expiry < this.now + 3600 || expiry > this.now + 35 * DAY) throw new ContractErr("ExpiryOutOfRange");
+    if (expiry < this.now + 3600 || expiry > this.now + MAX_HORIZON_SECS) throw new ContractErr("ExpiryOutOfRange");
     const spot7 = this.spots[u] / 10_000_000n;
     if (strike * 2n < spot7 || strike > spot7 * 2n) throw new ContractErr("StrikeOutOfBand");
     const existing = this.seriesList.find((s) => s.underlying === u && s.kind === kind && s.strike === strike && s.expiry === expiry);

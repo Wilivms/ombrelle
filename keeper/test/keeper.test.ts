@@ -1,9 +1,9 @@
 // Keeper scheduling over simulated time, starting from the real clock.
 // scripts/date-test.sh (and keeper/test/date-test.sh) run this under faketime
-// for every day from today to 2027-01-29.
+// for every day from today to 2027-02-28.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DAY, listableExpiries, nextExpiry, strikeLadder, DEFAULT_LADDERS } from "../../shared/src/grid.ts";
+import { DAY, gridExpiries, isFriday, isLastFriday, listableExpiries, LONG_LADDERS, LONG_TENOR_SECS, nextExpiry, strikeLadder, DEFAULT_LADDERS } from "../../shared/src/grid.ts";
 import { DEFAULT_CONFIG, emptyState, Keeper } from "../src/core.ts";
 import { FakeChain, FakePyth } from "./fake-chain.ts";
 
@@ -29,20 +29,47 @@ test("clock is the faked date when FAKE_DAY is set", () => {
   if (process.env.FAKE_DAY) assert.equal(new Date(NOW * 1000).toISOString().slice(0, 10), process.env.FAKE_DAY);
 });
 
-test("lists the next 5 grid expiries with a strike ladder, idempotently", async () => {
+const XLM_SPOT7 = 1_100_000n, BTC_SPOT7 = 440_000_000_000n; // FakeChain spots, 7 dp
+/** series the keeper should list at `now`: near expiries on the narrow ladder, far ones on the wide one */
+function expectedGrid(now: number, cfg = DEFAULT_CONFIG) {
+  const exps = gridExpiries(now, { dailies: cfg.listExpiries, weeklies: cfg.listWeeklies, until: cfg.listUntil });
+  const n = (t: number) => {
+    const L = t - now > LONG_TENOR_SECS ? LONG_LADDERS : DEFAULT_LADDERS;
+    return 2 * (strikeLadder(XLM_SPOT7, L.XLM).length + strikeLadder(BTC_SPOT7, L.BTC).length);
+  };
+  return { exps, count: exps.reduce((a, t) => a + n(t), 0), n };
+}
+
+test("lists the grid (next 5 days, next 4 Fridays, month-end Fridays) with strike ladders, idempotently", async () => {
   const { chain, k } = setup();
   await k.tick(NOW);
-  const exps = listableExpiries(NOW).slice(0, 5);
-  const xlm = strikeLadder(1_100_000n, DEFAULT_LADDERS.XLM).length;
-  const btc = strikeLadder(440_000_000_000n, DEFAULT_LADDERS.BTC).length;
-  assert.equal(chain.seriesList.length, exps.length * 2 * (xlm + btc));
+  const { exps, count } = expectedGrid(NOW);
+  assert.equal(chain.seriesList.length, count);
   assert.deepEqual([...new Set(chain.seriesList.map((s) => s.expiry))].sort(), exps);
   const before = chain.seriesList.length;
   chain.now += 3600;
   await k.tick(chain.now);
-  // an hour later nothing new unless a new day entered the window
-  const expected = listableExpiries(chain.now).slice(0, 5).filter((t) => !exps.includes(t)).length * 2 * (xlm + btc);
-  assert.equal(chain.seriesList.length, before + expected);
+  // an hour later nothing new unless a new expiry entered the grid
+  const later = expectedGrid(chain.now);
+  const added = later.exps.filter((t) => !exps.includes(t)).reduce((a, t) => a + later.n(t), 0);
+  assert.equal(chain.seriesList.length, before + added);
+});
+
+test("long expiries: every listed one is 08:00 UTC, the far ones are Fridays, nothing settles after the run ends", () => {
+  const exps = gridExpiries(NOW, { dailies: 5, weeklies: 4, until: DEFAULT_CONFIG.listUntil });
+  const daily = listableExpiries(NOW).slice(0, 5).filter((t) => t <= DEFAULT_CONFIG.listUntil);
+  for (const t of exps) {
+    assert.equal(t % DAY, 8 * 3600);
+    assert.ok(t <= DEFAULT_CONFIG.listUntil, "no expiry after the run end minus 2 days");
+    if (!daily.includes(t)) assert.ok(isFriday(t), `${new Date(t * 1000).toISOString()} is a Friday`);
+  }
+  const fridays = exps.filter((t) => isFriday(t));
+  // the next 4 Fridays that fit, plus each month's last Friday that fits
+  const allFridays = listableExpiries(NOW, { horizon: 70 * DAY }).filter((t) => isFriday(t) && t <= DEFAULT_CONFIG.listUntil);
+  for (const t of allFridays.slice(0, 4)) assert.ok(fridays.includes(t));
+  for (const t of allFridays.filter(isLastFriday)) assert.ok(fridays.includes(t), `month-end ${new Date(t * 1000).toISOString()} listed`);
+  // before the run's last month-end, the furthest listed expiry is the last month-end Friday that fits
+  if (allFridays.length) assert.equal(Math.max(...exps), Math.max(...allFridays.filter(isLastFriday), ...exps.filter((t) => !isLastFriday(t))));
 });
 
 test("listing is budgeted per tick and resumes on the next tick", async () => {
@@ -51,9 +78,8 @@ test("listing is budgeted per tick and resumes on the next tick", async () => {
   assert.equal(chain.seriesList.length, 10);
   await k.tick(NOW + 60); // not an hour later: listing continues because the run was incomplete
   assert.equal(chain.seriesList.length, 20);
-  const full = listableExpiries(NOW).slice(0, 5).length * 2 *
-    (strikeLadder(1_100_000n, DEFAULT_LADDERS.XLM).length + strikeLadder(440_000_000_000n, DEFAULT_LADDERS.BTC).length);
-  for (let i = 2; chain.seriesList.length < full && i < 100; i++) await k.tick(NOW + 60 * i);
+  const { count: full } = expectedGrid(NOW);
+  for (let i = 2; chain.seriesList.length < full && i < 200; i++) await k.tick(NOW + 60 * i);
   assert.equal(chain.seriesList.length, full);
 });
 
