@@ -8,7 +8,7 @@ import type { IncomingMessage } from "node:http";
 import { FixtureModel } from "../src/llm.ts";
 import { accountRuleLimits, coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
 import { pickBest, plan, ROLL_MIN_TENOR, type SeriesInfo } from "../src/planner.ts";
-import { LIST_UNTIL, LISTING_WAIT, migrateToFixed, refloor, runPolicy } from "../src/executor.ts";
+import { LIST_UNTIL, LISTING_WAIT, migrateToFixed, refloor, runPolicy, setTotal } from "../src/executor.ts";
 import { gridExpiries } from "../../shared/src/grid.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
@@ -647,6 +647,24 @@ test("default budget: no maker quotes, the 1 %-a-week rule stays; a stated budge
   assert.equal(s.pricing.budget_source, "stated_weekly");
   assert.equal(s.pricing.default_budget ?? null, null);
   assert.equal(Number(s.pricing.budget_total_usdc), 3 * Math.ceil((s.policy.end - s.policy.start) / (7 * DAY)));
+});
+
+test("operator budget: a fixed floor's off-chain total can be raised, never below what was paid; it then buys", async () => {
+  const { chain, setNow } = longChain(DEC23);
+  chain.premiumPerUnit = 0.003;
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ floorStrike: 0.098, maxPremiumTotal: 5, maxPremiumPerWeek: 5 }));
+  setNow(DEC23);
+  const before = await runPolicy(chain, store, rec);
+  assert.ok(before.some((d) => d.kind === "no_quote" && /over budget/.test(d.reason)));
+  assert.throws(() => setTotal(store, rec.id, -1, DEC23, "t"));
+  setTotal(store, rec.id, 60, DEC23, "demo: cover the floor at today's price");
+  assert.equal(store.get(rec.id)!.policy.maxPremiumTotal, 60);
+  assert.equal(store.get(rec.id)!.policy.floorStrike, 0.098, "strike unchanged");
+  const after = await runPolicy(chain, store, store.get(rec.id)!);
+  const fill = after.find((d) => d.kind === "fill")!;
+  assert.ok(fill, JSON.stringify(after));
+  assert.throws(() => setTotal(store, rec.id, fill.chosen!.premium - 0.01, DEC23, "t"), /already paid/);
 });
 
 test("floor_until: set from the floor put the policy holds, also after a refloor cleared it", async () => {

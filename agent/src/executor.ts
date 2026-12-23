@@ -245,6 +245,22 @@ export function migrateToFixed(store: Store, account: string, now: number): stri
  * floor (they stay and settle as usual) and their premium no longer counts against the total; the on-chain window still
  * counts it. Used once, for the demo account's floors that were fixed before the keeper had listed the long expiries.
  */
+/**
+ * Operator: set a fixed floor's total budget (off-chain; the on-chain rule still caps what the account can pay).
+ * Never below what the policy has already paid since it became fixed; the strike and the dates do not change.
+ */
+export function setTotal(store: Store, id: string, total: number, now: number, why: string) {
+  const rec = store.get(id);
+  if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");
+  const p = rec.policy;
+  const spent = store.decisions(id, 1000).filter((d) => d.kind === "fill" && d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
+  if (!(total >= spent) || !Number.isFinite(total)) throw new Error(`total must be at least the ${spent.toFixed(7)} USDC already paid`);
+  const t = Math.round(total * 1e7) / 1e7;
+  store.update(id, { policy: { ...p, maxPremiumTotal: t, maxPremiumPerWeek: t } });
+  store.log({ ts: Math.floor(now), policy: id, kind: "migrated", reason: `total budget set by the operator from ${p.maxPremiumTotal} to ${t} USDC: ${why}; strike ${p.floorStrike} and dates unchanged` });
+  return store.get(id)!;
+}
+
 export function refloor(store: Store, id: string, now: number, why: string) {
   const rec = store.get(id);
   if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");

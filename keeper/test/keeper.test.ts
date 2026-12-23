@@ -7,7 +7,9 @@ import { DAY, gridExpiries, isFriday, isLastFriday, listableExpiries, LONG_LADDE
 import { DEFAULT_CONFIG, emptyState, Keeper } from "../src/core.ts";
 import { FakeChain, FakePyth } from "./fake-chain.ts";
 
-const NOW = Math.floor(Date.now() / 1000);
+// held at 5 days before the last listable expiry: in the last days of the run (to 2027-02-28) nothing new is
+// listed, which the end-of-run test checks itself
+const NOW = Math.min(Math.floor(Date.now() / 1000), DEFAULT_CONFIG.listUntil - 5 * DAY);
 const quiet = () => {};
 
 function setup(start = NOW, cfg = { ...DEFAULT_CONFIG, listBudgetPerTick: 1_000_000 }) {
@@ -42,6 +44,21 @@ function expectedGrid(now: number, cfg = DEFAULT_CONFIG) {
   return { exps, keys, count: keys.size };
 }
 const listedKeys = (chain: FakeChain) => new Set(chain.seriesList.map((s) => `${s.underlying}:${s.kind}:${s.strike}:${s.expiry}`));
+
+test("end of the run: after the last listable expiry nothing new is listed; what is listed still settles", async () => {
+  const last = Math.max(...gridExpiries(DEFAULT_CONFIG.listUntil - 6 * DAY, { dailies: 5, weeklies: 4, until: DEFAULT_CONFIG.listUntil }));
+  const { chain, k } = setup(last - 2 * DAY);
+  await k.tick(last - 2 * DAY);
+  assert.ok(chain.calls.some((c) => c.startsWith("list")), "the last expiries are listed");
+  assert.ok(Object.values(k.state.series).every((x) => x.expiry <= DEFAULT_CONFIG.listUntil), "nothing past listUntil");
+  const listed = chain.calls.filter((c) => c.startsWith("list")).length;
+  const pos = chain.addPosition(0, last); // an open position on the last expiry
+  // the day after the last expiry: no new listing, and the last expiry settled
+  await run(chain, k, last - 2 * DAY + 60, last + DAY);
+  assert.equal(chain.calls.filter((c) => c.startsWith("list")).length, listed, "nothing listed after the end");
+  assert.ok(chain.settled.has(`0:${last}`), "the last expiry settles");
+  assert.equal((await chain.position(pos)).status, 1, "and is paid out");
+});
 
 test("lists the grid (next 5 days, next 4 Fridays, month-end Fridays) with strike ladders, idempotently", async () => {
   const { chain, k } = setup();

@@ -2,7 +2,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
-import { LIST_UNTIL, refloor, runPolicy } from "./executor.ts";
+import { LIST_UNTIL, refloor, runPolicy, setTotal } from "./executor.ts";
 import { chooseFloor, floorHorizon } from "./planner.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
@@ -237,6 +237,19 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       const body = await readBody(req);
       const why = typeof body.reason === "string" ? body.reason.slice(0, 200) : "operator";
       refloor(ctx.store, rec.id, ctx.chain.now(), why);
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && action === "budget") {
+      // operator only (not relayed by the gateway, like refloor): a fixed floor's off-chain total
+      if (rec.status !== "active" || !isFixed(rec.policy)) throw new HttpError(409, { error: "not an active fixed-floor policy" });
+      const body = await readBody(req);
+      const total = Number(body.total_usdc);
+      const why = typeof body.reason === "string" ? body.reason.slice(0, 200) : "operator";
+      try {
+        setTotal(ctx.store, rec.id, total, ctx.chain.now(), why);
+      } catch (e) {
+        throw new HttpError(400, { error: "bad_total", detail: String((e as Error).message) });
+      }
       return { status: 200, body: view(ctx.store.get(rec.id)!) };
     }
     if (method === "POST" && action === "run") {
