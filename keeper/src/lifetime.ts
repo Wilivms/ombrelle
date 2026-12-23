@@ -13,6 +13,9 @@
 //   an alert instead (a bad simulation priced one call at 82,857 XLM).
 import { Account, Address, FeeBumpTransaction, Keypair, Operation, rpc, SorobanDataBuilder, Transaction, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 
+/** the SDK's RPC client has no deadline by default */
+const RPC_TIMEOUT_MS = 30_000;
+
 export const LEDGER_SECS = 5;
 const DAY = 86_400;
 const DAY_LEDGERS = DAY / LEDGER_SECS;
@@ -174,7 +177,7 @@ export class RpcLifetime implements LifetimeChain {
   passphrase: string;
   horizon: string;
   constructor(rpcUrl: string, kp: Keypair, passphrase: string, horizon: string) {
-    this.server = new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith("http://") });
+    this.server = new rpc.Server(rpcUrl, { allowHttp: rpcUrl.startsWith("http://"), timeout: RPC_TIMEOUT_MS });
     this.kp = kp;
     this.passphrase = passphrase;
     this.horizon = horizon;
@@ -254,7 +257,7 @@ export class RpcLifetime implements LifetimeChain {
     return { hash: sent.hash, feeXlm: fee };
   }
   async balanceXlm() {
-    const r = await fetch(`${this.horizon}/accounts/${this.kp.publicKey()}`);
+    const r = await fetch(`${this.horizon}/accounts/${this.kp.publicKey()}`, { signal: AbortSignal.timeout(15_000) });
     if (!r.ok) return 0;
     const j: any = await r.json();
     return Number(j.balances.find((b: any) => b.asset_type === "native")?.balance ?? 0);

@@ -50,7 +50,8 @@ async function saveState(s: KeeperState) {
 async function alert(msg: string, fields: Record<string, unknown>) {
   log("alert", msg, fields);
   const url = process.env.ALERT_WEBHOOK_URL;
-  if (url) await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: json({ text: `ombrelle keeper: ${msg}`, ...fields }) }).catch(() => {});
+  // a hung webhook must not hold up settlement: 10 s, then give up (the alert is in the log anyway)
+  if (url) await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: json({ text: `ombrelle keeper: ${msg}`, ...fields }), signal: AbortSignal.timeout(10_000) }).catch(() => {});
 }
 
 // accounts that claim their own payouts with claim_to / redeem to muxed (deployments/testnet-custodian.json)
@@ -80,7 +81,7 @@ function extraInstances(): { label: string; contract: string }[] {
 async function liveTokens(): Promise<{ long: string; short: string; label: string }[]> {
   const url = process.env.INDEXER_URL;
   if (!url) return [];
-  const j: any = await fetch(`${url}/tokens?include_test=1&limit=1000`).then((r) => r.json()).catch(() => null);
+  const j: any = await fetch(`${url}/tokens?include_test=1&limit=1000`, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).catch(() => null);
   const now = Math.floor(Date.now() / 1000);
   // keep tokens alive until a few days after expiry (redemptions, custodian grace)
   return (j?.tokens ?? []).filter((t: any) => Number(t.expiry) + 4 * 86_400 > now).map((t: any) => ({ long: t.long_token, short: t.short_token, label: t.instrument_key }));

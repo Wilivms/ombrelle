@@ -13,6 +13,7 @@ export interface PythUpdate {
 export async function pythUpdateAt(feedId: number, tSecs: number, apiKey = process.env.PYTH_API_KEY): Promise<PythUpdate | null> {
   if (!apiKey) throw new Error("PYTH_API_KEY not set");
   const r = await fetch("https://pyth-lazer.dourolabs.app/v1/price", {
+    signal: AbortSignal.timeout(15_000),
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({

@@ -154,7 +154,9 @@ function unwrap(v: any): unknown {
   return v;
 }
 
-export const rpcServer = () => new rpc.Server(RPC_URL);
+/** Every RPC call has a deadline (the SDK's default is none): a hung RPC must not stall a keeper or agent cycle. */
+export const RPC_TIMEOUT_MS = 30_000;
+export const rpcServer = () => new rpc.Server(RPC_URL, { allowHttp: RPC_URL.startsWith("http://"), timeout: RPC_TIMEOUT_MS });
 
 /** True if the contract instance exists on chain (false after a testnet reset). */
 export async function contractExists(id: string): Promise<boolean> {

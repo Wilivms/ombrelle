@@ -36,7 +36,7 @@ export class RfqRejected extends Error {
 }
 
 export async function requestQuote(req: RfqRequest, url = QUOTER_URL, signal?: AbortSignal): Promise<RfqResponse> {
-  const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal });
+  const r = await fetch(`${url}/rfq`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(req), signal: signal ?? AbortSignal.timeout(15_000) });
   const j: any = await r.json();
   if (r.status === 422 && j.detail?.error) throw new RfqRejected(j.detail.error, j.detail.detail);
   if (!r.ok) throw new Error(`quoter ${r.status}: ${JSON.stringify(j).slice(0, 300)}`);
