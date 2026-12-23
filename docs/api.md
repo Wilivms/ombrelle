@@ -77,7 +77,7 @@ Cached 15 s.
                "error": null, "self_registered": true, "rfq_url": "https://abc.trycloudflare.com", "last_ok_at": "...", "failures": 0, "cooling_down_until": null} ],
   "last_settlement": { "asset": "XLM", "expiry": 1797580800, "price": "0.11730903000000", "rule": "median", "used": [ {"source": "reflector_cex", "price": "...", "ts": 1797580800} ], "rejected": [], "tx_hash": "..." },
   "next_expiry": { "asset": "XLM", "expiry": 1797667200, "expiry_iso": "2026-12-19T08:00:00.000Z", "series": 16 },
-  "runway": { "computed_at": "...", "target": "2027-01-31T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [], "unknown": [],
+  "runway": { "computed_at": "...", "target": "2027-02-28T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [], "unknown": [],
               "rows": [ { "id": "admin", "kind": "fee_payer", "account": "G...", "asset": "XLM", "balance": 31100.97, "burn_per_day": 83.3,
                           "basis": "fees it paid over 72 h (250 XLM; 11 one-off transactions over 1000 XLM (78166 XLM) not counted)",
                           "days": 373, "lasts_until": "2028-01-...", "reaches_target": true, "action": null, "state": "ok" } ],
@@ -399,6 +399,27 @@ The response depends on `decision`:
   - `draft` is the model's raw output.
   - `policy` is what the code validated and resolved, e.g. a fraction of holdings turned into a size.
   - `coverage_problems` is non-empty when the on-chain rule does not allow the policy. The owner must first install or extend the rules (a passkey signature in the front).
+- **Fixed floor (puts, since 2026-12-23, DECISIONS E19).** A `protective_put` or the put leg of a `collar` is one put bought once: strike fixed when drafted, expiring on the last listed expiry on or before `end`, never rolled to a lower strike. The premium is paid once, so the budget is a **total**. A `policy` answer for such a draft adds:
+  ```json
+  { "protection": { "floor_usd": "0.1000000", "floor_pct_of_spot": "87.6", "size": "1250.0000000", "protected_value_usd": "125.00",
+                    "holds_until": 1803571200, "holds_until_iso": "2027-02-26T08:00:00.000Z", "series": 512,
+                    "total_cost_usdc": "7.1234567", "budget_total_usdc": "14.2000000",
+                    "uncovered": { "from_iso": "2027-02-26T08:00:00.000Z", "to_iso": "2027-03-01T23:59:59.000Z", "days": "3.7",
+                                   "rule": "not_covered", "tail_until_iso": null, "last_listable_iso": "2027-02-26T23:59:59.000Z" } },
+    "budget_enforcement": "total",
+    "required_limits": { "trades": ["buy_put"], "asset": "XLM", "maxExpiry": 1803945599, "premiumPerWeek": 14.2,
+      "budget": { "kind": "total", "total_usdc": 14.2, "per_week_usdc": null },
+      "market_limits": { "allowed_trades": 1, "assets": [ { "asset": "XLM", "max_size_per_fill": 1250, "max_size_per_period": 2500 } ],
+                         "max_premium_per_fill": 14.2, "max_premium_per_period": 14.2, "period_ledgers": 1218470, "max_expiry": 1804031999 },
+      "usdc_transfer": { "to": "market", "max_per_transfer": 14.2, "max_per_period": 14.2, "period_ledgers": 1218470 },
+      "xlm_transfer": null } }
+  ```
+  - `protection` (null for covered calls; null too when nothing is listed at or below the level before `end`): the floor in USD per unit (`floor_usd`, the put strike), the date it holds until (`holds_until`, an 08:00 UTC expiry), and the total cost at today's prices (`total_cost_usdc`, `null` if no maker quoted). `pricing.total_cost_usdc`, `pricing.budget_total_usdc` and `pricing.floor` carry the same.
+  - `uncovered`: the days between `holds_until` and `end`, when the end is later than any expiry that can be listed. `rule: "tail_put"`: once the put expires, the agent buys further puts **at the same strike** to the last expiry listed by then (up to `tail_until_iso`) while the remaining total budget covers them. `rule: "not_covered"`: no later expiry can be listed (nothing is listed that would settle after the services' end, `last_listable_iso`), so those days have no floor. The message says which.
+  - `required_limits.market_limits` / `usdc_transfer` / `xlm_transfer` are the exact rules to install (numbers in units, USDC; `period_ledgers` at 5 s). For a fixed floor the window covers the whole policy, so `max_premium_per_period` is the total budget, enforced on-chain; for covered calls it stays a 7-day window. `budget_enforcement` (when the account already has rules): `total` if the installed window covers the policy, `weekly` if it is a 7-day window (the agent still never spends more than the total).
+  - **Kept for clients that have not switched:** `policy.max_premium_per_week` and `pricing.budget_per_week_usdc` equal the total for a fixed floor (so a 7-day rule built from them has a per-fill cap the single put fits in); `pricing.weekly_cost_usdc` and `first_purchase_usdc` are still filled. `required_limits.trades/asset/maxExpiry/premiumPerWeek` are unchanged.
+  - `pricing.budget_source` can also be `stated_weekly`: the user gave a weekly figure for puts, counted for every week of the policy. The draft has a new field `max_total_premium_usdc` (a total the user stated, else null).
+  - Policy objects add `mode` (`fixed`, `rolling` for policies that were already running, `covered_call`), `budget_kind` (`total` | `weekly`), `max_premium_total`, `floor_usd`, `floor_value_usd`, `floor_until`, `floor_until_iso` (null until chosen).
 - **`clarify`**: the model needs more information. `message` is the question to show.
   ```json
   { "decision": "clarify", "message": "How much of your 2000 XLM would you like to protect, and until when?", "model": "claude-opus-5-5" }
@@ -412,7 +433,8 @@ The response depends on `decision`:
 Policy rules:
 - `strategy` is one of `protective_put`, `covered_call_weekly` or `collar`.
 - Covered calls and collars are XLM only.
-- The executor never picks an expiry past min(`end`, on-chain `max_expiry`).
+- The executor never picks an expiry past min(`end`, on-chain `max_expiry`, the last listable expiry: nothing that settles after the services' end, 2 days before `/api/status` `runway.target`).
+- Policies that were running as rolling puts before 2026-12-23 keep rolling (`mode: "rolling"`), on the rules their owners signed; the demo account's were moved to fixed floors (decision `migrated`).
 
 ### `POST /policies/:id/activate`
 - Moves a `draft` policy to `active`, runs it at once and returns the policy object. Any other status: **409**.
@@ -463,6 +485,8 @@ Every candidate series is quoted by every maker through the shared aggregator ([
 - `rejected`: the smart-account policy refused the fill on-chain.
 - `refused_price`: a covered call was not sold because every bid was under 70 % of the reference model's value (mid × size, from the reference maker's `/surface`), or the model value couldn't be read. The reason lists each series, bid, maker and model value.
 - `error`
+- `floor`: a fixed floor's strike was chosen (a policy migrated from rolling picks it at its first cycle); it never changes after.
+- `migrated`: a rolling put policy was moved to a fixed floor (the demo account), with its total budget.
 - `activated`, `paused`, `cancelled`, `ended`
 
 ### `GET /health`

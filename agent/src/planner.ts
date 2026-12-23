@@ -1,6 +1,6 @@
 // Pure decision logic: given a policy and the account's current positions,
 // which trades to request now. No I/O; every decision carries its reason.
-import type { Policy } from "./policy.ts";
+import { isFixed, type Policy } from "./policy.ts";
 
 export interface SeriesInfo {
   id: number;
@@ -26,6 +26,8 @@ export interface Leg {
   size: number;
   candidates: SeriesInfo[]; // one per eligible expiry, same moneyness rule
   reason: string;
+  /** a fixed-floor put: one series, the total budget applies, no roll */
+  fixed?: boolean;
 }
 
 export interface Plan {
@@ -59,10 +61,38 @@ export interface PlanInput {
   maxExpiry: number; // on-chain rule A max_expiry
   maxSizePerFill: number; // on-chain rule A, per asset
   xlmFree: number; // XLM in the account (covered-call collateral)
+  /** last expiry the services settle and pay out (shared/src/grid.ts listUntil): nothing later is bought */
+  listUntil?: number;
+}
+
+const iso = (t: number) => new Date(t * 1000).toISOString();
+const EPS = 1e-9;
+
+/** Last day a fixed floor can reach: the policy end, the on-chain max expiry, and what the services settle. */
+export const floorHorizon = (end: number, maxExpiry: number, listUntil = Infinity) => Math.min(end, maxExpiry, listUntil);
+
+/**
+ * The floor of a fixed policy, chosen once when it is drafted: the last listed expiry on or before `last` (at least
+ * MIN_TENOR away) and, there, the highest put strike at or below spot × pct. Null when nothing is listed.
+ */
+export function chooseFloor(series: SeriesInfo[], spot: number, pct: number, now: number, last: number): SeriesInfo | null {
+  const puts = series.filter((s) => s.kind === "put" && s.expiry >= now + MIN_TENOR && s.expiry <= last);
+  const expiries = [...new Set(puts.map((s) => s.expiry))].sort((a, b) => b - a);
+  for (const e of expiries) {
+    const c = puts.filter((s) => s.expiry === e && s.strike <= spot * pct + 1e-12).sort((a, b) => b.strike - a.strike);
+    if (c.length) return c[0];
+  }
+  return null;
+}
+
+/** The series a fixed floor buys now: the put at exactly `strike` with the last listed expiry on or before `last`. */
+export function floorSeries(series: SeriesInfo[], strike: number, now: number, last: number): SeriesInfo | null {
+  const c = series.filter((s) => s.kind === "put" && Math.abs(s.strike - strike) < EPS && s.expiry >= now + MIN_TENOR && s.expiry <= last);
+  return c.sort((a, b) => b.expiry - a.expiry)[0] ?? null;
 }
 
 function eligibleExpiries(inp: PlanInput): number[] {
-  const last = Math.min(inp.policy.end, inp.maxExpiry);
+  const last = Math.min(inp.policy.end, inp.maxExpiry, inp.listUntil ?? Infinity);
   const all = [...new Set(inp.series.map((s) => s.expiry))].filter((e) => e >= inp.now + MIN_TENOR && e <= last).sort((a, b) => a - b);
   // rolls stay ROLL_MIN_TENOR apart when the grid allows it (the period budget is sized on that)
   const long = all.filter((e) => e >= inp.now + ROLL_MIN_TENOR);
@@ -96,7 +126,24 @@ export function plan(inp: PlanInput): Plan {
   const live = inp.positions.filter((x) => x.asset === p.asset && x.expiry > now);
   const min = MIN_SIZE[p.asset];
 
-  if (p.strategy !== "covered_call_weekly") {
+  if (isFixed(p)) {
+    const K = p.floorStrike;
+    const last = floorHorizon(p.end, inp.maxExpiry, inp.listUntil);
+    if (K == null) skipped.push("puts: the floor strike is not set yet");
+    else {
+      // only puts at or above the floor count: a cheaper, lower put would lower the floor
+      const held = live.filter((x) => x.instrument === "Put" && x.takerSide === "buy" && x.strike >= K - EPS);
+      const covered = held.reduce((a, x) => a + x.size, 0);
+      const need = p.size - covered;
+      if (need < min) skipped.push(`puts: floor ${K} USD held on ${covered} of ${p.size} ${p.asset} until ${iso(Math.min(...held.map((x) => x.expiry)))}`);
+      else {
+        const s = floorSeries(inp.series, K, now, last);
+        const size = Math.min(need, inp.maxSizePerFill);
+        if (!s) skipped.push(`puts: no listed put at the floor strike ${K} USD expiring by ${iso(last)}; the floor is never lowered, so nothing is bought`);
+        else legs.push({ side: "buy", type: "Put", size, candidates: [s], fixed: true, reason: `fixed floor: ${size} of ${need} unprotected ${p.asset} (target ${p.size}) at ${K} USD until ${iso(s.expiry)}` });
+      }
+    }
+  } else if (p.strategy !== "covered_call_weekly") {
     const covered = live.filter((x) => x.instrument === "Put" && x.takerSide === "buy").reduce((a, x) => a + x.size, 0);
     const need = p.size - covered;
     if (need < min) skipped.push(`puts: ${covered} of ${p.size} ${p.asset} already protected`);

@@ -2,9 +2,10 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
-import { runPolicy } from "./executor.ts";
+import { LIST_UNTIL, runPolicy } from "./executor.ts";
+import { chooseFloor, floorHorizon } from "./planner.ts";
 import type { IntentModel } from "./llm.ts";
-import { coverageProblems, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
+import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
 import { describe, indicativePricing, type Indicative } from "./pricing.ts";
 import type { PolicyRecord, Store } from "./store.ts";
 
@@ -51,6 +52,14 @@ const view = (p: PolicyRecord) => ({
   put_strike_pct: p.policy.putStrikePct, call_strike_pct: p.policy.callStrikePct,
   start: p.policy.start, end: p.policy.end, end_iso: new Date(p.policy.end * 1000).toISOString(),
   max_premium_per_week: p.policy.maxPremiumPerWeek.toFixed(7),
+  // fixed floor (null for rolling policies and covered calls); max_premium_per_week then equals the total
+  mode: p.policy.strategy === "covered_call_weekly" ? "covered_call" : isFixed(p.policy) ? "fixed" : "rolling",
+  budget_kind: isFixed(p.policy) ? "total" : "weekly",
+  max_premium_total: p.policy.maxPremiumTotal != null ? p.policy.maxPremiumTotal.toFixed(7) : null,
+  floor_usd: p.policy.floorStrike != null ? p.policy.floorStrike.toFixed(7) : null,
+  floor_value_usd: p.policy.floorStrike != null ? (p.policy.floorStrike * p.policy.size).toFixed(2) : null,
+  floor_until: p.policy.floorExpiry ?? null,
+  floor_until_iso: p.policy.floorExpiry != null ? new Date(p.policy.floorExpiry * 1000).toISOString() : null,
   rules: p.rules, created_at: p.created_at, activated_at: p.activated_at, last_run_at: p.last_run_at,
 });
 
@@ -112,20 +121,30 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       throw e;
     }
     const installed = rules ? await ctx.chain.installed(account, rules.market) : null;
-    // price it now: the owner sees the weekly cost and whether the budget covers it before signing anything
     const spot = intent.policy.asset === "XLM" ? xlm : btc;
-    const pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now).catch((e) => ({
+    // a fixed floor is chosen now and kept: the last listed expiry before the end, the highest put strike at or below the level
+    const series = await ctx.chain.series(policy.asset).catch(() => null);
+    if (isFixed(policy) && series) {
+      const f = chooseFloor(series, spot, policy.putStrikePct!, now, floorHorizon(policy.end, policy.end, LIST_UNTIL));
+      if (f) Object.assign(policy, { floorStrike: f.strike, floorExpiry: f.expiry });
+    }
+    // price it now: the owner sees the cost and whether the budget covers it before signing anything
+    const pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now, LIST_UNTIL, series ?? undefined).catch((e) => ({
       quoted_at: new Date(now * 1000).toISOString(), legs: [], weekly_cost_usdc: null, weekly_income_usdc: null, first_purchase_usdc: null,
-      budget_per_week_usdc: policy.maxPremiumPerWeek.toFixed(7), budget_source: intent.policy!.max_premium_per_week_usdc == null ? ("default" as const) : ("stated" as const),
-      covers: null, error: String((e as Error)?.message ?? e).slice(0, 160),
+      budget_per_week_usdc: policy.maxPremiumPerWeek.toFixed(7), budget_source: intent.policy!.max_premium_per_week_usdc == null && intent.policy!.max_total_premium_usdc == null ? ("default" as const) : ("stated" as const),
+      covers: null, total_cost_usdc: null, budget_total_usdc: policy.maxPremiumTotal != null ? policy.maxPremiumTotal.toFixed(7) : null, floor: null,
+      error: String((e as Error)?.message ?? e).slice(0, 160),
     }));
-    const message = describe(intent.message, pricing);
+    const message = describe(intent.message, pricing, policy.asset);
     const rec = ctx.store.create({ account, rules: rules ?? NO_RULES, sentence: b.sentence, message, model, draft: intent.policy, policy });
     return {
       status: 200,
       body: {
         decision: "policy", message, model, policy: view(rec), draft: intent.policy, pricing,
-        required_limits: requiredLimits(policy), installed_limits: installed, coverage_problems: installed ? coverageProblems(policy, installed) : ["the agent rules are not installed on this account yet"],
+        // fixed floor: the floor in USD, the date it holds until and the total cost (null for covered calls)
+        protection: pricing.floor ?? null,
+        required_limits: requiredLimits(policy, now), installed_limits: installed,
+        budget_enforcement: installed ? budgetEnforcement(policy, installed, now) : null, coverage_problems: installed ? coverageProblems(policy, installed) : ["the agent rules are not installed on this account yet"],
         agent_signer: ctx.agentSigner, rule_name: ruleNameFor(rec.id),
       },
     };

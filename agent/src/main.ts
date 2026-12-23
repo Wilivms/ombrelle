@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { loadEnv, ROOT } from "../../shared/src/chain.ts";
 import { serve, type Ctx } from "./api.ts";
 import { LiveChain } from "./chainio.ts";
-import { runAll } from "./executor.ts";
+import { migrateToFixed, runAll } from "./executor.ts";
 import { ClaudeIntentModel } from "./llm.ts";
 import { PgBackend, Store } from "./store.ts";
 import { connectPg, databaseUrl } from "../../shared/src/db.ts";
@@ -25,6 +25,11 @@ const db = url ? await connectPg(url) : null;
 // one agent at a time: a second one (e.g. an overlapping redeploy) waits here instead of double-filling
 if (db && !process.argv.includes("--once")) await holdLease(url!, "agent", (m, f) => console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: m, ...f })));
 const store = await Store.open(db ? await PgBackend.open(db) : join(ROOT, "agent", "data"));
+// the demo account's rolling put policies become fixed floors (DECISIONS E19); other accounts keep what they signed
+if (process.env.AGENT_MIGRATE_FIXED !== "0") {
+  const moved = migrateToFixed(store, agentDep.smart_account, Date.now() / 1000);
+  if (moved.length) console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "migrated_to_fixed", policies: moved }));
+}
 let lastCycle: string | null = null;
 
 const cycle = async () => {

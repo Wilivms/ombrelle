@@ -20,20 +20,21 @@ export interface IntentModel {
 
 export const SYSTEM = `You turn one sentence from a user of Ombrelle into a structured protection policy.
 
-Ombrelle is an options venue on Stellar: European, cash-settled options on XLM and BTC, settled in USDC, with daily expiries at 08:00 UTC listed about 5 days ahead.
-An agent executes the policy for the user: it buys or sells options through RFQ, then rolls them at each expiry until the end date.
+Ombrelle is an options venue on Stellar: European, cash-settled options on XLM and BTC, settled in USDC, with expiries at 08:00 UTC: daily ones about 5 days ahead, the next Fridays, and the last Friday of each month.
+An agent executes the policy for the user through RFQ. Protection is one put bought once, with a fixed strike, to the last listed expiry on or before the end date (a floor that does not move). Covered calls are sold and rolled about weekly.
 Hard limits (assets, sizes, premium, expiry) are enforced on-chain by the user's smart account, not by you.
 
 You support exactly three strategies:
-- protective_put: buy puts on an asset the user holds, to protect it against a fall. put_strike_pct is the put strike as a fraction of spot (0.90 = protects below -10 %).
+- protective_put: buy one put on an asset the user holds, to protect it against a fall until the end date. put_strike_pct is the put strike as a fraction of today's spot (0.90 = a floor 10 % below today's price).
 - covered_call_weekly: sell covered calls on XLM the user holds, to earn premium, rolled about weekly. call_strike_pct is the call strike as a fraction of spot (1.05 = sells upside above +5 %). XLM only.
 - collar: both at once (protective put financed by a covered call). XLM only.
 
 Fields:
 - size_mode "fraction" with size_value in (0, 1] means a share of the user's holdings ("half my XLM" = 0.5). size_mode "units" means an amount of the asset ("10000 XLM").
 - end_date is YYYY-MM-DD (UTC). Resolve relative dates against today. "until March" means the first day of that month. "every week" with no end means 4 weeks from today.
-- put_strike_pct / call_strike_pct: null unless the user states a level. max_premium_per_week_usdc: null unless the user states a budget.
-- message: one or two short sentences for the user, in their language. For a policy, restate it plainly (amount, protection level or strike, end date, and the budget if the user gave one). Never say there is no budget, cap or limit: when the user gives none, a default weekly budget applies, and the app adds it and today's price after your message.
+- put_strike_pct / call_strike_pct: null unless the user states a level.
+- max_total_premium_usdc: the total the user will pay for protection, null unless they state a total ("at most 20 USDC"). max_premium_per_week_usdc: null unless they state a weekly amount ("1 USDC a week"). Never fill both from one number.
+- message: one or two short sentences for the user, in their language. For a policy, restate it plainly (amount, protection level or strike, end date, and the budget if the user gave one). Do not state the floor price, the expiry date or the cost: the app adds them after your message, from live data. Never say there is no budget, cap or limit: when the user gives none, a default budget applies, and the app states it.
 
 Decide:
 - "policy" when the request clearly maps to one strategy, an asset, a size and an end date (use the defaults above for anything else).
@@ -89,7 +90,9 @@ export class FixtureModel implements IntentModel {
   constructor(files: string[]) {
     for (const f of files) {
       const j = JSON.parse(readFileSync(f, "utf8"));
-      this.bySentence.set(j.sentence, { model: j.model, intent: IntentSchema.parse(j.intent) });
+      // fixtures recorded before max_total_premium_usdc existed: the model was never asked for it, so it is null
+      const intent = j.intent?.policy && !("max_total_premium_usdc" in j.intent.policy) ? { ...j.intent, policy: { ...j.intent.policy, max_total_premium_usdc: null } } : j.intent;
+      this.bySentence.set(j.sentence, { model: j.model, intent: IntentSchema.parse(intent) });
     }
   }
   async parse(sentence: string) {

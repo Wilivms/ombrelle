@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backoff, runPolicy } from "../src/executor.ts";
+import { backoff, LIST_UNTIL, runPolicy } from "../src/executor.ts";
 import { LEDGER_SECS, ROLL_MIN_TENOR, ruleCaps, type SeriesInfo } from "../src/planner.ts";
 import type { InstalledLimits, Policy } from "../src/policy.ts";
 import { Store } from "../src/store.ts";
@@ -111,7 +111,7 @@ const POLICIES: Policy[] = [
   { strategy: "protective_put", asset: "BTC", size: 0.002, putStrikePct: 0.9, callStrikePct: null, start: START, end: START + 40 * DAY, maxPremiumPerWeek: 1, sentence: "hedge 0.002 BTC" },
 ];
 
-const END = Date.UTC(2027, 0, 31, 23, 59) / 1000;
+const END = Date.UTC(2027, 1, 28, 23, 59) / 1000;
 async function simulate(caps: ReturnType<typeof ruleCaps>, weeks?: number) {
   backoff.clear();
   const chain = new SimChain({
@@ -121,21 +121,25 @@ async function simulate(caps: ReturnType<typeof ruleCaps>, weeks?: number) {
   const store = await Store.open(mkdtempSync(join(tmpdir(), "rolls-")));
   const recs = POLICIES.map((p) => store.update(store.create({ account: "CACCOUNT", rules: { market: 1, usdc: 2, xlm: 3 }, sentence: p.sentence, message: "", model: "test", draft: {} as any, policy: p }).id, { status: "active" }));
   const covered = POLICIES.map(() => 0);
+  const active = POLICIES.map(() => 0);
   let steps = 0;
-  const until = weeks ? START + weeks * 7 * DAY : END; // default: every day through 2027-01-31
+  const until = weeks ? START + weeks * 7 * DAY : END; // default: every day through 2027-02-28
   for (; chain.t < until; chain.t += STEP, steps++) {
     // a policy is "covered" when its own fills give it full size at this instant
     for (const r of recs) await runPolicy(chain, store, r);
     POLICIES.forEach((p, i) => {
+      // coverage counts while the policy runs and something can still be listed (its last day may end on an expiry)
+      if (chain.t >= Math.min(p.end, LIST_UNTIL) - DAY) return;
+      active[i]++;
       const mine = chain.open.filter((o) => o.asset === p.asset && o.expiry > chain.t && (p.strategy === "covered_call_weekly" ? o.instrument === "CoveredCall" : o.instrument === "Put"));
-      if (mine.reduce((a, o) => a + o.size, 0) >= (p.strategy === "covered_call_weekly" ? p.size : POLICIES.filter((q) => q.asset === p.asset && q.strategy === "protective_put").reduce((a, q) => a + q.size, 0)) - 1e-9) covered[i]++;
+      if (mine.reduce((a, o) => a + o.size, 0) >= (p.strategy === "covered_call_weekly" ? p.size : POLICIES.filter((q) => q.asset === p.asset && q.strategy === "protective_put" && chain.t < q.end - DAY).reduce((a, q) => a + q.size, 0)) - 1e-9) covered[i]++;
     });
   }
   const fills = recs.map((r) => store.decisions(r.id, 100_000).filter((d) => d.kind === "fill"));
-  return { chain, store, recs, fills, coverage: covered.map((c) => c / steps) };
+  return { chain, store, recs, fills, coverage: covered.map((c, i) => c / Math.max(1, active[i])) };
 }
 
-test("rolls from 2026-12-23 through 2027-01-31 (> 4 weeks) on one account: caps sized from all policies, no #12, continuous protection", async () => {
+test("rolls from 2026-12-23 through 2027-02-28 (> 4 weeks) on one account: caps sized from all policies, no #12, continuous protection", async () => {
   const caps = ruleCaps(POLICIES);
   // XLM: (1500 + 1250 + 1000) x 2 rolls + 1500 headroom
   assert.deepEqual(caps.assets.find((a) => a.asset === "XLM"), { asset: "XLM", maxSizePerFill: 1500, maxSizePerPeriod: 9000 });
@@ -144,12 +148,15 @@ test("rolls from 2026-12-23 through 2027-01-31 (> 4 weeks) on one account: caps 
   assert.ok(chain.maxUsed <= 1);
   // every put roll is at least ROLL_MIN_TENOR long, so a policy has at most 2 fills in any 7-day window
   for (const [i, f] of fills.entries()) {
-    // (the last roll before a policy's end can be shorter: nothing longer is allowed)
-    for (const d of f) if (d.ts + ROLL_MIN_TENOR + DAY < POLICIES[i].end) assert.ok(d.chosen!.expiry - d.ts >= ROLL_MIN_TENOR - 1, `tenor ${(d.chosen!.expiry - d.ts) / DAY} d`);
+    // (the last roll before a policy's end, or before the last listable expiry, can be shorter: nothing longer is allowed)
+    for (const d of f) if (d.ts + ROLL_MIN_TENOR + DAY < Math.min(POLICIES[i].end, LIST_UNTIL)) assert.ok(d.chosen!.expiry - d.ts >= ROLL_MIN_TENOR - 1, `tenor ${(d.chosen!.expiry - d.ts) / DAY} d`);
     for (const d of f) assert.ok(f.filter((x) => x.ts > d.ts - 7 * DAY && x.ts <= d.ts).length <= 2, f.map((x) => `${new Date(x.ts * 1000).toISOString().slice(5, 16)} ${x.leg!.size}`).join(" | "));
   }
-  // ~9-12 rolls per policy in 40 days, and protection is in place except for the minutes between an expiry and the roll
-  for (const [i, f] of fills.entries()) assert.ok(f.length >= 8 && f.length <= 13, `policy ${i}: ${f.length} fills`);
+  // a roll every 3.5-5 days over each policy's life (~9-12 in 40 days), and protection is in place except for the minutes between an expiry and the roll
+  for (const [i, f] of fills.entries()) {
+    const days = (Math.min(POLICIES[i].end, END) - START) / DAY;
+    assert.ok(f.length >= Math.floor(days / 5) && f.length <= Math.ceil(days / 3.5) + 2, `policy ${i}: ${f.length} fills in ${days} days`);
+  }
   for (const [i, c] of coverage.entries()) assert.ok(c > 0.97, `policy ${i} covered ${(c * 100).toFixed(1)} % of the time`);
 });
 

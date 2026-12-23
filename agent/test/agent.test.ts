@@ -6,9 +6,10 @@ import { join } from "node:path";
 import { Readable } from "node:stream";
 import type { IncomingMessage } from "node:http";
 import { FixtureModel } from "../src/llm.ts";
-import { coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
+import { accountRuleLimits, coverageProblems, PolicyRejected, validateDraft, type InstalledLimits, type Policy } from "../src/policy.ts";
 import { pickBest, plan, ROLL_MIN_TENOR, type SeriesInfo } from "../src/planner.ts";
-import { runPolicy } from "../src/executor.ts";
+import { LIST_UNTIL, migrateToFixed, runPolicy } from "../src/executor.ts";
+import { gridExpiries } from "../../shared/src/grid.ts";
 import { Store } from "../src/store.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
 import type { Chain, Rules } from "../src/chainio.ts";
@@ -76,9 +77,11 @@ const expiries = (t: number) => {
   const first = Math.floor(t / DAY) * DAY + 8 * 3600;
   return [0, 1, 2, 3, 4, 5].map((i) => first + i * DAY).filter((e) => e - t >= 3600).slice(0, 5);
 };
-function grid(t: number, spot = 0.113): SeriesInfo[] {
+/** the keeper's real grid: next 5 days, next 4 Fridays, month-end Fridays, nothing after the run end */
+const longExpiries = (t: number) => gridExpiries(t, { dailies: 5, weeklies: 4, until: LIST_UNTIL });
+function grid(t: number, spot = 0.113, long = false): SeriesInfo[] {
   let id = 1;
-  return expiries(t).flatMap((e) =>
+  return (long ? longExpiries(t) : expiries(t)).flatMap((e) =>
     [-3, -2, -1, 0, 1, 2, 3].flatMap((i) =>
       (["call", "put"] as const).map((kind) => ({ id: id++, asset: "XLM" as const, kind, strike: Math.round((spot + i * 0.005) * 1e4) / 1e4, expiry: e })),
     ),
@@ -138,11 +141,16 @@ class FakeChain implements Chain {
   premiumPerUnit = 0.001;
   failWith: Error | null = null;
   installedLimits = INSTALLED;
+  /** list the keeper's long expiries too (Fridays, month-ends), not only the next 5 days */
+  long = false;
+  spotNow = 0.113;
+  lastFilled: SeriesInfo | undefined;
+  lastSize = 0;
   now() {
     return Date.now() / 1000;
   }
   async spot() {
-    return 0.113;
+    return this.spotNow;
   }
   async balances() {
     return { XLM: 2500, USDC: 198 };
@@ -162,8 +170,16 @@ class FakeChain implements Chain {
   async installed() {
     return { ...this.installedLimits, maxExpiry: this.now() + 30 * DAY };
   }
+  /** the strike ladder also follows the current spot (the keeper adds strikes around spot every hour; old ones stay) */
+  follow = false;
+  seriesNow(): SeriesInfo[] {
+    const g = grid(this.now(), 0.113, this.long);
+    if (!this.follow) return g;
+    const have = new Set(g.map((x) => `${x.kind}:${x.strike}:${x.expiry}`));
+    return [...g, ...grid(this.now(), this.spotNow, this.long).map((x) => ({ ...x, id: x.id + 100_000 })).filter((x) => !have.has(`${x.kind}:${x.strike}:${x.expiry}`))];
+  }
   async series() {
-    return grid(this.now());
+    return this.seriesNow();
   }
   async positions() {
     return this.positionsList;
@@ -171,12 +187,12 @@ class FakeChain implements Chain {
   /** reference model mid per unit, as a multiple of what the makers quote (1 = Tight's price) */
   modelMultiple = 1;
   async modelValue(_asset: string, series: number) {
-    const s = grid(this.now()).find((x) => x.id === series)!;
+    const s = this.seriesNow().find((x) => x.id === series)!;
     return this.modelMultiple * this.premiumPerUnit * Math.sqrt((s.expiry - this.now()) / DAY);
   }
   // two makers: "Wide" quotes 10 % above "Tight"; short expiries are refused by both
   async quote(req: any) {
-    const s = grid(this.now()).find((x) => x.id === req.instrument.legs[0])!;
+    const s = this.seriesNow().find((x) => x.id === req.instrument.legs[0])!;
     const makers = [["tight", "Tight", 1.0], ["wide", "Wide", 1.1]] as const;
     if (s.expiry - this.now() < 2 * DAY) {
       const dropped = makers.map(([id, name]) => ({ makerId: id, makerName: name, kind: "rejected" as const, reason: "series_cap: test" }));
@@ -186,7 +202,7 @@ class FakeChain implements Chain {
     const quotes = makers.map(([id, name, k]) => {
       const premium = (k * this.premiumPerUnit * Number(req.size) * Math.sqrt(days)).toFixed(7);
       return { quote: { nonce: 1n, size: 0n, maker: `G${id.toUpperCase()}`, premium: BigInt(Math.round(Number(premium) * 1e7)), validUntil: 1 } as any,
-        signature: Buffer.alloc(64), market: "C", premium, unitPrice: "0", pricing: {}, degraded: false, makerId: id, makerName: name, latencyMs: 1, _series: s.id } as any;
+        signature: Buffer.alloc(64), market: "C", premium, unitPrice: "0", pricing: {}, degraded: false, makerId: id, makerName: name, latencyMs: 1, _series: s.id, _size: req.size } as any;
     });
     const ranked = rankQuotes(quotes, req.side);
     return { quotes: ranked, winner: ranked[0], dropped: [], why: explain(req.side, ranked, []) };
@@ -194,6 +210,7 @@ class FakeChain implements Chain {
   async fill(account: string, _r: Rules, q: any) {
     if (this.failWith) throw this.failWith;
     this.fills.push({ account, series: q._series, premium: Number(q.premium) });
+    this.lastFilled = this.seriesNow().find((x) => x.id === q._series);
     return { hash: `tx${this.fills.length}`.padEnd(64, "0"), status: "SUCCESS", via: "channels" };
   }
 }
@@ -409,21 +426,22 @@ test("executor: a policy whose rule the owner removed is cancelled, not run", as
 });
 
 // ------------------------------------------------------------ intent prices the draft
-test("API: intent prices the draft now and says plainly whether the budget covers it", async () => {
-  const chain = new FakeChain(); // ~1 USDC per 1000 XLM-day^0.5: half of 2500 XLM costs more than the default budget
+test("API: intent prices the draft now and says plainly whether the total budget covers it", async () => {
+  const chain = new FakeChain();
   const ctx = await apiCtx(chain);
+  chain.premiumPerUnit = 0.02; // expensive: the one put costs more than the default total
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
   assert.equal(r.pricing.budget_source, "default");
   assert.equal(r.pricing.covers, false);
-  assert.ok(Number(r.pricing.weekly_cost_usdc) > Number(r.pricing.budget_per_week_usdc));
+  assert.ok(Number(r.pricing.total_cost_usdc) > Number(r.pricing.budget_total_usdc));
   assert.equal(r.pricing.legs[0].maker, "Tight");
-  assert.match(r.message, /the default \(1 % of the protected value\)/);
+  assert.match(r.message, /Budget: [\d.,]+ USDC in total, the default/);
   assert.match(r.message, /does not cover it, so the agent would buy nothing/);
   // cheap enough: covered
   chain.premiumPerUnit = 0.00005;
   const ok: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
   assert.equal(ok.pricing.covers, true);
-  assert.match(ok.message, /the budget covers it/);
+  assert.match(ok.message, /paid once: the budget covers it/);
 });
 
 test("API: a model message claiming 'no premium cap' is corrected: a default budget applies", async () => {
@@ -431,10 +449,10 @@ test("API: a model message claiming 'no premium cap' is corrected: a default bud
   const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.collar_two_weeks })).body;
   assert.equal(r.decision, "policy");
   assert.doesNotMatch(r.message, /no premium cap/i);
-  assert.match(r.message, /a weekly premium budget of [\d.,]+ USDC/);
+  assert.match(r.message, /a total premium budget of [\d.,]+ USDC/);
   assert.equal(r.policy.message, r.message, "the stored policy keeps the corrected message");
   assert.ok(r.pricing.weekly_income_usdc !== null, "the collar's covered call is priced too");
-  assert.match(r.message, /Selling the covered call would earn about/);
+  assert.match(r.message, /Selling the covered call would earn about .* rolled weekly/);
 });
 
 test("pricing: no quote at all is 'unknown', not 'covered'", async () => {
@@ -472,4 +490,188 @@ test("executor: a covered call is not sold when every bid is far under the refer
   const d3 = await runPolicy(blind, s3, activeRecord(s3, sell));
   assert.equal(blind.fills.length, 0);
   assert.match(d3.find((x) => x.kind === "refused_price")!.reason, /no reference value \(reference down\)/);
+});
+
+// ------------------------------------------------------------ fixed floor (DECISIONS E19)
+const DEC23 = Date.UTC(2026, 11, 23, 12, 0, 0) / 1000; // the day this was built: the scenario "until March" from today
+const MAR1_END = Date.UTC(2027, 2, 1, 23, 59, 59) / 1000;
+const FEB26 = Date.UTC(2027, 1, 26, 8, 0, 0) / 1000;
+
+/** a chain whose rule allows a long put and whose positions are the puts it filled */
+function longChain(start: number) {
+  const chain = new FakeChain();
+  chain.long = true;
+  let t = start;
+  chain.now = () => t;
+  chain.installed = async () => ({ ...INSTALLED, maxPremiumPerFill: 50, maxPremiumPerPeriod: 50, periodLedgers: Math.ceil((MAR1_END + 2 * DAY - start) / 5), maxExpiry: MAR1_END + DAY });
+  const record = (tx: string) => {
+    const s = chain.lastFilled!;
+    chain.positionsList.push({ id: `p${chain.positionsList.length}`, instrument: "Put", asset: "XLM", expiry: s.expiry, size: Number(chain.lastSize), takerSide: "buy", strike: s.strike, openTx: tx });
+  };
+  const fill = chain.fill.bind(chain);
+  chain.fill = async (a: string, r: Rules, q: any) => {
+    const out = await fill(a, r, q);
+    chain.lastSize = Number(q._size ?? 0);
+    return out;
+  };
+  return { chain, setNow: (x: number) => (t = x), record };
+}
+const fixedPolicy = (o: Partial<Policy> = {}): Policy => policy({ mode: "fixed", size: 1250, start: DEC23, end: MAR1_END, maxPremiumTotal: 20, maxPremiumPerWeek: 20, ...o });
+
+test("fixed floor: 'protect half my XLM until March' on 2026-12-23 is a floor in USD held until 26 Feb, with a total cost, and days after it said plainly", async () => {
+  const chain = new FakeChain();
+  chain.long = true;
+  const ctx = await apiCtx(chain);
+  chain.now = () => DEC23;
+  const r: any = (await call(ctx, "POST", "/intent", { sentence: SENTENCES.protect_half_until_march })).body;
+  assert.equal(r.decision, "policy");
+  assert.equal(r.policy.mode, "fixed");
+  assert.equal(r.policy.budget_kind, "total");
+  const p = r.protection;
+  assert.ok(p, "protection is returned");
+  assert.equal(p.holds_until_iso, "2027-02-26T08:00:00.000Z");
+  assert.equal(Number(p.floor_usd), 0.098, "highest listed put strike at or below 90 % of 0.113");
+  assert.equal(Number(p.size), 1250);
+  assert.equal(Number(p.protected_value_usd), 122.5);
+  assert.ok(Number(p.total_cost_usdc) > 0);
+  assert.equal(r.pricing.total_cost_usdc, p.total_cost_usdc);
+  assert.equal(r.policy.floor_until_iso, "2027-02-26T08:00:00.000Z");
+  assert.equal(Number(r.policy.floor_usd), 0.098);
+  // until March = to the end of 1 March: the 3.7 days after 26 Feb have no floor, and the message says so
+  assert.equal(p.uncovered.rule, "not_covered");
+  assert.equal(p.uncovered.days, "3.7");
+  assert.match(r.message, /Floor: 0\.098 USD per XLM .* held until 26 February 2027 08:00 UTC by one put/);
+  assert.match(r.message, /there is no floor: 26 February 2027 is the last expiry listed/);
+  // the rule to sign: one window over the whole policy, the premium cap is the total
+  const L = r.required_limits;
+  assert.equal(L.budget.kind, "total");
+  assert.equal(L.market_limits.max_premium_per_period, L.budget.total_usdc);
+  assert.ok(DEC23 + L.market_limits.period_ledgers * 5 >= MAR1_END + DAY, "the window covers the policy");
+  assert.equal(L.usdc_transfer.max_per_period, L.budget.total_usdc);
+  // old fields kept for a front end that has not switched yet
+  assert.equal(Number(r.policy.max_premium_per_week), L.budget.total_usdc);
+  assert.deepEqual(L.trades, ["buy_put"]);
+});
+
+test("fixed floor: a stated weekly budget for puts becomes a total over the policy, a stated total is used as is", () => {
+  const d = { strategy: "protective_put" as const, asset: "XLM" as const, size_mode: "units" as const, size_value: 1000, put_strike_pct: null, call_strike_pct: null, end_date: "2027-03-01", max_premium_per_week_usdc: 2, max_total_premium_usdc: null };
+  const p = validateDraft(d, { XLM: 2500, USDC: 198 }, 0.113, DEC23, "s");
+  assert.equal(p.mode, "fixed");
+  assert.equal(p.maxPremiumTotal, 2 * 10, "10 weeks from 23 Dec to the end of 1 Mar");
+  assert.equal(validateDraft({ ...d, max_premium_per_week_usdc: null, max_total_premium_usdc: 12 }, { XLM: 2500, USDC: 198 }, 0.113, DEC23, "s").maxPremiumTotal, 12);
+  assert.throws(() => validateDraft({ ...d, max_total_premium_usdc: 500 }, { XLM: 2500, USDC: 198 }, 0.113, DEC23, "s"), PolicyRejected);
+  // covered calls keep a weekly budget field and no fixed mode
+  const cc = validateDraft({ ...d, strategy: "covered_call_weekly", call_strike_pct: 1.05 }, { XLM: 2500, USDC: 198 }, 0.113, DEC23, "s");
+  assert.equal(cc.mode, undefined);
+  assert.equal(cc.maxPremiumPerWeek, 2);
+});
+
+test("fixed floor: one put bought once; a slow 40 % fall pays down to the original floor (a rolling policy's floor falls with the price)", async () => {
+  const run = async (pol: Policy, long = true) => {
+    const { chain, setNow, record } = longChain(DEC23);
+    chain.long = long; // the rolling comparison runs on the old grid (next 5 days only), as it did before
+    chain.follow = true; // new strikes around the falling spot, like the keeper
+    const store = await freshStore();
+    const rec = activeRecord(store, pol);
+    const s0 = 0.113, sT = s0 * 0.6;
+    for (let t = DEC23; t < FEB26; t += DAY / 2) {
+      setNow(t);
+      chain.spotNow = s0 + ((sT - s0) * (t - DEC23)) / (FEB26 - DEC23); // slow, steady fall
+      const before = chain.fills.length;
+      await runPolicy(chain, store, store.get(rec.id)!);
+      if (chain.fills.length > before) record(store.decisions(rec.id, 5).find((d) => d.kind === "fill")!.tx!);
+    }
+    return { chain, store, rec, sT };
+  };
+  const { chain, store, rec, sT } = await run(fixedPolicy());
+  assert.equal(chain.fills.length, 1, "exactly one purchase over the whole period");
+  const put = chain.positionsList[0];
+  assert.equal(put.strike, 0.098);
+  assert.equal(put.expiry, FEB26);
+  assert.equal(put.size, 1250);
+  assert.equal(store.get(rec.id)!.policy.floorStrike, 0.098, "chosen once, kept");
+  const paid = chain.fills[0].premium;
+  assert.ok(paid <= 20, "within the total budget");
+  // at expiry: the XLM is worth sT, the put pays (K - sT) per XLM: together exactly the floor chosen on day one
+  const payoff = Math.max(0, put.strike - sT) * put.size;
+  assert.ok(Math.abs(sT * 1250 + payoff - 0.098 * 1250) < 1e-9);
+  assert.ok(store.decisions(rec.id, 1000).every((d) => d.kind !== "fill" || d.chosen!.strike === 0.098), "the floor was never lowered");
+
+  // the same fall under the old rolling rule: 5-day puts re-struck at 90 % of each new spot
+  const rolling = await run(policy({ size: 1250, start: DEC23, end: MAR1_END, maxPremiumPerWeek: 20 }), false);
+  const strikes = rolling.chain.positionsList.map((x: any) => x.strike);
+  assert.ok(rolling.chain.fills.length > 5, "it rolls");
+  assert.ok(Math.min(...strikes) < 0.098 * 0.75, `rolling floor fell to ${Math.min(...strikes)}`);
+});
+
+test("fixed floor: over budget buys nothing and never a lower, cheaper strike; a tail put keeps the same strike", async () => {
+  const { chain, setNow, record } = longChain(DEC23);
+  chain.premiumPerUnit = 0.05; // far over a 1 USDC total
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ maxPremiumTotal: 1, maxPremiumPerWeek: 1 }));
+  const ds = await runPolicy(chain, store, rec);
+  assert.equal(chain.fills.length, 0);
+  assert.match(ds.find((d) => d.kind === "no_quote")!.reason, /over budget .* the floor is not lowered/);
+
+  // a policy ending after the last expiry listed today (15 Jan, the 4th Friday): once a put expires, the next one is
+  // bought at the same strike to the last expiry listed by then, until the end
+  const end = Date.UTC(2027, 0, 25, 23, 59, 59) / 1000;
+  const c2 = longChain(DEC23);
+  const s2 = await freshStore();
+  const r2 = activeRecord(s2, fixedPolicy({ end, maxPremiumTotal: 20 }));
+  c2.chain.installed = async () => ({ ...INSTALLED, maxPremiumPerFill: 50, maxPremiumPerPeriod: 50, periodLedgers: 2_000_000, maxExpiry: end + DAY });
+  for (let t = DEC23; t < end - DAY; t += DAY / 4) {
+    c2.setNow(t);
+    const before = c2.chain.fills.length;
+    await runPolicy(c2.chain, s2, s2.get(r2.id)!);
+    if (c2.chain.fills.length > before) c2.record(s2.decisions(r2.id, 5).find((d) => d.kind === "fill")!.tx!);
+  }
+  const ps = c2.chain.positionsList;
+  assert.ok(ps.length >= 2, JSON.stringify(ps));
+  assert.equal(ps[0].expiry, Date.UTC(2027, 0, 15, 8) / 1000, "the last expiry listed on 23 Dec");
+  for (let i = 1; i < ps.length; i++) {
+    assert.equal(ps[i].strike, ps[0].strike, "a tail keeps the floor");
+    assert.ok(ps[i].expiry > ps[i - 1].expiry && ps[i].expiry <= end, "one after the other, never past the end");
+  }
+  assert.equal(ps.at(-1)!.expiry, Date.UTC(2027, 0, 25, 8) / 1000);
+  assert.ok(c2.chain.fills.reduce((a, f) => a + f.premium, 0) <= 20, "all within the total budget");
+});
+
+test("migration: the demo account's rolling put policies become fixed floors in place; covered calls and other accounts are untouched", async () => {
+  const store = await freshStore();
+  const demo = activeRecord(store, policy({ size: 1250, start: DEC23 - 5 * DAY, end: MAR1_END, maxPremiumPerWeek: 1.42 }));
+  const cc = activeRecord(store, policy({ strategy: "covered_call_weekly", putStrikePct: null, callStrikePct: 1.05, end: DEC23 + 20 * DAY }));
+  const other = store.create({ account: "COTHER", rules: RULES, sentence: "s", message: "m", model: "fixture", draft: {} as any, policy: policy({ end: MAR1_END }) });
+  store.update(other.id, { status: "active" });
+  assert.deepEqual(migrateToFixed(store, "CACCOUNT", DEC23), [demo.id]);
+  const p = store.get(demo.id)!.policy;
+  assert.equal(p.mode, "fixed");
+  assert.equal(p.maxPremiumTotal, Math.round(1.42 * 10 * 100) / 100, "the weekly budget over the 10 weeks left");
+  assert.equal(p.fixedSince, DEC23);
+  assert.equal(p.floorStrike, undefined, "chosen at the next cycle, then kept");
+  assert.equal(store.get(cc.id)!.policy.mode, undefined);
+  assert.equal(store.get(other.id)!.policy.mode, undefined);
+  assert.deepEqual(migrateToFixed(store, "CACCOUNT", DEC23 + 600), [], "idempotent");
+  // the next cycle picks the floor and buys the one put; the old rolling put does not count as the floor
+  const { chain, setNow } = longChain(DEC23);
+  setNow(DEC23 + 600);
+  chain.positionsList.push({ id: "old", instrument: "Put", asset: "XLM", expiry: DEC23 + 3 * DAY, size: 1250, takerSide: "buy", strike: 0.103, openTx: "oldtx" });
+  store.log({ ts: DEC23 - DAY, policy: demo.id, kind: "fill", tx: "oldtx", reason: "rolling" } as any);
+  const ds = await runPolicy(chain, store, store.get(demo.id)!);
+  assert.ok(ds.some((d) => d.kind === "floor"));
+  const fill = ds.find((d) => d.kind === "fill")!;
+  assert.equal(fill.chosen!.expiry, FEB26);
+  assert.equal(fill.chosen!.strike, 0.098);
+});
+
+test("account rule: policies sharing one rule get one window over the longest, premium caps add up as totals", () => {
+  const pols = [fixedPolicy(), fixedPolicy({ size: 1500, end: Date.UTC(2027, 0, 15, 23, 59, 59) / 1000, maxPremiumTotal: 7 }),
+    policy({ strategy: "covered_call_weekly", putStrikePct: null, callStrikePct: 1.05, end: Date.UTC(2027, 0, 14, 23, 59, 59) / 1000 })];
+  const L = accountRuleLimits(pols, DEC23);
+  assert.equal(L.max_premium_per_period, 27);
+  assert.equal(L.max_premium_per_fill, 20);
+  assert.ok(DEC23 + L.period_ledgers * 5 >= MAR1_END + DAY);
+  // fixed puts: put + tail each; the covered call: one per week left plus one (4 weeks to the end of 14 Jan)
+  assert.equal(L.assets[0].max_size_per_period, 1250 * 2 + 1500 * 2 + 1000 * 5);
+  assert.equal(L.allowed_trades, 9);
 });

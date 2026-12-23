@@ -5,8 +5,14 @@
 import type { Chain } from "./chainio.ts";
 import { SimulationError } from "./chainio.ts";
 import type { MakerQuote } from "../../shared/src/rfq.ts";
-import { freeAt, periodBudget, pickBest, plan, premiumUsedAt, rollFits, sizeUsedAt, spentLastWeek, type Offer } from "./planner.ts";
+import { chooseFloor, floorHorizon, freeAt, periodBudget, pickBest, plan, premiumUsedAt, rollFits, sizeUsedAt, spentLastWeek, type Offer } from "./planner.ts";
+import { isFixed } from "./policy.ts";
 import type { Decision, PolicyRecord, Store } from "./store.ts";
+import { listUntil } from "../../shared/src/grid.ts";
+import { TARGET } from "../../shared/src/runway.ts";
+
+/** Nothing is bought that expires after the services stop settling (shared/src/grid.ts). */
+export const LIST_UNTIL = listUntil(TARGET);
 
 const fmtSize = (x: number) => x.toFixed(7).replace(/\.?0+$/, "");
 const iso = (t: number) => new Date(t * 1000).toISOString();
@@ -24,7 +30,7 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
     store.log(full);
     out.push(full);
   };
-  const p = rec.policy;
+  let p = rec.policy;
   if (now >= p.end) {
     store.update(rec.id, { status: "ended" });
     log({ kind: "ended", reason: `policy end ${new Date(p.end * 1000).toISOString()} reached; open positions settle at their own expiry` });
@@ -40,11 +46,26 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   const [spot, bal, inst, series, positions] = await Promise.all([
     chain.spot(p.asset), chain.balances(rec.account), chain.installed(rec.account, rec.rules.market), chain.series(p.asset), chain.positions(rec.account),
   ]);
+  // a fixed floor migrated from a rolling policy has no strike yet: it is chosen once, now, and kept
+  if (isFixed(p) && p.floorStrike == null) {
+    const f = chooseFloor(series, spot, p.putStrikePct!, now, floorHorizon(p.end, inst.maxExpiry, LIST_UNTIL));
+    if (!f) {
+      log({ kind: "skip", reason: `fixed floor: no listed put at or below ${(p.putStrikePct! * 100).toFixed(0)} % of spot ${spot} expiring by ${iso(floorHorizon(p.end, inst.maxExpiry, LIST_UNTIL))}; the floor will be chosen when one is listed` });
+      store.update(rec.id, { last_run_at: new Date(now * 1000).toISOString() });
+      return out;
+    }
+    p = { ...p, floorStrike: f.strike, floorExpiry: f.expiry };
+    store.update(rec.id, { policy: p });
+    rec.policy = p;
+    log({ kind: "floor", reason: `fixed floor chosen: ${f.strike} USD per ${p.asset} (${((f.strike / spot) * 100).toFixed(1)} % of spot ${spot}) on ${p.size} ${p.asset}, to ${iso(f.expiry)}; it never moves` });
+  }
   // fills the indexer has not ingested yet still count as positions
   const seen = new Set(positions.map((x) => x.openTx));
-  const pending = store.decisions(rec.id, 50).filter((d) => d.kind === "fill" && d.tx && !seen.has(d.tx) && d.ts > now - 600 && d.chosen && d.leg);
-  // a policy counts only the positions its own fills opened: several policies can share one account
-  const mine = new Set(store.decisions(rec.id, 1000).filter((d) => d.kind === "fill" && d.tx).map((d) => d.tx!));
+  const since = isFixed(p) ? (p.fixedSince ?? 0) : 0;
+  const pending = store.decisions(rec.id, 50).filter((d) => d.kind === "fill" && d.tx && !seen.has(d.tx) && d.ts > now - 600 && d.ts >= since && d.chosen && d.leg);
+  // a policy counts only the positions its own fills opened: several policies can share one account.
+  // A fixed floor migrated from rolling counts only its own fills since then (the old 5-day puts are not the floor).
+  const mine = new Set(store.decisions(rec.id, 1000).filter((d) => d.kind === "fill" && d.tx && d.ts >= since).map((d) => d.tx!));
   const merged = [
     ...positions.filter((x) => mine.has(x.openTx)),
     ...pending.map((d) => ({ id: `pending:${d.tx!.slice(0, 8)}`, instrument: d.leg!.type as any, asset: p.asset, expiry: d.chosen!.expiry, size: d.leg!.size, takerSide: d.leg!.side, strike: d.chosen!.strike, openTx: d.tx! })),
@@ -52,12 +73,14 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   const assetLimit = inst.assets.find((a) => a.asset === p.asset);
   const pl = plan({
     policy: p, now, spot, series, positions: merged, maxExpiry: inst.maxExpiry,
-    maxSizePerFill: assetLimit?.maxSizePerFill ?? 0, xlmFree: bal.XLM,
+    maxSizePerFill: assetLimit?.maxSizePerFill ?? 0, xlmFree: bal.XLM, listUntil: LIST_UNTIL,
   });
   for (const s of pl.skipped) log({ kind: "skip", reason: s });
 
   const budget = periodBudget(inst, p.asset, now);
   const fills = store.decisions(rec.id, 1000).filter((d) => d.kind === "fill" && d.chosen && d.leg).map((d) => ({ ts: d.ts, side: d.leg!.side, premium: d.chosen!.premium }));
+  // fixed floor: premium paid by this policy's puts since it became fixed, against its total budget
+  const spentTotal = () => fills.filter((f) => f.side === "buy" && f.ts >= since).reduce((a, f) => a + f.premium, 0);
   for (const leg of pl.legs) {
     const legInfo = { side: leg.side, type: leg.type, size: leg.size };
     // the account's on-chain size window is shared by all its policies: wait rather than be rejected (#12)
@@ -69,8 +92,9 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
       log({ kind: "skip", reason: `${leg.reason}: waiting for the on-chain period budget (${sizeUsedAt(budget, now)} of ${budget.cap} ${p.asset} used in the account's 7-day window${free === null ? `; ${leg.size} is over the cap` : ""}), next try ${iso(at)}`, leg: legInfo });
       continue;
     }
-    // keep expiries whose next roll still fits the window; if none does, the longest one frees it soonest
-    const fitting = leg.candidates.filter((s) => rollFits(budget, leg.size, now, s.expiry));
+    // keep expiries whose next roll still fits the window; if none does, the longest one frees it soonest.
+    // A fixed floor does not roll: its one series is kept.
+    const fitting = leg.fixed ? leg.candidates : leg.candidates.filter((s) => rollFits(budget, leg.size, now, s.expiry));
     const longest = [...leg.candidates].sort((a, b) => b.expiry - a.expiry).slice(0, 1);
     const candidates = fitting.length ? fitting : longest;
     const budgetNote = fitting.length === leg.candidates.length ? "" : fitting.length ? `; ${leg.candidates.length - fitting.length} shorter expiries dropped (next roll would not fit the period budget)` : "; no expiry lets the next roll fit the period budget, taking the longest";
@@ -116,10 +140,14 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
         continue;
       }
     }
-    const affordable = leg.side === "sell" ? sellable : offers.filter((o) => o.premium <= inst.maxPremiumPerFill && spent + o.premium <= p.maxPremiumPerWeek && spentOnChain + o.premium <= inst.maxPremiumPerPeriod);
+    const total = p.maxPremiumTotal ?? p.maxPremiumPerWeek;
+    const withinPolicy = (o: Offer) => (leg.fixed ? spentTotal() + o.premium <= total + 1e-9 : spent + o.premium <= p.maxPremiumPerWeek);
+    const affordable = leg.side === "sell" ? sellable : offers.filter((o) => o.premium <= inst.maxPremiumPerFill && withinPolicy(o) && spentOnChain + o.premium <= inst.maxPremiumPerPeriod);
     const best = pickBest(leg, affordable, now);
     if (!best) {
-      const why = !offers.length ? "no quote for any candidate expiry" : `every quote is over budget (spent ${spent.toFixed(4)} of ${p.maxPremiumPerWeek} USDC this week, per-fill cap ${inst.maxPremiumPerFill})`;
+      const why = !offers.length ? "no quote for any candidate expiry"
+        : leg.fixed ? `the quote is over budget (best ${Math.min(...offers.map((o) => o.premium)).toFixed(4)} USDC; spent ${spentTotal().toFixed(4)} of the ${total} USDC total, per-fill cap ${inst.maxPremiumPerFill}, on-chain ${spentOnChain.toFixed(4)} of ${inst.maxPremiumPerPeriod} in the window); the floor is not lowered to make it cheaper`
+        : `every quote is over budget (spent ${spent.toFixed(4)} of ${p.maxPremiumPerWeek} USDC this week, per-fill cap ${inst.maxPremiumPerFill})`;
       log({ kind: "no_quote", reason: `${leg.reason}: ${why}`, leg: legInfo, alternatives });
       continue;
     }
@@ -128,7 +156,9 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
       maker: best.q.makerName, maker_address: best.q.quote.maker, why_maker: best.why,
     };
     const perDay = (o: Offer) => (o.premium / Math.max((o.series.expiry - now) / 86400, 1 / 24)).toFixed(4);
-    const reason = `${leg.reason}${budgetNote}; best of ${offers.length} series: ${leg.side === "buy" ? "lowest" : "highest"} premium per day (${perDay(best)} USDC/day, ${best.premium} USDC to ${new Date(best.series.expiry * 1000).toISOString()}); maker: ${best.why}`;
+    const reason = leg.fixed
+      ? `${leg.reason}; ${best.premium} USDC paid once (${(spentTotal() + best.premium).toFixed(4)} of the ${total} USDC total budget); maker: ${best.why}`
+      : `${leg.reason}${budgetNote}; best of ${offers.length} series: ${leg.side === "buy" ? "lowest" : "highest"} premium per day (${perDay(best)} USDC/day, ${best.premium} USDC to ${new Date(best.series.expiry * 1000).toISOString()}); maker: ${best.why}`;
     try {
       const r = await chain.fill(rec.account, rec.rules, best.q);
       log({ kind: "fill", reason, leg: legInfo, chosen, alternatives, tx: r.hash, via: r.via, status: r.status });
@@ -157,4 +187,24 @@ export async function runAll(chain: Chain, store: Store) {
       store.log({ ts: Math.floor(chain.now()), policy: rec.id, kind: "error", reason: `cycle failed: ${String((e as Error).message).slice(0, 300)}` });
     }
   }
+}
+
+/**
+ * Move an account's running rolling put policies to a fixed floor (the demo account, DECISIONS E19). Same policy
+ * ids and rules; the total budget is what the weekly budget allowed over the weeks left, the strike is chosen at the
+ * next cycle (90 % of spot by default, the policy's own level otherwise) and never moves after that. Puts already
+ * bought by the rolling policy are kept and settle as usual, but they are not the floor. Idempotent.
+ */
+export function migrateToFixed(store: Store, account: string, now: number): string[] {
+  const done: string[] = [];
+  for (const rec of store.list(account)) {
+    const p = rec.policy;
+    if (!["active", "paused"].includes(rec.status) || p.strategy === "covered_call_weekly" || isFixed({ ...p }) || now >= p.end) continue;
+    const weeks = Math.max(1, Math.ceil((p.end - now) / (7 * 86_400)));
+    const total = Math.round(p.maxPremiumPerWeek * weeks * 100) / 100;
+    store.update(rec.id, { policy: { ...p, mode: "fixed", maxPremiumTotal: total, maxPremiumPerWeek: total, fixedSince: Math.floor(now) } });
+    store.log({ ts: Math.floor(now), policy: rec.id, kind: "migrated", reason: `rolling 5-day puts replaced by one put with a fixed floor to the last listed expiry before ${iso(p.end)}; total budget ${total} USDC (the old ${p.maxPremiumPerWeek} USDC a week × ${weeks} weeks left); puts already held settle as usual` });
+    done.push(rec.id);
+  }
+  return done;
 }
