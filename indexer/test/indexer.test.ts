@@ -167,6 +167,22 @@ both("settlements carry sources, rule, rejected values, and the test flag", asyn
   assert.equal(one.settlement.expiry, TEST_EXP);
 });
 
+both("settlements: test-mode expiries are dropped before the limit, so ?limit=1 is the latest real one", async (kind) => {
+  const { store, get } = await load(kind);
+  // a real expiry settled a day before the (newer) test one
+  const REAL = TEST_EXP - DAY;
+  for (const e of [
+    series(50, 0, 1, 1_100_000n, REAL),
+    ev(MARKET, [sym("settle"), u32(0), u64(REAL)], map({ price: i128(1_120_000n), rule: u32(1) })),
+  ]) await store.apply(e, decode(e));
+  const one: any = (await get("/settlements?limit=1")).body;
+  assert.equal(one.settlements.length, 1, "the newest settlement is a test one: it must not hide the real one");
+  assert.equal(one.settlements[0].expiry, REAL);
+  assert.equal(one.settlements[0].test, false);
+  const withTest: any = (await get("/settlements?limit=1&include_test=1")).body;
+  assert.equal(withTest.settlements[0].expiry, TEST_EXP);
+});
+
 both("quoter inventory: vault, locked, net exposure by series", async (kind) => {
   const inv: any = (await (await load(kind)).get("/quoter/inventory")).body;
   assert.deepEqual(inv.vault.map((v: any) => [v.token, v.balance]), [["USDC", "9892.0000000"]]);

@@ -245,15 +245,17 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         ).map((r) => payoutOut(ctx, r));
         return { status: 200, body: { settlement: s ? settlementOut(s, tests.has(`${a}:${exp}`)) : null, fixings, payouts } };
       }
+      // test-mode expiries are dropped in SQL, before the LIMIT: filtering after it made ?limit=1 return []
+      // whenever the latest settlements were test ones (same definition as testExpiries: every series is test)
       let sql = "SELECT * FROM settlements WHERE 1=1";
+      if (!includeTest)
+        sql += " AND NOT EXISTS (SELECT 1 FROM series x WHERE x.underlying = settlements.underlying AND x.expiry = settlements.expiry GROUP BY x.underlying, x.expiry HAVING MIN(x.test) = 1)";
       const p: any[] = [];
       const a = assetIdx(q.get("asset"));
       if (a !== null) (sql += " AND underlying = ?"), p.push(a);
       sql += " ORDER BY expiry DESC, underlying LIMIT ?";
       p.push(limit);
-      const out = (await store.all<any>(sql, ...p))
-        .map((s) => settlementOut(s, tests.has(`${s.underlying}:${s.expiry}`)))
-        .filter((s) => includeTest || !s.test);
+      const out = (await store.all<any>(sql, ...p)).map((s) => settlementOut(s, tests.has(`${s.underlying}:${s.expiry}`)));
       return { status: 200, body: { settlements: out } };
     }
 
