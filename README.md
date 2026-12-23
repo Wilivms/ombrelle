@@ -202,6 +202,7 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 |---|---|
 | **Option tokens**: a buy mints LONG to the buyer, SHORT to the maker (`oXLM-P-0.1127-22DEC26-L/S`, SEP-41) | [`276ba516…`](https://stellar.expert/explorer/testnet/tx/276ba5160dfe4615fd85e4983f84214894afb5f3ffc566bd8b365ac18a2dcb91) |
 | LONG sent to another wallet with a plain SEP-41 `transfer` | [`2dd81fda…`](https://stellar.expert/explorer/testnet/tx/2dd81fda5308024e264bff17bf8dedae2e34fddb2384cd56bd48295486f592ca) |
+| A self-registered maker (ours, through `join_as_maker`) wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
 | Early exit: LONG sold back to a maker by RFQ (`sell_long`) | [`72582043…`](https://stellar.expert/explorer/testnet/tx/725820436a919e167c40fc6029995df92e98970ed76286df9516faf7b7d03d80) |
 | After expiry: LONG redeemed to a muxed address (`redeem_long`) | [`787c2695…`](https://stellar.expert/explorer/testnet/tx/787c2695370dacd52db5084ae385ef8502623d2f157ea159a44dd66086b4a9a1) |
 | **`claim_to` to `W…:1`**: custodian client 1 paid, SAC event `to_muxed_id: 1` | [`67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |
@@ -283,18 +284,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-294 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+336 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
-| `market`, `oracle_guard`, shared types | `cargo test` | 98 |
+| `market`, `oracle_guard`, shared types | `cargo test` | 116 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 121 |
-| Front: option logic, positions | `cd app && npm install && npm test` | 13 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 143 |
+| Front: option logic, positions | `cd app && npm install && npm test` | 15 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks | `cd quoter && PYTHONPATH=src uv run pytest -q` | 43 |
 
-- 3 of the 121 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 143 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 31 January 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 

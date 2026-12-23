@@ -2,7 +2,7 @@
 import { get } from "./api.ts";
 import { CUSTODIAN_ACCOUNT, DEMO_ACCOUNT } from "./config.ts";
 import type { Asset } from "./format.ts";
-import { MAKERS, payoffAt, readPositions, soldBack, type Position, type Series } from "./options.ts";
+import { MAKERS, openMakerName, payoffAt, readPositions, soldBack, type Position, type Series } from "./options.ts";
 
 export interface Fixing {
   asset: Asset;
@@ -109,7 +109,8 @@ async function loadLedger() {
     get("/api/indexer/exits?limit=1000").catch(() => null),
   ]);
   live.makersOnline = status.makers_online;
-  for (const m of status.makers) live.makerNames.set(m.address, MAKERS.find((x) => x.id === m.id)?.name ?? m.id);
+  for (const m of status.makers)
+    live.makerNames.set(m.address, MAKERS.find((x) => x.id === m.id)?.name ?? openMakerName(m.address));
   live.stats = stats;
   live.fixings = settlements.settlements.map((s: any): Fixing => ({
     asset: s.asset,

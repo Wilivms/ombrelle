@@ -294,6 +294,9 @@ export interface Offer {
 const SIDES = ["buy", "sell", "sell_long", "buy_back"];
 const SCALE = 1e7;
 
+/** A maker that registered itself is named by its address: the name it gives itself is not ours to vouch for. */
+export const openMakerName = (address: unknown) => `Maker ${String(address).slice(0, 4)}…${String(address).slice(-4)}`;
+
 /** The offers that answer exactly what was asked, best first for the user. Anyone can register as a maker, so nothing unsigned is trusted. */
 export function readOffers(res: any, ask: Ask): Offer[] {
   const size = Math.round(Number(ask.size) * SCALE);
@@ -314,7 +317,7 @@ export function readOffers(res: any, ask: Ask): Offer[] {
       return [
         {
           id: String(x.maker_id),
-          maker: known?.name ?? String(x.maker).replace(" (self-registered)", ""),
+          maker: known?.name ?? openMakerName(q.maker),
           color: known?.color ?? "#6a4bb3",
           premium,
           until: Number(q.validUntil),

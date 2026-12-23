@@ -204,10 +204,18 @@ test("offers: only the signed terms count, whatever the maker writes next to the
     maker: `${id}.example (self-registered)`,
     premium: String(shown),
     signature: "00",
-    quote: { instrument: ask.instrument, side: 0, size: "10000000000", premium: String(signed * 1e7), validUntil: 9, ...over },
+    quote: {
+      maker: `G${id}AAAAAAAAWXYZ`,
+      instrument: ask.instrument,
+      side: 0,
+      size: "10000000000",
+      premium: String(signed * 1e7),
+      validUntil: 9,
+      ...over,
+    },
   });
   const read = (...quotes: any[]) => readOffers({ quotes }, ask).map((o) => [o.maker, o.premium]);
-  assert.deepEqual(read(offer("open-x", 90, {}, 1), offer("mistral", 2)), [["Mistral", 2], ["open-x.example", 90]]); // prettier-ignore
+  assert.deepEqual(read(offer("open-x", 90, {}, 1), offer("mistral", 2)), [["Mistral", 2], ["Maker Gope…WXYZ", 90]]); // prettier-ignore
   assert.deepEqual(read(offer("open-x", 106)), []); // more than the put can ever pay
   assert.deepEqual(read(offer("a", 1, { size: "10000000" }), offer("b", 1, { side: 1 })), []);
   assert.deepEqual(read(offer("c", 1, { instrument: { type: "Put", legs: [2] } }), offer("d", NaN)), []);
