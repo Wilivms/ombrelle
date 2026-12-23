@@ -1,6 +1,18 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-23 15:10 UTC (fixed-floor protection, long expiries to 26 Feb, services through 28 Feb). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-23 23:00 UTC (default budget from today's price, all demo floors held, date sweep to 28 Feb). Deadline: 2026-12-29 20:00 UTC._
+
+## Default budget from today's price; demo floors covered (2026-12-23, 22:20–23:00 UTC)
+Commits `1482dfa` … `d192076`. Agent deployed at `e08ff7d` (22:34 UTC). Contracts and on-chain rules untouched.
+
+- **Default budget (DECISIONS E20):** with no budget in the sentence, a fixed floor's total = (best live quote + tail put estimate) × 1.25, capped at the account's USDC; the 1 %-a-week rule only when nobody quotes. `pricing.default_budget` says how. **Live (22:50 UTC):** "protect half my XLM until March" → 9.19 USDC total (quote 7.35 + 25 %), `covers: true`, floor 0.100 to 26 Feb, `required_limits` total 9.19.
+- **`floor_until`** is set each cycle from the latest floor put held. Live: `777e5853` 2027-02-26, `a91109df` 2027-01-15, `ceea31d0` 2027-01-08.
+- **Demo policies, all covered:**
+  - `a91109df` (1500 XLM to 15 Jan) filled by itself at 22:32 when Mistral's quote fell under its total: 6.0943 of 6.0987 USDC, [`fa9095d3…`](https://stellar.expert/explorer/testnet/tx/fa9095d30a7b5cb22004945b8a3e3b89e51761ff0b27b7a767b205e389e71e85).
+  - `ceea31d0` (BTC 0.002 to 10 Jan): off-chain total raised 2.61 → 3.14 with the new operator `POST /policies/:id/budget`, inside the 3.143 USDC left in the on-chain window; Sirocco filled 2.8867 USDC, strike 45,000 to 8 Jan, [`63e69375…`](https://stellar.expert/explorer/testnet/tx/63e69375f383cbe564f1aa9e07d37d72876da592058ac1709676ac8bc8784d9c). Its 8–10 Jan tail doesn't fit the BTC size cap (0.004, all used) nor the premium window (0.26 USDC left): those 2.7 days have no floor.
+  - On-chain window A after these: 22.05 of 22.30 USDC used.
+- **Date sweep to 28 Feb:** two kinds of test assumed something is always listable. They now hold their clock 5 days before the last listable expiry, and end-of-run tests check the real behaviour (agent: nothing to buy and says why; keeper: nothing listed after 26 Feb, the last expiry still settles and pays). 21–28 Feb pass on the final code; a full sweep from 23 Dec on the final code is running.
+- **CI** green on `d192076` (run 51456679520): 402 tests.
 
 ## Fixed-floor protection and long expiries (2026-12-23, 13:05–15:10 UTC)
 Design and the reasons: `docs/DECISIONS.md` E19. Commits `cbff6e4` … `f183a89`. Contracts: config only, no WASM change.
