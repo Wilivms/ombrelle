@@ -6,6 +6,7 @@
 Hold XLM and buy a put 10 % under the price, or sell a call 5 % over it, for 5 days. Each option is priced at
 08:00 UTC with ombrelle_quoter (GARCH fitted on the closes known at that moment, smile, risk premium, spread) and
 settled on the 08:00 UTC price of its expiry day. Nothing after the purchase is used to price it.
+Then the same fall over 70 days, covered either by fourteen 5-day puts in a row or by one put to the end date.
 """
 
 from __future__ import annotations
@@ -29,10 +30,10 @@ from ombrelle_quoter.vol import XlmSurface
 ROOT = Path(__file__).resolve().parent.parent
 PRICES = ROOT / "docs/data/replay-prices.json"
 DAY = 86_400
-TERM = 5  # days: the longest expiry the venue lists
+TERM = 5  # days: the longest daily expiry the venue lists
+LONG = 70  # days: about the furthest expiry the venue lists, what "until March" buys
 FLOOR = 0.90  # agent/src/policy.ts DEFAULTS.putStrikePct
 CAP = 1.05  # agent/src/policy.ts DEFAULTS.callStrikePct
-BUDGET = 0.01  # agent/src/policy.ts DEFAULTS.budgetPctPerWeek
 HISTORY = 1000  # daily closes the live quoter loads
 CRASHES = ["2020-03-12", "2021-05-19", "2021-09-07", "2024-12-09", "2025-10-10"]
 
@@ -64,14 +65,15 @@ def fast_filter(r, omega, alpha, beta, v0):
     return lfilter([1.0], [1.0, -beta], x)
 
 
-def premiums(closes: list[float], spot: float, at: int) -> tuple[float, float, float]:
-    """Per XLM: what the reference quoter would have charged for the put, paid for the call, and the put's vol."""
+def premiums(closes: list[float], spot: float, at: int) -> tuple[float, float, float, float]:
+    """Per XLM: what the reference quoter would have charged for the put, paid for the call, the put's vol, and the 70-day put."""
     surface = XlmSurface(garch=garch.fit(garch.log_returns(closes[-HISTORY:])))
     engine = Engine(lambda _a, k, f, expiry, now: surface.vol(k, f, (expiry - now) / (365 * DAY)))
     put = validate("Put", [Series(1, "XLM", "put", spot * FLOOR, at + TERM * DAY)])
     call = validate("CoveredCall", [Series(2, "XLM", "call", spot * CAP, at + TERM * DAY)])
+    far = validate("Put", [Series(3, "XLM", "put", spot * FLOOR, at + LONG * DAY)])
     p = engine.price(put, spot, at, Book())
-    return p.ask, engine.price(call, spot, at, Book()).bid or 0.0, p.vols[0]
+    return p.ask, engine.price(call, spot, at, Book()).bid or 0.0, p.vols[0], engine.price(far, spot, at, Book()).ask
 
 
 def known_at(rows: list, i: int) -> tuple[list[float], float, int]:
@@ -110,8 +112,28 @@ def summary(trades: list[dict], way) -> dict:
             "wealth": sorted(float(np.prod(1 + r[o::TERM])) for o in range(TERM))}
 
 
+def long_falls(px, asks: dict[int, tuple[float, float]]) -> dict:
+    """70 days covered by fourteen 5-day puts, each 10 % under that day's price, or by one put to the end date.
+    `asks[i]` is (5-day, 70-day) ask on day i, as a fraction of that day's price. Results are fractions of the first price."""
+    out = []
+    for i in asks:
+        rolls = range(i, i + LONG, TERM)
+        if not px(i + LONG) or any(j not in asks for j in rolls):
+            continue
+        end = px(i + LONG) / px(i)
+        cost = sum(asks[j][0] * px(j) for j in rolls) / px(i)
+        paid = sum(max(FLOOR * px(j) - px(j + TERM), 0.0) for j in rolls) / px(i)
+        out.append({"bare": end - 1, "rolled": end - 1 + paid - cost, "one": max(end, FLOOR) - 1 - asks[i][1],
+                    "rolled_cost": cost, "one_cost": asks[i][1], "held": end + paid >= FLOOR})
+    falls = [t for t in out if t["bare"] < FLOOR - 1]
+    return {"windows": len(out), "falls": len(falls), "held": mean(t["held"] for t in falls),
+            "median": {k: float(np.median([t[k] for t in falls])) for k in ("bare", "rolled", "one")},
+            "worst": {k: min(t[k] for t in falls) for k in ("bare", "rolled", "one")},
+            "cost": {k: mean(t[f"{k}_cost"] for t in out) for k in ("rolled", "one")}}
+
+
 def report(res: dict) -> str:
-    a, w = res["average"], res["ways"]
+    a, w, far = res["average"], res["ways"], res["long"]
     lines = [
         "# Replay: what the options would have done on real XLM prices",
         "",
@@ -145,13 +167,25 @@ def report(res: dict) -> str:
         "",
         "Earn ends higher than holding only because smaller swings compound better. It relies on our own quoter's bids and on reinvesting everything, so it is not a yield to expect.",
         "",
+        "## Why Protect buys one put to the date, not a new one every week",
+        f"A put that is replaced every 5 days follows the price down: each new one starts 10 % under a lower price. We covered {LONG} days both ways, from each of {far['windows']:,} start days. "
+        f"In {far['falls']:,} of them XLM ended more than 10 % down.",
+        "",
+        f"| When XLM fell more than 10 % in {LONG} days | Hold XLM | Fourteen 5-day puts | One {LONG}-day put |",
+        "|---|---:|---:|---:|",
+        f"| Kept the floor of the first day, premium aside | never | {far['held'] * 100:.0f} % of the time | always |",
+        f"| Median result | {pct(far['median']['bare'])} | {pct(far['median']['rolled'])} | {pct(far['median']['one'])} |",
+        f"| Worst result | {pct(far['worst']['bare'])} | {pct(far['worst']['rolled'])} | {pct(far['worst']['one'])} |",
+        f"| Average price, all start days | | {far['cost']['rolled'] * 100:.1f} % | {far['cost']['one'] * 100:.1f} % |",
+        "",
+        f"So the agent buys one put, whose floor is fixed on the first day. It isn't cheap: over {LONG} days the median fall is barely smaller once the premium is paid. What you buy is the bound on the bad cases.",
+        "",
         "## What we take from it",
         "- **Protect is for a period you worry about, not for ever.** Rolled for seven years, the put costs almost everything.",
         "- **It isn't a win in every crash.** When XLM had just risen fast, as in December 2024, the put cost as much as it saved.",
-        f"- **The agent's default budget (1 % a week) is often too small.** It would have covered the price of the put on {res['budget'] * 100:.0f} % of the days, the calmest ones. Raise it when it matters.",
         "",
         "## Method",
-        "- Every put and call lasts 5 days, from 08:00 UTC to 08:00 UTC, the venue's longest expiry. Strikes are exactly 90 % and 105 % of the price; the venue rounds them to its grid.",
+        "- Every put and call lasts 5 days, from 08:00 UTC to 08:00 UTC, except the 70-day put. The venue also lists Fridays and month ends, so a real floor can stop a few days short of the date asked. Strikes are exactly 90 % and 105 % of the price; the venue rounds them to its grid.",
         "- Prices come from `quoter/src/ombrelle_quoter`: GARCH fitted on at most 1,000 daily closes before the trade, smile, risk premium, spread, empty inventory.",
         "- Settlement uses the 08:00 UTC price. The venue uses a 30-minute average of several sources.",
         "- The five calendars are the five possible roll days. They reinvest everything at each roll and ignore network fees and order size.",
@@ -175,7 +209,7 @@ def main() -> None:
         quotes = list(pool.map(quote_day, [known_at(rows, i) for i in days], chunksize=20))
 
     trades = {}
-    for i, (ask, bid, vol) in zip(days, quotes):
+    for i, (ask, bid, vol, _) in zip(days, quotes):
         spot, end = rows[i][1], rows[i + TERM][1] / rows[i][1]
         trades[i] = {"day": rows[i][0], "move": end - 1, "cost": ask / spot, "paid": max(FLOOR - end, 0.0), "income": bid / spot, "given_up": max(end - CAP, 0.0), "vol": vol}
 
@@ -193,9 +227,9 @@ def main() -> None:
     result = {
         "source": data["source"], "from": every[0]["day"], "to": every[-1]["day"], "trades": len(every),
         "average": {k: mean(t[k] for t in every) for k in ("cost", "paid", "income", "given_up")},
-        "budget": mean(t["cost"] <= BUDGET * TERM / 7 for t in every),
         "worst": {"bare": worst["move"], "protected": protect(worst), "dearest": by_day[ways["Hold + put (Protect)"]["worst_day"]]["cost"]},
         "ways": ways, "crashes": crashes,
+        "long": long_falls(lambda i: rows[i][1] if i < len(rows) else None, {i: (q[0] / rows[i][1], q[3] / rows[i][1]) for i, q in zip(days, quotes)}),
     }
     (ROOT / "docs/data/replay.json").write_text(json.dumps(result, indent=1) + "\n")
     (ROOT / "docs/replay.md").write_text(report(result))

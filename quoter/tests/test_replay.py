@@ -25,7 +25,7 @@ def test_a_published_price_is_what_the_live_quoter_code_asks():
     # 2020-03-08: early in the data, so the quoter's own (slow) filter is quick enough
     trade = json.loads((ROOT / "docs/data/replay.json").read_text())["crashes"][0]["trades"][0]
     i = next(n for n, x in enumerate(ROWS) if x[0] == trade["day"])
-    ask, bid, _ = replay.premiums(*replay.known_at(ROWS, i))
+    ask, bid, *_ = replay.premiums(*replay.known_at(ROWS, i))
     assert ask / ROWS[i][1] == pytest.approx(trade["cost"], rel=1e-3)
     assert bid / ROWS[i][1] == pytest.approx(trade["income"], rel=1e-3)
 
@@ -34,3 +34,13 @@ def test_a_price_ignores_everything_after_the_purchase():
     later = [x if n <= 700 else [x[0], 9.0, 9.0, 9.0] for n, x in enumerate(ROWS)]
     today = [ROWS[700][0], ROWS[700][1], 9.0, 9.0]  # that day's own close isn't known at 08:00 either
     assert replay.known_at(later[:700] + [today] + later[701:], 700) == replay.known_at(ROWS, 700)
+
+
+def test_rolled_puts_lose_the_floor_and_one_put_keeps_it():
+    # XLM loses 5 % every 5 days: no 5-day put ever pays, the 70-day one does
+    price = {i: 0.95 ** (i // replay.TERM) for i in range(replay.LONG + 1)}
+    asks = {i: (0.01, 0.05) for i in range(0, replay.LONG, replay.TERM)}
+    r = replay.long_falls(price.get, asks)
+    assert (r["windows"], r["falls"], r["held"]) == (1, 1, 0)
+    assert r["median"]["one"] == pytest.approx(-0.10 - 0.05)
+    assert r["median"]["rolled"] < r["median"]["bare"] < -0.5

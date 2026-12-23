@@ -35,13 +35,24 @@ The worst 5 days of the whole period started on 2021-05-17: −44.0 % without th
 
 Earn ends higher than holding only because smaller swings compound better. It relies on our own quoter's bids and on reinvesting everything, so it is not a yield to expect.
 
+## Why Protect buys one put to the date, not a new one every week
+A put that is replaced every 5 days follows the price down: each new one starts 10 % under a lower price. We covered 70 days both ways, from each of 2,663 start days. In 1,110 of them XLM ended more than 10 % down.
+
+| When XLM fell more than 10 % in 70 days | Hold XLM | Fourteen 5-day puts | One 70-day put |
+|---|---:|---:|---:|
+| Kept the floor of the first day, premium aside | never | 23 % of the time | always |
+| Median result | −26.2 % | −33.8 % | −24.0 % |
+| Worst result | −68.5 % | −76.2 % | −46.4 % |
+| Average price, all start days | | 24.3 % | 13.7 % |
+
+So the agent buys one put, whose floor is fixed on the first day. It isn't cheap: over 70 days the median fall is barely smaller once the premium is paid. What you buy is the bound on the bad cases.
+
 ## What we take from it
 - **Protect is for a period you worry about, not for ever.** Rolled for seven years, the put costs almost everything.
 - **It isn't a win in every crash.** When XLM had just risen fast, as in December 2024, the put cost as much as it saved.
-- **The agent's default budget (1 % a week) is often too small.** It would have covered the price of the put on 26 % of the days, the calmest ones. Raise it when it matters.
 
 ## Method
-- Every put and call lasts 5 days, from 08:00 UTC to 08:00 UTC, the venue's longest expiry. Strikes are exactly 90 % and 105 % of the price; the venue rounds them to its grid.
+- Every put and call lasts 5 days, from 08:00 UTC to 08:00 UTC, except the 70-day put. The venue also lists Fridays and month ends, so a real floor can stop a few days short of the date asked. Strikes are exactly 90 % and 105 % of the price; the venue rounds them to its grid.
 - Prices come from `quoter/src/ombrelle_quoter`: GARCH fitted on at most 1,000 daily closes before the trade, smile, risk premium, spread, empty inventory.
 - Settlement uses the 08:00 UTC price. The venue uses a 30-minute average of several sources.
 - The five calendars are the five possible roll days. They reinvest everything at each roll and ignore network fees and order size.
