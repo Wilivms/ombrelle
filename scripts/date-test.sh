@@ -6,6 +6,7 @@
 #   scripts/date-test.sh                 # all suites
 #   SUITES="keeper/test/*.test.ts" scripts/date-test.sh
 #   PY_SUITES="" scripts/date-test.sh     # skip the quoter (Python) date tests
+#   START=2027-01-21 scripts/date-test.sh # resume from a day (default: today)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 END=${END:-2027-01-31}
@@ -15,13 +16,14 @@ PY=quoter/.venv/bin/python
 PY_SUITES=${PY_SUITES-"quoter/tests/test_dates.py quoter/tests/test_server.py quoter/tests/test_engine.py"}
 globs=()
 for g in $SUITES; do compgen -G "$g" >/dev/null && globs+=("$g"); done
-day=$(date -u +%F)
+day=${START:-$(date -u +%F)}
+LOG=${LOG:-$(mktemp -t date-test)}
 n=0
 while [[ "$day" < "$END" || "$day" == "$END" ]]; do
   for hour in 00:10:00 07:30:00 12:00:00 23:55:00; do
-    if ! TZ=UTC FAKE_DAY=$day faketime -f "@$day $hour" "$NODE" --test "${globs[@]}" >/dev/null 2>&1; then
-      echo "FAIL at $day $hour"
-      TZ=UTC FAKE_DAY=$day faketime -f "@$day $hour" "$NODE" --test "${globs[@]}" 2>&1 | grep -E "✖|Error|expected|actual" | head -30
+    if ! TZ=UTC FAKE_DAY=$day faketime -f "@$day $hour" "$NODE" --test "${globs[@]}" >"$LOG" 2>&1; then
+      echo "FAIL at $day $hour (full output: $LOG)"
+      grep -E "^not ok|^# Subtest|✖|AssertionError|expected|actual" "$LOG" | grep -v '"svc"' | head -30
       exit 1
     fi
     if [[ -n "$PY_SUITES" ]] && ! TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES >/dev/null 2>&1; then

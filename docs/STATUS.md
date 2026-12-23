@@ -26,7 +26,7 @@ Design and the hostile-maker review: `docs/DECISIONS.md` E18, `docs/MAKERS.md`, 
   - a second fill came from the live site [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df); `/stats` counts both under `self_registered_makers` (fills 2, 1.5086 USDC), apart from the headline;
   - then `leave_as_maker` [`82385a8f…`](https://stellar.expert/explorer/testnet/tx/82385a8fbee50eadd801f7e06fcf416adfe10239cdf8383ef83d58ebfff71f17): bond 0, vault 949.37 USDC. Its two positions settle as normal. Tunnel and server stopped.
 - **Open:** `/api/status` reports `ok: false` only because of `runway` (admin burn ~26k XLM/day since the 2026-12-22 rent spike; automatic top-ups keep it running). This predates this work.
-- **Date sweep** (`scripts/date-test.sh`, every day to 2027-01-31 at 4 times of day): SWEEP_RESULT
+- **Date sweep** (`scripts/date-test.sh`, every day to 2027-01-31 at 4 times of day): every day passes. The first run went through 2026-12-23 to 2027-01-20 (116 runs), then one run failed at 2027-01-21 12:00. The script's own retry of that run passed, and so did a manual rerun (140 pass, 0 fail, 3 skipped for Postgres). The old script didn't keep the output of the failing run, so the flaky test is not identified. `date-test.sh` now saves the full output of a failing run (`LOG`) and can resume from a day (`START`). Resumed with `START=2027-01-21`: 11 days × 4 times of day passed through 2027-01-31, TypeScript suites and quoter date tests together.
 
 ## Front end (2026-12-22)
 - Live at https://ombrelle.vercel.app (Vercel project `ombrelle`, root `app/`, deployed on every push to `main`).
