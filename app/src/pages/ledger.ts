@@ -1,5 +1,5 @@
 import { txUrl } from "../config.ts";
-import { day, num, signed, strike, usd, utcTime, type Asset } from "../format.ts";
+import { day, esc, num, signed, strike, usd, utcTime, type Asset } from "../format.ts";
 import { MAKERS } from "../options.ts";
 import { live } from "../store.ts";
 import { $, link, segmented } from "../ui.ts";
@@ -53,7 +53,7 @@ function drawCalibration() {
     `<table><thead><tr><th>Maker</th><th>Fills</th><th>Options</th><th>Hedge</th><th>Total, USDC</th></tr></thead><tbody>${c.makers
       .map(
         (m: any) =>
-          `<tr><td><strong style="font-weight:600">${MAKERS.find((x) => x.id === m.maker)?.name ?? m.maker}</strong></td><td>${m.fills}</td><td>${signed(m.options_pnl)}</td><td>${m.hedge_pnl === null ? "none" : signed(m.hedge_pnl)}</td><td><strong style="font-weight:600">${signed(m.total_pnl)}</strong></td></tr>`,
+          `<tr><td><strong style="font-weight:600">${esc(MAKERS.find((x) => x.id === m.maker)?.name ?? m.maker)}</strong></td><td>${m.fills}</td><td>${signed(m.options_pnl)}</td><td>${m.hedge_pnl === null ? "none" : signed(m.hedge_pnl)}</td><td><strong style="font-weight:600">${signed(m.total_pnl)}</strong></td></tr>`,
       )
       .join("")}</tbody></table>`;
 }

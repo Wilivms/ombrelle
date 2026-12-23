@@ -1055,6 +1055,12 @@ body[data-p="ledger"] #ledger {
 .lane > * {
   position: relative;
 }
+.lane .who {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .lane .fill {
   position: absolute;
   inset: 0;

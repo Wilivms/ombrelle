@@ -8,6 +8,9 @@ import {
   LABEL,
   makerIndex,
   MAKERS,
+  readOffers,
+  type Ask,
+  type Offer,
   profit,
   strikesFor,
   upperLeg,
@@ -26,17 +29,10 @@ const QUOTE_SECONDS = 30;
 const DEFAULT_SIZE: Record<Asset, number> = { XLM: 1000, BTC: 0.002 };
 const SIZES: Record<Asset, number[]> = { XLM: [1000, 5000], BTC: [0.002, 0.01] };
 
-interface MakerQuote {
-  maker_id: string;
-  premium: string;
-  valid_until: number;
-  quote: unknown;
-  signature: string;
-}
 type Phase =
   | { name: "idle"; error?: string }
   | { name: "asking" }
-  | { name: "quoted"; quotes: (MakerQuote | null)[]; best: number; until: number; error?: string }
+  | { name: "quoted"; offers: Offer[]; until: number; error?: string }
   | { name: "late" }
   | { name: "signing"; text: string };
 
@@ -201,16 +197,22 @@ function drawTicket() {
   }
   if (phase.name === "asking" || phase.name === "quoted") {
     const q = phase.name === "quoted" ? phase : null;
-    const lanes = MAKERS.map((m, i) => {
-      const quote = q?.quotes[i];
-      const won = q?.best === i;
-      return `<div class="lane ${q ? (won ? "win" : "lost") : ""}" style="--c:${m.color};--t:${1500 + i * 350}ms"><div class="fill"></div><span>${m.name}${won ? '<span class="sm">, best price</span>' : ""}</span><strong>${q ? (quote ? usd(Number(quote.premium)) : "no quote") : ""}</strong></div>`;
-    }).join("");
+    // our three makers always have a lane; self-registered ones get theirs when they answer
+    const others = (q?.offers ?? [])
+      .filter((o) => makerIndex(o.id) < 0)
+      .map((o) => ({ id: o.id, name: o.maker, color: o.color }));
+    const lanes = [...MAKERS, ...others]
+      .map((m, i) => {
+        const offer = q?.offers.find((o) => o.id === m.id);
+        const won = !!offer && offer === q!.offers[0];
+        return `<div class="lane ${q ? (won ? "win" : "lost") : ""}" style="--c:${m.color};--t:${1500 + i * 350}ms"><div class="fill"></div><span class="who">${esc(m.name)}${makerIndex(m.id) < 0 ? '<span class="sm">, open maker</span>' : ""}${won ? '<span class="sm">, best price</span>' : ""}</span><strong>${q ? (offer ? usd(offer.premium) : "no quote") : ""}</strong></div>`;
+      })
+      .join("");
     const left = q ? secondsLeft(q.until) : QUOTE_SECONDS;
-    const status = `<div class="clock" style="margin-top:16px"><span id="ck">${parasol(44, gores(left))}</span><div><strong id="cks">${q ? `Valid for ${left} s` : "Asking three makers"}</strong><div class="mute sm">${q ? "Each quote is signed by its maker" : `${num(t.size)} ${t.asset}`}</div></div></div>`;
+    const status = `<div class="clock" style="margin-top:16px"><span id="ck">${parasol(44, gores(left))}</span><div><strong id="cks">${q ? `Valid for ${left} s` : "Asking every maker"}</strong><div class="mute sm">${q ? "Each quote is signed by its maker" : `${num(t.size)} ${t.asset}`}</div></div></div>`;
     let actions = "";
     if (q) {
-      const premium = Number(q.quotes[q.best]!.premium);
+      const premium = q.offers[0].premium;
       const verb = `${t.strategy === "earn" ? "Sell" : "Buy"} for ${usd(premium)} USDC`;
       const short = shortfall(premium);
       actions = `${facts(terms(premium))}${error(q.error ?? short)}<button class="btn" data-do="buy" style="width:100%" ${short ? "disabled" : ""}>${session.wallet ? verb : "Connect to trade"}</button><button class="btn ghost" data-do="back" style="width:100%;margin-top:8px;box-shadow:none">Change the trade</button>`;
@@ -238,15 +240,16 @@ async function ask() {
   drawTicket();
   const since = Date.now();
   try {
-    const res = await post("/api/rfq", {
+    const request: Ask = {
       instrument: { type: INSTRUMENT[t.strategy], legs: up ? [s.id, up.id] : [s.id] },
       side: t.strategy === "earn" ? "sell" : "buy",
       size: String(t.size),
-      taker: session.wallet?.address,
-    });
+    };
+    const res = await post("/api/rfq", { ...request, taker: session.wallet?.address });
+    const offers = readOffers(res, { ...request, worth: up ? up.strike - s.strike : s.strike });
     if (!still) await new Promise((r) => setTimeout(r, 900 - (Date.now() - since))); // let the race be seen
     if (phase !== asked) return; // the user changed the trade meanwhile
-    if (!res.winner) {
+    if (!offers.length) {
       const why = res.dropped?.find((d: any) => d.reason)?.reason ?? "";
       return void (
         toIdle(
@@ -257,9 +260,7 @@ async function ask() {
         drawTicket()
       );
     }
-    const quotes: (MakerQuote | null)[] = MAKERS.map(() => null);
-    for (const q of res.quotes as MakerQuote[]) if (makerIndex(q.maker_id) >= 0) quotes[makerIndex(q.maker_id)] = q;
-    phase = { name: "quoted", quotes, best: makerIndex(res.winner.maker_id), until: res.winner.valid_until };
+    phase = { name: "quoted", offers, until: offers[0].until };
     drawTicket();
     clearInterval(clock);
     clock = window.setInterval(countDown, 1000);
@@ -290,7 +291,7 @@ async function buy() {
     if (await openWallet()) await ask();
     return;
   }
-  const winner = quoted.quotes[quoted.best]!;
+  const winner = quoted.offers[0];
   const wallet = session.wallet;
   clearInterval(clock);
   const progress = (text: string) => {
@@ -311,8 +312,8 @@ async function buy() {
       strikes: up ? [s.strike, up.strike] : [s.strike],
       expiry: t.expiry,
       size: t.size,
-      premium: Number(winner.premium),
-      maker: MAKERS[quoted.best].name,
+      premium: winner.premium,
+      maker: winner.maker,
       open: true,
       tradable: false,
       closedEarly: false,

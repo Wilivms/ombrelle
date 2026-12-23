@@ -8,6 +8,7 @@ import {
   expiries,
   payoffAt,
   profit,
+  readOffers,
   readPositions,
   result,
   soldBack,
@@ -193,4 +194,22 @@ test("payoff at the fixing: put, call spread and put spread, capped at the width
   close(payoffAt("CallSpread", [0.11, 0.12], 1000, 0.113), 3);
   close(payoffAt("CallSpread", [0.11, 0.12], 1000, 0.2), 10);
   close(payoffAt("PutSpread", [0.1, 0.11], 1000, 0.05), 10);
+});
+
+test("offers: only the signed terms count, whatever the maker writes next to them", () => {
+  const ask = { instrument: { type: "Put", legs: [1] }, side: "buy" as const, size: "1000", worth: 0.105 };
+  const offer = (id: string, signed: number, over: any = {}, shown = signed) => ({
+    maker_id: id,
+    maker: `${id}.example (self-registered)`,
+    premium: String(shown),
+    signature: "00",
+    quote: { instrument: ask.instrument, side: 0, size: "10000000000", premium: String(signed * 1e7), validUntil: 9, ...over },
+  });
+  const read = (...quotes: any[]) => readOffers({ quotes }, ask).map((o) => [o.maker, o.premium]);
+  assert.deepEqual(read(offer("open-x", 90, {}, 1), offer("mistral", 2)), [["Mistral", 2], ["open-x.example", 90]]); // prettier-ignore
+  assert.deepEqual(read(offer("open-x", 106)), []); // more than the put can ever pay
+  assert.deepEqual(read(offer("a", 1, { size: "10000000" }), offer("b", 1, { side: 1 })), []);
+  assert.deepEqual(read(offer("c", 1, { instrument: { type: "Put", legs: [2] } }), offer("d", NaN)), []);
+  const sell = readOffers({ quotes: [offer("a", 1, { side: 2 }), offer("b", 2, { side: 2 })] }, { ...ask, side: "sell_long" });
+  assert.deepEqual(sell.map((o) => o.premium), [2, 1]); // prettier-ignore
 });

@@ -1,7 +1,7 @@
 import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, signed, strike, timeLeft, usd } from "../format.ts";
-import { closeValue, INSTRUMENT, LABEL, makerIndex, MAKERS, result, type Position } from "../options.ts";
+import { closeValue, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
 import { $, $$, link, parasol, segmented } from "../ui.ts";
@@ -126,9 +126,9 @@ function actions(p: Position): string {
     return `${error}<button class="btn ghost" data-do="ask" style="width:100%">${verb} before expiry</button>`;
   if (exit.name === "offer") {
     const after = { protect: "Your cover ends", earn: `Your ${p.asset} is unlocked`, bet: "The position ends" }[p.strategy];
-    return `${error}<p style="margin-bottom:12px"><strong style="font-weight:600">${exit.maker}</strong> ${p.strategy === "earn" ? "asks" : "offers"} ${usd(exit.premium)} USDC, the best quote. ${after} right away.</p><button class="btn" data-do="close" style="width:100%">${verb} for ${usd(exit.premium)} USDC</button><button class="btn ghost" data-do="keep" style="width:100%;margin-top:8px;box-shadow:none">Keep it</button>`;
+    return `${error}<p style="margin-bottom:12px"><strong style="font-weight:600">${esc(exit.maker)}</strong> ${p.strategy === "earn" ? "asks" : "offers"} ${usd(exit.premium)} USDC, the best quote. ${after} right away.</p><button class="btn" data-do="close" style="width:100%">${verb} for ${usd(exit.premium)} USDC</button><button class="btn ghost" data-do="keep" style="width:100%;margin-top:8px;box-shadow:none">Keep it</button>`;
   }
-  return `<div class="clock" style="margin:0"><span class="spin">${parasol(36)}</span><strong style="font-weight:600">${exit.name === "asking" ? "Asking three makers" : esc(exit.text)}</strong></div>`;
+  return `<div class="clock" style="margin:0"><span class="spin">${parasol(36)}</span><strong style="font-weight:600">${exit.name === "asking" ? "Asking every maker" : esc(exit.text)}</strong></div>`;
 }
 
 // ------------------------------------------------------------------ closing early
@@ -139,19 +139,18 @@ async function askExit(p: Position) {
   exit = { name: "asking" };
   redraw();
   try {
-    const res = await post("/api/rfq", {
+    const request: Ask = {
       instrument: { type: INSTRUMENT[p.strategy], legs: p.legs },
       side: p.strategy === "earn" ? "buy_back" : "sell_long",
       size: p.size.toFixed(7),
-      taker: session.wallet!.address,
-    });
-    const w = res.winner;
+    };
+    const w = readOffers(await post("/api/rfq", { ...request, taker: session.wallet!.address }), request)[0];
     exit = w
       ? {
           name: "offer",
-          premium: Number(w.premium),
-          maker: MAKERS[makerIndex(w.maker_id)]?.name ?? w.maker,
-          until: w.valid_until,
+          premium: w.premium,
+          maker: w.maker,
+          until: w.until,
           quote: w.quote,
           signature: w.signature,
         }

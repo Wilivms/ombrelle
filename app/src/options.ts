@@ -273,3 +273,55 @@ export function payoffAt(instrument: string, strikes: number[], size: number, fi
   if (instrument === "PutSpread") return Math.min(Math.max(hi - fixing, 0), hi - lo) * size;
   return 0; // a covered call pays its buyer in XLM
 }
+
+export interface Ask {
+  instrument: { type: string; legs: number[] };
+  side: "buy" | "sell" | "sell_long" | "buy_back";
+  size: string;
+  /** what one unit can pay at most, in USDC: no sane buyer pays more */
+  worth?: number;
+}
+/** A maker's answer. Every number comes from the quote it signed: the contract charges that, whatever else the maker says. */
+export interface Offer {
+  id: string;
+  maker: string;
+  color: string;
+  premium: number;
+  until: number;
+  quote: any;
+  signature: string;
+}
+const SIDES = ["buy", "sell", "sell_long", "buy_back"];
+const SCALE = 1e7;
+
+/** The offers that answer exactly what was asked, best first for the user. Anyone can register as a maker, so nothing unsigned is trusted. */
+export function readOffers(res: any, ask: Ask): Offer[] {
+  const size = Math.round(Number(ask.size) * SCALE);
+  const pays = ask.side === "buy" || ask.side === "buy_back";
+  return (res?.quotes ?? [])
+    .flatMap((x: any): Offer[] => {
+      const q = x.quote;
+      const premium = Number(q?.premium) / SCALE;
+      const answers =
+        q?.instrument?.type === ask.instrument.type &&
+        String(q.instrument.legs) === String(ask.instrument.legs) &&
+        q.side === SIDES.indexOf(ask.side) &&
+        Number(q.size) === size &&
+        Number.isFinite(premium) &&
+        premium >= 0;
+      if (!answers || (pays && ask.worth !== undefined && premium > ask.worth * Number(ask.size))) return [];
+      const known = MAKERS[makerIndex(x.maker_id)];
+      return [
+        {
+          id: String(x.maker_id),
+          maker: known?.name ?? String(x.maker).replace(" (self-registered)", ""),
+          color: known?.color ?? "#6a4bb3",
+          premium,
+          until: Number(q.validUntil),
+          quote: q,
+          signature: x.signature,
+        },
+      ];
+    })
+    .sort((a: Offer, b: Offer) => (pays ? a.premium - b.premium : b.premium - a.premium));
+}
