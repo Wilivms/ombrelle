@@ -27,6 +27,7 @@ class OfflineState(server.State):
         self.engine = Engine(vol_fn)
         self.hedger = Hedger([])
         self.spot = {"XLM": (0.113, 1e18)}
+        self.listed, self.listed_at = {s.id: s for s in self.series_list}, now
 
     def refresh_book(self, force=False, max_age=0):
         pass
@@ -105,16 +106,23 @@ class SlowNetwork(server.State):
         self.reads, self.fail = [], set()
         self.maker = MAKER
         self.spot, self.params, self.errors, self.book, self.book_at = {}, {}, {}, Book(), 0.0
+        self.listed, self.listed_at = {}, 0.0
         self.dep, self.src, self.market = {"oracle_guard": M}, MAKER, M
         self.hedger, self.hedge_wanted = Hedger([]), False
         self.http = self
 
     def get(self, url, params=None):
-        self.note("book")
+        self.note("book" if "inventory" in url else "series" if url.endswith("/series") else "one series")
         return self
 
+    def raise_for_status(self):
+        pass
+
+    status_code = 200
+
     def json(self):
-        return {"net": [], "vault": []}
+        row = {"id": 7, "asset": "XLM", "kind": "put", "strike": "0.1", "expiry": 1_900_000_000}
+        return {"net": [], "vault": [], "series": [row], **row, "id": 8 if self.reads[-1] == "one series" else 7}
 
     def note(self, what):
         self.reads.append(what)
@@ -133,17 +141,33 @@ def test_a_quote_reads_nothing_from_the_network_while_the_background_keeps_up(mo
         st.refresh_book()
         st.market_params("XLM")
         st.spot_of("XLM")
+        st.series(7)  # listed, never quoted before
+        st.book.series.clear()
         return list(st.reads)
 
+    def background():
+        st.refresh(st.index_inputs())
+        st.refresh(st.chain_inputs())
+
     for _ in range(100):  # a request can land just before the next background round
-        st.refresh_inputs()
+        background()
         clock[0] += 9
         assert quote_reads() == []
     # the oracle fails: the last price serves until it is too old, then the request reads it itself
     st.fail = {"spot_XLM"}
-    st.refresh_inputs()
+    background()
     assert "503" in st.errors["spot_XLM"] and "spot_BTC" not in st.errors and "book" not in st.errors
     assert quote_reads() == []
     st.fail = set()
     clock[0] += server.SPOT_MAX_AGE
     assert quote_reads() == ["spot_XLM"]
+    # a series listed since the last round is read once
+    st.reads.clear()
+    assert st.series(8).id == st.series(8).id == 8
+    assert st.reads == ["one series"]
+
+
+def test_health_shows_how_old_each_input_is():
+    c, st = client()
+    j = c.get("/health").json()
+    assert set(j["spot_age_s"]) == {"XLM"} and j["series"]["known"] == len(st.series_list) and j["series"]["age_s"] < 5

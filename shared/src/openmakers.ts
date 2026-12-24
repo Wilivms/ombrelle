@@ -395,11 +395,12 @@ export function vaultCheck(market: string, source: string, tokens: { usdc: strin
   const read = async (fn: string, args: any[]) => scValToNative(await simulateRaw(market, fn, args, source));
   return async (m: Maker, res: RfqResponse): Promise<string | null> => {
     const q = res.quote;
-    for (const id of q.instrument.legs) {
+    const strike = async (id: number) => {
       if (!strikes.has(id)) strikes.set(id, BigInt((await read("series", [nativeToScVal(id, { type: "u32" })])).strike));
-    }
+      return strikes.get(id)!;
+    };
     const bal = (t: string) => read("maker_balance", [new Address(m.address).toScVal(), new Address(t).toScVal()]).then((v) => BigInt(v));
-    const [usdc, xlm] = await Promise.all([bal(tokens.usdc), bal(tokens.xlm)]);
-    return vaultShortfall(q, q.instrument.legs.map((id) => strikes.get(id)!), { usdc, xlm });
+    const [usdc, xlm, legs] = await Promise.all([bal(tokens.usdc), bal(tokens.xlm), Promise.all(q.instrument.legs.map(strike))]);
+    return vaultShortfall(q, legs, { usdc, xlm });
   };
 }

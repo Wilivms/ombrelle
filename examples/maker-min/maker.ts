@@ -65,6 +65,14 @@ const bs = (S: number, K: number, T: number, call: boolean) => {
   return call ? S * N(d1) - K * N(d2) : K * N(-d2) - S * N(-d1);
 };
 const seriesById = new Map<number, any>(); // a series never changes: reading it once halves the answer time
+// the spot is read every 8 s in the background, not while a taker waits: the gateway gives a maker 1.5 s
+const spots = new Map<number, { spot: number; at: number }>();
+const readSpot = async (asset: number) => {
+  const spot = Number(await read(d.oracle_guard, "spot", asset)) / 1e14;
+  spots.set(asset, { spot, at: Date.now() });
+  return spot;
+};
+const spotOf = (asset: number) => { const s = spots.get(asset); return s && Date.now() - s.at < 20_000 ? s.spot : readSpot(asset); };
 let nonce = BigInt(Date.now()) * 1000n;
 
 async function quote(body: any) {
@@ -77,7 +85,7 @@ async function quote(body: any) {
   const now = Date.now() / 1000, T = (Number(s.expiry) - now) / 31_557_600;
   if (T * 31_557_600 < 600) throw ["too_close_to_expiry", "less than 10 min left"];
   if ((s.kind === 0) !== (instrument.type === "CoveredCall")) throw ["bad_instrument", "series kind does not match the instrument"];
-  const spot = Number(await read(d.oracle_guard, "spot", s.underlying)) / 1e14;
+  const spot = await spotOf(s.underlying);
   const mid = bs(spot, Number(s.strike) / 1e7, T, s.kind === 0);
   const unit = side === "buy" ? mid * (1 + SPREAD) : mid * (1 - SPREAD);
   const size7 = BigInt(Math.round(Number(size) * 1e7));
@@ -97,6 +105,7 @@ if (LEAVE) {
 }
 if (SERVE_ONLY) say("no PUBLIC_URL: serving without joining");
 else if (!process.env.SKIP_SETUP) await setup();
+for (const asset of [0, 1]) setInterval(() => void readSpot(asset).catch((e) => say("spot read failed", { asset, error: String(e?.message ?? e).slice(0, 160) })), 8000);
 createServer(async (req, res) => {
   const send = (code: number, b: unknown) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(b));
   if (req.method === "GET" && req.url === "/health") return send(200, { ok: true, maker: me, market: d.market, operator: "Ombrelle team (examples/maker-min, self-registered)" });

@@ -32,10 +32,12 @@ INDEXER = os.environ.get("INDEXER_URL", "http://localhost:8782")
 MAKER_ID = os.environ.get("MAKER_ID", "reference")
 HEDGE_EVERY = int(os.environ.get("HEDGE_INTERVAL_SECS", "300"))
 XLM_EVERY, BTC_EVERY = 3600, 600
-# A background thread keeps the spot and the book fresh, so a quote request normally waits for no network call: the
-# gateway drops a maker after 1.5 s. A request only reads them itself when they are older than the MAX_AGE.
+# Background threads keep the spot, the book and the listed series fresh, so a quote request normally waits for no
+# network call: the gateway drops a maker after 1.5 s. A request only reads them itself when they are older than the
+# MAX_AGE, or when it names a series listed since the last round.
 SPOT_EVERY, SPOT_MAX_AGE = 8, 20
 BOOK_EVERY, BOOK_MAX_AGE = 10, 45
+SERIES_EVERY, SERIES_MAX_AGE = 30, 120
 DATA = Path(__file__).resolve().parents[2] / "data"
 UNDERLYING = {"XLM": 0, "BTC": 1}
 
@@ -72,6 +74,8 @@ class State:
         self.spot: dict[str, tuple[float, float]] = {}
         self.book = Book()
         self.book_at = 0.0
+        self.listed: dict[int, Series] = {}  # every live series, in the indexer's order
+        self.listed_at = 0.0
         self.params: dict[str, dict] = {}
         self.errors: dict[str, str] = {}
         self.lock = threading.Lock()
@@ -110,8 +114,9 @@ class State:
             return self._nonce
 
     def series(self, sid: int) -> Series:
-        s = self.book.series.get(sid)
+        s = self.book.series.get(sid) or self.listed.get(sid)
         if s:
+            self.book.series[sid] = s
             return s
         r = self.http.get(f"{INDEXER}/series/{sid}", params={"include_test": 1})
         if r.status_code == 404:
@@ -120,6 +125,14 @@ class State:
         s = Series.from_api(r.json())
         self.book.series[sid] = s
         return s
+
+    def live_series(self, max_age: float = SERIES_MAX_AGE) -> list[Series]:
+        if chain.now() - self.listed_at > max_age:
+            r = self.http.get(f"{INDEXER}/series", params={"status": "live", "include_test": 1, "limit": 1000})
+            r.raise_for_status()
+            self.listed = {s.id: s for s in map(Series.from_api, r.json()["series"])}
+            self.listed_at = chain.now()
+        return list(self.listed.values())
 
     def refresh_book(self, force: bool = False, max_age: float = BOOK_MAX_AGE) -> None:
         if not force and chain.now() - self.book_at < max_age:
@@ -173,22 +186,25 @@ class State:
                     self.hedge_at = now - HEDGE_EVERY + 30  # retry soon
             self.refresh_book(force=True)
 
-    def refresh_inputs(self) -> None:
+    def index_inputs(self) -> dict:
+        return {"book": lambda: self.refresh_book(max_age=BOOK_EVERY), "series": lambda: self.live_series(max_age=SERIES_EVERY)}
+
+    def chain_inputs(self) -> dict:
+        return {**{f"spot_{a}": lambda a=a: self.spot_of(a, max_age=SPOT_EVERY) for a in UNDERLYING},
+                **{f"params_{a}": lambda a=a: self.market_params(a) for a in UNDERLYING}}
+
+    def refresh(self, inputs: dict) -> None:
         """What every quote needs from the network. One failing input doesn't stop the others."""
-        for name, fn in (
-            ("book", lambda: self.refresh_book(max_age=BOOK_EVERY)),
-            *((f"spot_{a}", lambda a=a: self.spot_of(a, max_age=SPOT_EVERY)) for a in UNDERLYING),
-            *((f"params_{a}", lambda a=a: self.market_params(a)) for a in UNDERLYING),
-        ):
+        for name, fn in inputs.items():
             try:
                 fn()
                 self.errors.pop(name, None)
             except Exception as e:  # noqa: BLE001
                 self.errors[name] = str(e)[:300]
 
-    def inputs_loop(self) -> None:
+    def inputs_loop(self, inputs: dict) -> None:
         while True:
-            self.refresh_inputs()
+            self.refresh(inputs)
             time.sleep(2)
 
     def _load_xlm(self) -> None:
@@ -232,9 +248,10 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     app = FastAPI(title=f"Ombrelle maker: {getattr(st, 'name', 'reference')}")
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["GET", "POST"], allow_headers=["*"])
     if background:
-        # two threads: loading a model or hedging takes seconds and must not hold the spot and the book back
+        # three threads: loading a model or hedging takes seconds, and a slow indexer must not let the spot grow old
         threading.Thread(target=st.loop, daemon=True).start()
-        threading.Thread(target=st.inputs_loop, daemon=True).start()
+        for inputs in (st.index_inputs(), st.chain_inputs()):
+            threading.Thread(target=st.inputs_loop, args=(inputs,), daemon=True).start()
 
     def priced_view(p) -> dict:
         g = p.greeks
@@ -251,6 +268,8 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
                 "strategy": getattr(st, "profile", {}).get("strategy"),
                 "models": {"xlm_asof": st.xlm.asof if st.xlm else None, "btc_asof": st.btc.asof if st.btc else None},
                 "book_age_s": round(now - st.book_at, 1) if st.book_at else None,
+                "spot_age_s": {a: round(now - v[1], 1) for a, v in list(st.spot.items())},
+                "series": {"known": len(st.listed), "age_s": round(now - st.listed_at, 1) if st.listed_at else None},
                 "degraded": st.book.degraded, "degraded_reason": st.book.degraded_reason, "errors": st.errors}
 
     @app.get("/model")
@@ -279,15 +298,11 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     @app.get("/surface")
     def surface(asset: Literal["XLM", "BTC"], expiry: int | None = None) -> dict:
         now = chain.now()
-        params = {"asset": asset, "status": "live", "limit": 1000}
-        if expiry:
-            params["expiry"] = expiry
-        rows = st.http.get(f"{INDEXER}/series", params=params).json()["series"]
+        rows = [s for s in st.live_series() if s.asset == asset and not s.test and expiry in (None, s.expiry)]
         spot = st.spot_of(asset)
         st.refresh_book()
         out = []
-        for j in rows:
-            s = Series.from_api(j)
+        for s in rows:
             if s.expiry - now < 600:
                 continue
             try:
