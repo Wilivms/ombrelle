@@ -30,6 +30,8 @@ interface Answer {
     call_strike_pct: number | null;
     end: number;
   };
+  /** the put of the end date: null for covered calls and after the last listable day */
+  listing?: { status: "listed" | "reused" | "fallback"; expiry: number } | null;
   /** the put that keeps the floor: one strike, one expiry, paid once */
   protection?: {
     floor_usd: string;
@@ -132,7 +134,7 @@ function drawSlip() {
       "Floor",
       `${strike(p.asset, Number(floor.floor_usd))} USD, ${Math.round(Number(floor.floor_pct_of_spot))} % of today's price`,
     ]);
-    rows.push(["Holds until", day(floor.holds_until, LONG)]);
+    rows.push(["Holds until", `${day(floor.holds_until, LONG)}, 08:00 UTC`]);
     rows.push(["Costs today", cost === null ? "No price right now" : `${usd(Number(cost))} USDC, paid once`]);
     rows.push(["Budget", `${usd(allowed.market_limits.max_premium_per_period)} USDC in all`]);
   }
@@ -145,10 +147,14 @@ function drawSlip() {
   }
   if (p.call_strike_pct && pricing?.weekly_income_usdc)
     rows.push(["Earns today", `about ${usd(Number(pricing.weekly_income_usdc))} USDC a week`]);
+  const missed =
+    floor && answer.listing?.status === "fallback"
+      ? `We couldn't add an option for ${day(answer.listing.expiry, SHORT)} just now, so this one is the closest. Try again in a minute for the exact date. `
+      : "";
   const gap = floor?.uncovered
-    ? `<p class="mute" style="margin-bottom:14px">${
+    ? `<p class="mute" style="margin-bottom:14px">${missed}${
         floor.uncovered.rule === "tail_put"
-          ? `Then, to ${day(p.end, SHORT)}: another put at the same floor, if the budget left pays for it.`
+          ? `After it, until ${day(p.end, SHORT)}: another put at the same floor, if the budget left pays for it.`
           : `No floor from ${day(floor.holds_until, SHORT)} to ${day(p.end, SHORT)}: no option is listed that late.`
       }</p>`
     : "";
