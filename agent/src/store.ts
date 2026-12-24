@@ -105,43 +105,83 @@ export class PgBackend implements Backend {
     );
   }
   async appendDecision(d: Decision) {
-    await this.db.run("INSERT INTO agent_decisions (policy, ts, kind, doc) VALUES (?, ?, ?, ?::jsonb)", [d.policy, d.ts, d.kind, JSON.stringify(d)]);
+    // a retry after a lost connection may repeat an insert that did commit: the same decision is stored once
+    const doc = JSON.stringify(d);
+    await this.db.run(
+      `INSERT INTO agent_decisions (policy, ts, kind, doc) SELECT ?, ?::bigint, ?, ?::jsonb
+       WHERE NOT EXISTS (SELECT 1 FROM agent_decisions WHERE policy = ? AND ts = ?::bigint AND doc = ?::jsonb)`,
+      [d.policy, d.ts, d.kind, doc, d.policy, d.ts, doc],
+    );
   }
 }
+
+/** Worth trying again: no SQLSTATE (the connection failed), or a class that says "not now": connection (08),
+ *  rollback (40), resources (53), operator intervention (57), system (58). */
+export const isTransient = (e: unknown): boolean => {
+  const code = (e as { code?: unknown })?.code;
+  return typeof code !== "string" || !/^[0-9A-Z]{5}$/.test(code) || /^(08|40|53|57|58)/.test(code);
+};
 
 export class Store {
   readonly backend: Backend;
   private policies = new Map<string, PolicyRecord>();
   private log_: Decision[] = [];
   private pending: Promise<void> = Promise.resolve();
-  private writeErrors = 0;
+  private lost = 0;
+  private waiting = 0;
+  private retryMs: number;
 
-  private constructor(backend: Backend) {
+  private constructor(backend: Backend, retryMs: number) {
     this.backend = backend;
+    this.retryMs = retryMs;
   }
 
   /** Load everything from the backend (a directory path means the file backend). */
-  static async open(backend: Backend | string): Promise<Store> {
+  static async open(backend: Backend | string, opts: { retryMs?: number } = {}): Promise<Store> {
     const b = typeof backend === "string" ? new FileBackend(backend) : backend;
-    const s = new Store(b);
+    const s = new Store(b, opts.retryMs ?? 1000);
     const { policies, decisions } = await b.load();
     for (const p of policies) s.policies.set(p.id, p);
     s.log_ = decisions;
     return s;
   }
 
-  /** Writes are queued in order; a failed write is logged and counted (health reports it), never silently dropped. */
+  /**
+   * Writes are queued in order. A write the database could not take (connection lost, restart, no free slot) is
+   * tried again, every minute at most, until it goes through: losing a fill here would make the agent buy the same
+   * protection again after a restart. A write whose data the database refuses can never succeed: it is logged,
+   * counted and skipped, so it does not hold back the ones behind it. Health reports both counts.
+   */
   private write(fn: () => Promise<void>) {
-    this.pending = this.pending.then(fn).catch((e) => {
-      this.writeErrors++;
-      console.error(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "store_write_failed", error: String((e as Error)?.message ?? e).slice(0, 300) }));
+    this.waiting++;
+    this.pending = this.pending.then(async () => {
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await fn();
+          break;
+        } catch (e) {
+          const retry = isTransient(e);
+          console.error(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: retry ? "store_write_retry" : "store_write_failed", attempt: attempt + 1, error: String((e as Error)?.message ?? e).slice(0, 300) }));
+          if (!retry) {
+            this.lost++;
+            break;
+          }
+          await new Promise((r) => setTimeout(r, Math.min(60_000, this.retryMs * 2 ** Math.min(attempt, 10))));
+        }
+      }
+      this.waiting--;
     });
   }
   flush(): Promise<void> {
     return this.pending;
   }
+  /** writes the backend refused for good */
   get errors() {
-    return this.writeErrors;
+    return this.lost;
+  }
+  /** writes not saved yet */
+  get unsaved() {
+    return this.waiting;
   }
 
   private save(p: PolicyRecord) {

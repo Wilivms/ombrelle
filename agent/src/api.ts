@@ -96,10 +96,11 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
 
   if (method === "GET" && path === "/health") {
     const active = ctx.store.list().filter((p) => p.status === "active").length;
-    const ok = ctx.store.errors === 0;
+    // a write in flight is normal; it is a problem once one is lost, or when they pile up because the database is away
+    const ok = ctx.store.errors === 0 && ctx.store.unsaved < 50;
     return {
       status: ok ? 200 : 503,
-      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors, on_demand: ctx.onDemand ? { ...ctx.onDemand.usage(), limits: ctx.onDemand.limits } : null },
+      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors, store_unsaved: ctx.store.unsaved, on_demand: ctx.onDemand ? { ...ctx.onDemand.usage(), limits: ctx.onDemand.limits } : null },
     };
   }
   // writes (and the LLM call behind /intent) only from the gateway when INTERNAL_TOKEN is set:
@@ -112,6 +113,8 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     const lap = (name: string) => void (ms[name] = Math.round(performance.now() - t0));
     const b = await readBody(req);
     if (typeof b.sentence !== "string" || !b.sentence.trim() || b.sentence.length > 500) throw new HttpError(400, { error: "sentence (1-500 chars) required" });
+    // Postgres can't store these, and no sentence needs them
+    if (b.sentence.includes("\u0000") || !b.sentence.isWellFormed()) throw new HttpError(400, { error: "bad_characters", detail: "the sentence contains characters that are not text" });
     const account: string = b.account ?? ctx.defaults.account;
     // only the demo account has standing rules; any other owner signs one per policy (activate { rules })
     const rules: Rules | undefined = (account === ctx.defaults.account ? ctx.defaults.rules : undefined);

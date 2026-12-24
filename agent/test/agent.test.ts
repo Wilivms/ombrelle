@@ -371,6 +371,43 @@ test("store: the Postgres backend round-trips policies and decisions (PGlite)", 
   assert.equal(again.list("CACCOUNT").length, 1);
 });
 
+test("store: a write the database could not take is retried in order; one it refuses is counted and skipped", async () => {
+  const { PGlite } = await import("@electric-sql/pglite");
+  const { fromPglite } = await import("../../shared/src/db.ts");
+  const { PgBackend } = await import("../src/store.ts");
+  const db = await fromPglite(new PGlite({ parsers: { 20: (v: string) => Number(v) } }));
+  const pg = await PgBackend.open(db);
+  // the connection drops three times: twice before the write, once after it committed
+  const drops = ["before", "before", "after"];
+  const flaky = {
+    kind: "postgres" as const,
+    load: () => pg.load(),
+    savePolicy: (p: any) => pg.savePolicy(p),
+    appendDecision: async (d: any) => {
+      const drop = drops.shift();
+      if (drop === "before") throw Object.assign(new Error("read ECONNRESET"), { code: "ECONNRESET" });
+      await pg.appendDecision(d);
+      if (drop === "after") throw Object.assign(new Error("terminating connection due to administrator command"), { code: "57P01" });
+    },
+  };
+  const store = await Store.open(flaky, { retryMs: 1 });
+  const rec = activeRecord(store, policy({ size: 1000, maxPremiumPerWeek: 10 }));
+  store.log({ ts: 1, policy: rec.id, kind: "fill", reason: "bought", tx: "ab".repeat(32) });
+  store.log({ ts: 2, policy: rec.id, kind: "skip", reason: "bad \u0000 data" });
+  store.log({ ts: 3, policy: rec.id, kind: "skip", reason: "after" });
+  assert.ok(store.unsaved > 0);
+  await store.flush();
+  assert.deepEqual([store.unsaved, store.errors], [0, 1]);
+  const again = await Store.open(await PgBackend.open(db));
+  assert.deepEqual(again.decisions(rec.id).map((d) => d.reason), ["after", "bought"]);
+});
+
+test("API: a sentence the database can't store is refused before the model sees it", async () => {
+  const ctx = await apiCtx();
+  for (const sentence of ["protect \u0000 my XLM", "protect \ud800 my XLM"])
+    await assert.rejects(call(ctx, "POST", "/intent", { sentence }), (e: HttpError) => e.status === 400 && (e.body as any).error === "bad_characters");
+});
+
 test("API: with INTERNAL_TOKEN set, writes need the gateway's header; reads stay open", async () => {
   const ctx = await apiCtx();
   const withHeader = (h: Record<string, string>, body?: unknown) => Object.assign(req(body), { headers: h });
