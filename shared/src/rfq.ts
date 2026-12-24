@@ -255,6 +255,7 @@ export class RfqAggregator {
           }, this.opts.timeoutMs);
         });
         const start = this.opts.now();
+        let checking = false;
         try {
           if (m.open && !this.opts.fetchOpenQuote) throw new Error("self-registered makers need fetchOpenQuote");
           const get = m.open ? this.opts.fetchOpenQuote! : this.opts.fetchQuote;
@@ -262,7 +263,8 @@ export class RfqAggregator {
           const nowS = this.opts.now() / 1000;
           verifyQuote(res, req, this.opts.market, m.pubkey, nowS, m.address);
           if (m.open && this.opts.checkOpenQuote) {
-            const why = await this.opts.checkOpenQuote(m, res);
+            checking = true; // our own read of the maker's vault: inside the time limit too, or it would hold everyone's quotes
+            const why = await Promise.race([this.opts.checkOpenQuote(m, res), timeout]);
             if (why) throw new QuoteInvalid([`unbacked: ${why}`]);
           }
           // shown and ranked from the signed quote only, whatever the fetcher returned
@@ -279,8 +281,8 @@ export class RfqAggregator {
             const serious = m.open || e.problems.some((p) => p === "signature" || p === "maker" || p === "market");
             this.mark(m.id, !serious, `invalid quote: ${e.problems.join(", ")}`, m.open);
           } else if (e instanceof TimeoutError) {
-            dropped.push({ makerId: m.id, makerName: m.name, kind: "timeout", reason: `no answer within ${this.opts.timeoutMs} ms` });
-            this.mark(m.id, false, "timeout", m.open);
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "timeout", reason: checking ? "vault not checked in time" : `no answer within ${this.opts.timeoutMs} ms` });
+            if (!checking) this.mark(m.id, false, "timeout", m.open); // a slow read on our side is not the maker's fault
           } else {
             const msg = String((e as Error)?.message ?? e).slice(0, 160);
             dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: msg });

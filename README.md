@@ -129,7 +129,7 @@ Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT
 ### The oracle guard
 [`oracle_guard`](contracts/oracle_guard/src/aggregate.rs) turns several feeds into one settlement price, and records every source it used or rejected:
 - **XLM:** median of the Reflector exchange feed (30-minute average), Chainlink and RedStone.
-- **BTC:** a Pyth price signed for the exact expiry time, if there is one and the other sources agree within 1.5 %. Otherwise the same median. Pyth priced every BTC settlement from 17 to 23 December 2026; it has refused our free key since the 24th (its trial lasts 7 days), so BTC now settles on the median.
+- **BTC:** a Pyth price signed for the exact expiry time, if there is one and at least one other source confirms it within 1.5 %. Otherwise the same median. Pyth priced every BTC settlement from 17 to 23 December 2026; it has refused our free key since the 24th (its trial lasts 7 days), so BTC now settles on the median.
 - **If sources disagree:** drop the outlier, then widen the window, then delay. After 24 hours, the Reflector exchange average alone, flagged as degraded. The Stellar DEX feed is never used, because it is the easiest to move.
 - **Anyone can settle.** Prices are recorded on-chain around expiry, so settlement doesn't depend on our servers or on a feed's short history.
 
@@ -340,18 +340,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-426 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+427 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
 | `market`, `oracle_guard`, shared types | `cargo test` | 116 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 201 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 202 |
 | Front: option logic, positions | `cd app && npm install && npm test` | 18 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 72 |
 
-- 3 of the 201 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 202 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 
@@ -363,9 +363,9 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
   - list TEST MODE series (flagged on-chain, excluded from every user-facing stat, never quoted);
   - register, rotate and remove market-maker keys. A removed maker can't rejoin by itself. **Registration is also open:** any maker can `join_as_maker` by locking a 100 USDC bond (DECISIONS E18);
   - change oracle sources and parameters.
-- **Admin cannot:** move collateral, set a settlement price, or touch a maker's vault.
+- **So the admin key is fully trusted.** No function lets it move collateral or set a price directly, but with an upgrade, a new oracle or a re-registered maker key it could do either.
 - **For mainnet:** a multisig behind a timelock longer than the listing horizon, a guardian-only pause, and the test-mode and upgrade entry points removed.
-- **The agent's key** can only trade inside the limits the owner installed on the smart account. Those policy contracts are immutable and have no admin.
+- **The agent's key** can only trade inside the limits the owner installed on the smart account: kind of trade, asset, size, premium paid, end date, and payments to the market only. Those policy contracts are immutable and have no admin. They don't check the strike or the premium *received*, so a stolen agent key could sell a covered call too cheaply, within the size limit ([SECURITY.md](SECURITY.md#known-limitations)).
 - **Keeper, indexer, makers and the RFQ aggregator** hold no privileged role. Settlement and claims are permissionless. The maker list (`deployments/makers.json`) only names endpoints: signatures are checked against the contract's keys.
 
 ## Known limits
@@ -377,6 +377,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
+- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry could only be settled after an upgrade ([SECURITY.md](SECURITY.md#known-limitations)).
 
 ## Repo layout
 ```

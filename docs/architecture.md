@@ -63,7 +63,7 @@ Sources: Reflector CEX (`price(asset, ts)` 5-min buckets), Chainlink (`latest_ro
 All prices are normalised to 1e14 fixed point. Each source is converted with its own decimals (14 / 18 / 8 / exp −8) and its own timestamp unit (s / s / **ms** / µs).
 
 **Fixing window** `[T − 30 min, T]`:
-1. **Recording**: `record_fixing(series_expiry, asset)` is callable by anyone from T−30 min to T+6 h. It reads every source, checks each source's own timestamp, and stores `(source, price, source_ts)`. The keeper calls it every 5 min in the window. This puts observations on-chain, so we don't depend on RedStone's 10-entry history or Reflector's 24 h retention.
+1. **Recording**: `record_fixing(series_expiry, asset)` is callable by anyone from T−30 min to T+24 h. It reads every source, checks each source's own timestamp, and stores `(source, price, source_ts)`. The keeper calls it every 5 min in the window. This puts observations on-chain, so we don't depend on RedStone's 10-entry history or Reflector's 24 h retention.
 2. **Per-source value**:
    - Reflector: TWAP of the 7 five-minute buckets in the window, read directly with `price(asset, ts)`.
    - Chainlink / RedStone: the last observation with `source_ts ≤ T`, accepted only if `T − source_ts ≤ max_age`. These are deviation-triggered feeds; measured max gaps are XLM 4.7 h and BTC 7.8 h. Proposed `max_age` = 8 h for XLM and BTC, configurable per asset. **Q2.**

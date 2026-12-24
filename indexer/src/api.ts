@@ -455,8 +455,19 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr))!;
         const open = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0 AND status = 'open'", addr))!;
         const tests = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 1", addr))!;
+        // options it wrote that are now tokens: it holds SHORT, backed by its share of the pool, until redeemed
+        const shorts = (await store.all<any>(
+          `SELECT t.leg1, t.kind, t.collateral, t.short_token, b.balance FROM option_tokens t JOIN token_balances b ON b.token = t.short_token
+           JOIN series s ON s.id = t.leg1 WHERE b.holder = ? AND s.test = 0`, addr)).filter((r) => BigInt(r.balance) > 0n);
+        const lockedBy: Record<string, bigint> = {};
+        for (const r of shorts) {
+          const supply = (await store.all<any>("SELECT balance FROM token_balances WHERE token = ?", r.short_token)).reduce((a, x) => a + BigInt(x.balance), 0n);
+          const pos = await store.get<any>("SELECT collateral_token FROM positions WHERE leg1 = ? AND instrument = ? LIMIT 1", r.leg1, r.kind);
+          if (pos) lockedBy[pos.collateral_token] = (lockedBy[pos.collateral_token] ?? 0n) + (BigInt(r.collateral) * BigInt(r.balance)) / supply;
+        }
         const locked = await store.all<any>(
           "SELECT collateral_token, SUM(CAST(collateral AS BIGINT)) AS c FROM positions WHERE status = 'open' AND writer = ? GROUP BY collateral_token ORDER BY collateral_token", addr);
+        for (const r of locked) lockedBy[r.collateral_token] = (lockedBy[r.collateral_token] ?? 0n) + BigInt(r.c);
         return {
           id: c?.id ?? (selfRegistered ? openMakerId(addr) : null),
           name: c?.name ?? (selfRegistered ? openMakerName(addr, op.rfq_url) : null),
@@ -471,9 +482,9 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           on_chain: onchain ? { registered: true, active: !!num(onchain.active), pubkey: onchain.pubkey, updated_at: onchain.updated_at } : { registered: false },
           verified: !!num(onchain?.active) && (!!c || (selfRegistered && !!num(op.active))),
           vault: vault.map((b) => ({ token: tokenName(ctx, b.token), balance: dec(b.balance), updated_at: b.updated_at })),
-          locked_as_writer: locked.map((r) => ({ token: tokenName(ctx, r.collateral_token), amount: dec(BigInt(r.c)) })),
+          locked_as_writer: Object.entries(lockedBy).sort().map(([t, c]) => ({ token: tokenName(ctx, t), amount: dec(c) })),
           fills: num(f.n),
-          open_positions: num(open.n),
+          open_positions: num(open.n) + shorts.length,
           premium_volume_usdc: dec(BigInt(f.prem)),
           last_fill_at: f.last ?? null,
           test_fills_excluded: num(tests.n),

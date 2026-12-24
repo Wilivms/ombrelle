@@ -124,7 +124,7 @@ const SOURCE: Record<string, string> = {
 };
 const RULE: Record<string, string> = {
   median: "Median of the sources",
-  pyth_preferred: "Pyth Pro, confirmed by the others",
+  pyth_preferred: "Pyth Pro, confirmed by another source",
   outlier_dropped: "Median, one outlier dropped",
   extended_window: "Median over a longer window",
   degraded: "Fallback source",

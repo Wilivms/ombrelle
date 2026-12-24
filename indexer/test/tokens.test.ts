@@ -114,6 +114,9 @@ for (const kind of ["sqlite", "postgres"] as const) {
     assert.equal(stats.open_interest.XLM, "800.0000000", "LONG supply until settlement");
     assert.equal(stats.locked_collateral.USDC, "88.0000000");
     assert.equal(stats.open_positions, 2, "ALICE and CAROL each hold LONG");
+    const m = ((await handle({ ...ctx, makersConfig: () => [{ id: "m", name: "M", address: MAKER } as any] }, new URL("/makers", "http://x"))).body as any).makers.find((x: any) => x.address === MAKER);
+    assert.equal(m.open_positions, 1, "the maker holds SHORT on one option");
+    assert.deepEqual(m.locked_as_writer, [{ token: "USDC", amount: "88.0000000" }]);
     const inv = await get(`/quoter/inventory?maker=${MAKER}`);
     assert.deepEqual(inv.net.map((n: any) => [n.series.id, n.net_size]), [[1, "-800.0000000"]], "maker is short its SHORT balance");
 

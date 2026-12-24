@@ -92,7 +92,7 @@ async function quote(body: any) {
   const unit = side === "buy" ? mid * (1 + SPREAD) : mid * (1 - SPREAD);
   const size7 = BigInt(Math.round(Number(size) * 1e7));
   const premium = BigInt((side === "buy" ? Math.ceil : Math.floor)(unit * Number(size7))); // stroops, rounded our way
-  if (premium <= 0n) throw ["premium_too_small", "increase size"];
+  if (premium < 10_000n) throw ["premium_too_small", "increase size"]; // under 0.001 USDC: dust, not a price
   const q: Quote = { maker: me, instrument, side: side === "buy" ? 0 : 1, size: size7, premium, validUntil: Math.floor(now) + TTL,
     nonce: ++nonce, taker, underlying: s.underlying, expiry: Number(s.expiry) };
   return { quote: quoteToJson(q), signature: signQuote(d.market, q, key).toString("hex"), digest: quoteDigest(d.market, q).toString("hex"),

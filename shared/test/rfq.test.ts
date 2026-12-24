@@ -103,6 +103,19 @@ test("when every maker timed out at once, the next request asks them again inste
   assert.deepEqual(r.dropped, []);
 });
 
+test("a slow vault check on a self-registered maker never holds the other quotes, and doesn't count against it", { timeout: 5_000 }, async () => {
+  const [a, o] = ["alpha", "open"].map(fake);
+  o.maker.open = true;
+  const g = new RfqAggregator({
+    market: MARKET, makers: () => [a.maker, o.maker], timeoutMs: 80, now: () => NOW,
+    fetchQuote: async () => quoteFor(a, 1.0), fetchOpenQuote: async () => quoteFor(o, 0.9), checkOpenQuote: () => new Promise(() => {}),
+  });
+  const r = await g.request(req);
+  assert.equal(r.winner!.makerId, "alpha");
+  assert.equal(r.dropped[0].reason, "vault not checked in time");
+  assert.equal(g.health.get("open")?.failures ?? 0, 0);
+});
+
 test("a bad signature is dropped and the maker is put on cooldown", async () => {
   const [a, liar] = ["alpha", "liar"].map(fake);
   const other = Keypair.random();
