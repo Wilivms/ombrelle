@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
 import { LIST_UNTIL, refloor, runPolicy, setTotal } from "./executor.ts";
-import { chooseFloor, floorHorizon, freeAt, periodBudget, premiumUsedAt } from "./planner.ts";
+import { chooseFloor, FLOOR_DATE_MIN_TENOR, floorHorizon, freeAt, periodBudget, premiumUsedAt } from "./planner.ts";
 import { restate } from "./restate.ts";
 import { strikeOnTick, VISITORS, type Listing, type OnDemand } from "./ondemand.ts";
 import { lastExpiryTime } from "../../shared/src/grid.ts";
@@ -140,9 +140,10 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     let listing: Listing | null = null;
     if (isFixed(policy)) {
       // a fixed floor is chosen now and kept: the put expiring on the end date at 08:00 UTC, at the highest strike on
-      // the on-chain tick at or below the level, listed now if it isn't yet (DECISIONS E21)
-      const date = lastExpiryTime(policy.end);
-      if (ctx.onDemand && all && series && date <= LIST_UNTIL) {
+      // the on-chain tick at or below the level, listed now if it isn't yet (DECISIONS E21). An end after the last
+      // listable day gets that day's put, and the days after it are said (`uncovered`)
+      const date = lastExpiryTime(Math.min(policy.end, LIST_UNTIL));
+      if (ctx.onDemand && all && series && date >= now + FLOOR_DATE_MIN_TENOR) {
         const tick = await ctx.chain.strikeTick(policy.asset).catch(() => null);
         const strike = tick === null ? 0 : strikeOnTick(spot, policy.putStrikePct!, tick);
         if (strike > 0) {
@@ -155,7 +156,7 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
           }
         }
       }
-      // ends after the last listable day, or the put could not be listed: the last listed expiry before the end
+      // the put could not be listed: the last listed expiry before the end
       if (policy.floorDate == null && series) {
         const f = chooseFloor(series, spot, policy.putStrikePct!, now, floorHorizon(policy.end, policy.end, LIST_UNTIL));
         if (f) Object.assign(policy, { floorStrike: f.strike, floorExpiry: f.expiry });
@@ -186,8 +187,8 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         decision: "policy", message, model, policy: view(rec), draft: intent.policy, pricing,
         // fixed floor: the floor in USD, the date it holds until and the total cost (null for covered calls)
         protection: pricing.floor ?? null,
-        // the put of the end date: already listed, listed for this request, or why neither (null: covered calls, ends
-        // after the last listable day)
+        // the put of the end date (or of the last listable day before it): already listed, listed for this request, or
+        // why neither (null: covered calls)
         listing,
         required_limits: requiredLimits(policy, now), installed_limits: installed,
         budget_enforcement: installed ? budgetEnforcement(policy, installed, now) : null, coverage_problems: installed ? coverageProblems(policy, installed) : ["the agent rules are not installed on this account yet"],

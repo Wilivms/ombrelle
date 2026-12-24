@@ -171,10 +171,14 @@ test("every end date from tomorrow to 1 March: one put expiring at 08:00 UTC tha
           assert.doesNotMatch(r.message, /no floor|further puts|could not add/, at);
           r.listing.status === "reused" ? onGrid++ : (assert.equal(r.listing.status, "listed", at), assert.ok(r.listing.tx), listed++);
         } else {
-          // after the last listable day: as before, the last listed expiry and the days after it said
+          // after the last listable day: that day's put at the exact strike, and the days after it said
           assert.equal(p.holds_until, LAST_DAY, at);
+          assert.equal(Number(p.floor_usd), strike, at);
           assert.equal(p.uncovered.rule, "not_covered", at);
-          assert.equal(r.listing, null, at);
+          assert.equal(p.uncovered.from_iso, iso(LAST_DAY), at);
+          assert.equal(p.series, r.listing.series, at);
+          assert.equal(r.listing.expiry, LAST_DAY, at);
+          assert.notEqual(r.listing.status, "fallback", at);
           assert.match(r.message, /there is no floor: 26 February 2027 is the last expiry listed/, at);
         }
       }
@@ -182,6 +186,28 @@ test("every end date from tomorrow to 1 March: one put expiring at 08:00 UTC tha
     assert.equal(new Set(m.listCalls).size, m.listCalls.length, "no option is listed twice");
   }
   assert.ok(onGrid > 0 && listed > 0);
+});
+
+test("an end after the last listable day: that day's exact strike is listed under the same caps; over one, the listed ladder as before", async () => {
+  const march = dayOf(LAST_DAY + 5 * DAY);
+  const { m, intent, store } = await setup(new Market(MID), { perDay: 1 });
+  const r = await intent("BTC", march);
+  assert.deepEqual(m.listCalls, [`BTC 42000 ${dayOf(LAST_DAY)}`]);
+  assert.equal(r.listing.status, "listed");
+  assert.equal(Number(r.protection.floor_usd), 42_000);
+  assert.equal(r.protection.uncovered.rule, "not_covered");
+  assert.equal((await intent("BTC", march)).listing.status, "reused");
+  // another strike is over the cap: the closest listed one, said with the days that have no floor
+  const over = await intent("BTC", march, { put_strike_pct: 0.92 });
+  assert.equal(over.listing.status, "fallback");
+  assert.equal(over.protection.holds_until, LAST_DAY);
+  assert.equal(Number(over.protection.floor_usd), 40_000, "the 5,000 USD ladder");
+  assert.match(over.message, /could not add an option at 43,000 USD .*limit of 1 new options a day.*there is no floor/s);
+  // the agent buys that put once, holds it, and nothing after the date
+  const rec = store.update(r.policy.id, { status: "active" });
+  m.hidden.clear();
+  for (; m.t < rec.policy.end; m.t += 12 * 3600) await runPolicy(m, store, store.get(rec.id)!);
+  assert.deepEqual(m.fills.map((f) => [f.series.strike, f.series.expiry]), [[42_000, LAST_DAY]]);
 });
 
 test("strike: the highest tick at or below the level, exact at a tick, no jump from 42,000 to 45,000", () => {

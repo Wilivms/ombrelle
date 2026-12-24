@@ -416,7 +416,7 @@ The response depends on `decision`:
       "xlm_transfer": null } }
   ```
   - `protection` (null for covered calls; null too when nothing is listed at or below the level before `end`): the floor in USD per unit (`floor_usd`, the put strike), the date it holds until (`holds_until`, an 08:00 UTC expiry), and the total cost at today's prices (`total_cost_usdc`, `null` if no maker quoted). `pricing.total_cost_usdc`, `pricing.budget_total_usdc` and `pricing.floor` carry the same.
-  - **`listing`** (top level, since 2026-12-24): what was done to have the option for the end date. `null` for covered calls and for ends after the last listable day.
+  - **`listing`** (top level, since 2026-12-24): what was done to have the option for the end date. For an end after the last listable day, it is the option of that last day, at the exact strike (`uncovered` gives the days after it). `null` for covered calls.
     ```json
     { "listing": { "status": "listed", "expiry": 1800432000, "expiry_iso": "2027-01-20T08:00:00.000Z", "strike_usd": "0.1000000",
                    "series": 546, "tx": "0bae323c...", "reason": null } }

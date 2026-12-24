@@ -626,7 +626,7 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Everything downstream had to accept an option the keeper didn't list:**
   - keeper: it follows on-chain ids, not its own list, so these are fixed, settled, paid and kept alive like the others. Reading that code showed a race: an option listed by someone else between two of the keeper's own was skipped for ever, so its expiry might never have been settled. Fixed, with a test that fails on the old code; ids missing from a saved state are read again at start;
   - makers: a series the indexer doesn't have yet is read from the market contract (at most 30 reads a minute); the agent asks again up to 3 times.
-- **After the last listable day nothing changes:** a date past 26 Feb is held to 26 Feb on the listed ladder, and the message says the days after it have no floor. So a BTC floor "until March" still uses the 5,000 USD steps.
+- **An end after the last listable day** ("until March") gets the put of that last day, 26 Feb today, at the exact strike, with the same caps and the same fallback. The days after it have no floor, and the message says so. Until the evening of 24 Dec this case used the listed ladder: 5,000 USD steps on BTC.
 - **Rejected:** listing every day and strike ahead (about 60 days × 2 assets × 2 kinds × strikes: far over the 1,000 rows, and rent for options nobody asked for); listing after the user signs (they would sign without a price).
 - **Tests:** `agent/test/ondemand.test.ts` asks for every end date from tomorrow to 1 March, for XLM and BTC, at four times of day; caps, restarts, failures and concurrent requests; `keeper/test/keeper.test.ts` settles and pays a date the keeper never listed. **Live:** `scripts/on-demand-check.ts`.
 
