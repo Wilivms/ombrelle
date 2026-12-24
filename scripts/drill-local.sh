@@ -74,7 +74,8 @@ push() { # push <ts>
   stellar contract invoke --id "$ORACLES" --source ombrelle-drill-pusher "${N[@]}" -- push --sym BTC --cl_feed $CL_BTC --rs_feed BTC --price_14 9000000000000000000 --ts "$1" >/dev/null
 }
 for k in 7 6 5 4 3 2 1 0; do push $(($(now) - k * 300)); done
-( while true; do sleep 60; push "$(now)" 2>/dev/null || true; done ) &
+PUSH_LOG="${TMPDIR:-/tmp}/drill-pusher.log"; : > "$PUSH_LOG"
+( while true; do sleep 60; push "$(now)" 2>"$PUSH_LOG.last" || { echo "push failed at $(date -u +%T)"; tail -4 "$PUSH_LOG.last"; } >> "$PUSH_LOG"; done ) &
 PUSHER=$!
 
 log "5/14 scripts/deploy.sh (the testnet procedure, local addresses), both contracts on the WASM running on testnet"
@@ -148,4 +149,5 @@ node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'
 inv ombrelle-admin "$GUARD" upgrade --wasm_hash "$(jq -r .oracle_guard_wasm "$ROOT/deployments/testnet.json")" >/dev/null
 late rolled-back
 
+log "price pushes that failed: $(grep -c "^push failed" "$PUSH_LOG" || true) ($PUSH_LOG)"
 log "drill passed in $(( $(now) - T0 )) s"

@@ -38,7 +38,17 @@ if (phase === "stuck") {
   const rec = read(d.oracle_guard, "settlement", { underlying: 0, expiry });
   console.log(JSON.stringify(rec));
   check(Number(read(d.oracle_guard, "late", { underlying: 0, expiry })) === expiry, "flagged late, priced from its own expiry");
-  check(rec.used.length === 1 && rec.used[0].ts <= expiry && expiry - rec.used[0].ts < 200, "on the Chainlink round in force at T");
+  // every round of the feed, read one by one: the guard's search must have found the last one at or before T
+  const feed = { data_id: read(d.oracle_guard, "asset", { underlying: 0 }).chainlink_feed, decimals: 18 };
+  let round = read(config.chainlink, "latest_round", feed);
+  const after = [];
+  while (Number(round.timestamp) > expiry) {
+    after.push(Number(round.timestamp));
+    round = read(config.chainlink, "get_round", { ...feed, round_id: Number(round.round_id) - 1 });
+  }
+  console.log(`rounds: ${after.length} after T, the one in force at T is ${round.round_id}, ${expiry - Number(round.timestamp)} s before T`);
+  check(after.length > 0, "the feed moved on after T");
+  check(rec.used.length === 1 && Number(rec.used[0].ts) === Number(round.timestamp), "on the Chainlink round in force at T");
   const pos = read(d.market, "position", { id: positionId });
   const paid = [pos.holder, pos.writer].map((holder) => invoke("ombrelle-keeper", d.market, "redeem_for", { holder, instrument: pos.instrument }).result);
   console.log(`redeemed (long, short): ${JSON.stringify(paid)}`);
