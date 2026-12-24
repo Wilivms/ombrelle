@@ -58,7 +58,9 @@ async function setup() {
   say("ready", { vault_usdc: Number(await vault(d.usdc)) / 1e7, vault_xlm: Number(await vault(d.xlm)) / 1e7 });
 }
 
-const read = async (c: string, fn: string, n: number) => scValToNative(await simulateRaw(c, fn, [xdr.ScVal.scvU32(n)], me));
+const readOnce = async (c: string, fn: string, n: number) => scValToNative(await simulateRaw(c, fn, [xdr.ScVal.scvU32(n)], me));
+// the public RPC fails a read now and then: once more before giving up, unless the contract itself said no
+const read = (c: string, fn: string, n: number) => readOnce(c, fn, n).catch((e) => { if (/Error\(Contract/.test(String(e?.message))) throw e; return readOnce(c, fn, n); });
 const N = (x: number) => 0.5 * (1 + Math.sign(x) * Math.sqrt(1 - Math.exp((-2 * x * x) / Math.PI))); // normal cdf (approx.)
 const bs = (S: number, K: number, T: number, call: boolean) => {
   const v = VOL * Math.sqrt(T), d1 = Math.log(S / K) / v + v / 2, d2 = d1 - v;
@@ -115,6 +117,9 @@ createServer(async (req, res) => {
   try {
     send(200, await quote(JSON.parse(raw)));
   } catch (e) {
-    Array.isArray(e) ? send(422, { detail: { error: e[0], detail: e[1] } }) : send(500, { error: String((e as Error).message) });
+    if (Array.isArray(e)) return send(422, { detail: { error: e[0], detail: e[1] } });
+    const error = String((e as Error)?.message ?? e).slice(0, 300);
+    say("quote failed", { error, request: raw.slice(0, 300) }); // the gateway only sees "500": the reason must be in the log
+    send(500, { error });
   }
 }).listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? "127.0.0.1", () => say("serving", { port: Number(process.env.PORT ?? 8787) }));
