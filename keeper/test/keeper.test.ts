@@ -102,6 +102,19 @@ test("listing is budgeted per tick and resumes on the next tick", async () => {
   assert.equal(chain.seriesList.length, full);
 });
 
+test("a Pyth that refuses (429) doesn't delay BTC: it settles on the recorded fixings and is paid at the usual time", async () => {
+  const { chain, k } = setup();
+  k.pyth.updateAt = async () => { throw new Error("pyth 429: rate limited"); };
+  await k.tick(NOW);
+  const T = nextExpiry(NOW);
+  const pb = chain.addPosition(1, T);
+  await run(chain, k, NOW + 60, T + 3600);
+  const st = chain.settled.get(`1:${T}`)!;
+  assert.ok(st >= T + 120 && st <= T + 240, `settled right after the finalize delay, not when Pyth is given up (${st - T} s)`);
+  assert.equal((await chain.position(pb)).status, 1);
+  assert.ok(!chain.pyth.has(`1:${T}`));
+});
+
 test("full lifecycle for the next expiry: fixings in window, pyth at T, settle after delay, claim", async () => {
   const { chain, k } = setup();
   await k.tick(NOW);

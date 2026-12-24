@@ -344,7 +344,14 @@ export class Keeper {
 
   async submitPyth(u: number, t: number) {
     const k = key(u, t);
-    const hex = await this.pyth.updateAt(u, t);
+    // Pyth is the preferred source, never a required one: when it refuses or fails (429, timeout), the expiry still
+    // settles on the median of the recorded fixings
+    let hex: string | null;
+    try {
+      hex = await this.pyth.updateAt(u, t);
+    } catch (e: any) {
+      return this.log("warn", "pyth unavailable", { asset: underlyingName(u), expiry: t, error: String(e?.message ?? e).slice(0, 200) });
+    }
     if (!hex) return this.log("warn", "pyth update not available yet", { asset: underlyingName(u), expiry: t });
     try {
       const r = await this.chain.submitPyth(u, t, hex);
