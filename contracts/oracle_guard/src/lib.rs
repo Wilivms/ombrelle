@@ -11,6 +11,9 @@
 //! * `submit_pyth` stores a Pyth Pro signed update for `T` (verified on-chain).
 //! * `finalize` runs the procedure in [`aggregate::settle`] and stores the
 //!   immutable [`Settlement`] (sources used, rejected, rule applied).
+//! * **An expiry can't stay stuck.** When the procedure can never succeed any
+//!   more (nobody recorded in time, or the feeds disagree without Reflector),
+//!   `finalize` settles late, on data nobody can choose (see `settle_late`).
 //!
 //! Every price is normalised to 1e14 USD. Timestamps are seconds.
 #![no_std]
@@ -23,8 +26,9 @@ mod pyth;
 mod test;
 
 use external::{
-    ChainlinkClient, PythVerifierClient, RedStoneClient, ReflectorAsset, ReflectorClient,
-    CHAINLINK_DECIMALS, REDSTONE_DECIMALS, REFLECTOR_DECIMALS, REFLECTOR_RESOLUTION,
+    ChainlinkClient, ChainlinkRound, PythVerifierClient, RedStoneClient, ReflectorAsset,
+    ReflectorClient, CHAINLINK_DECIMALS, REDSTONE_DECIMALS, REFLECTOR_DECIMALS,
+    REFLECTOR_RESOLUTION,
 };
 use ombrelle_common::{Settlement, SettlementRule, Source, SourceValue, Underlying};
 use soroban_sdk::ContractExecutable;
@@ -40,6 +44,14 @@ const DAY_LEDGERS: u32 = 17_280;
 const PERSISTENT_TTL: u32 = 120 * DAY_LEDGERS;
 /// Reflector `history_retention_period()` is 86 400 s; keep a 5-min margin.
 const REFLECTOR_HISTORY_SECS: u64 = 86_100;
+/// Late settlement opens at T + this many times `degraded_after_secs` (48 h). Recording closed 24 h earlier; the
+/// second day is for a Pyth update, which can still be fetched for T.
+const LATE_AFTER_PERIODS: u64 = 2;
+/// Expiries are daily: an expiry with no evidence at all takes the price of the first later day that has one.
+const DAY_SECS: u64 = 86_400;
+const MAX_LATE_DAYS: u64 = 60;
+/// Steps of the search in Chainlink's rounds (2 x log2 of the rounds since T).
+const MAX_SEARCH_STEPS: u32 = 64;
 
 #[contracterror]
 #[derive(Copy, Clone, Debug, Eq, PartialEq, PartialOrd, Ord)]
@@ -135,6 +147,8 @@ enum DataKey {
     Asset(Underlying),
     Fixing(Underlying, u64),
     Final(Underlying, u64),
+    /// Present only for a late settlement: the expiry whose data gave the price.
+    Late(Underlying, u64),
 }
 
 #[contractevent(topics = ["fixing"])]
@@ -162,6 +176,22 @@ pub struct Finalized {
     pub rejected: Vec<SourceValue>,
 }
 
+/// Emitted with `settled` when the late rule was used. `price_from` is the
+/// expiry whose data gave the price: `expiry` itself, or a later day.
+#[contractevent(topics = ["settled_late"])]
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct LateSettled {
+    #[topic]
+    pub underlying: Underlying,
+    #[topic]
+    pub expiry: u64,
+    pub price: i128,
+    pub price_from: u64,
+}
+
+/// The Chainlink rounds on each side of a time: the last at or before it, the first after it.
+type Around = (Option<SourceValue>, Option<SourceValue>);
+
 #[contract]
 pub struct OracleGuard;
 
@@ -187,6 +217,11 @@ fn asset_config(env: &Env, u: Underlying) -> Result<AssetConfig, Error> {
 
 fn admin(env: &Env) -> Address {
     env.storage().instance().get(&DataKey::Admin).unwrap()
+}
+
+/// When the late rule opens for an expiry: every input is frozen from then on.
+fn late_from(cfg: &Config, expiry: u64) -> u64 {
+    expiry.saturating_add(LATE_AFTER_PERIODS * cfg.degraded_after_secs)
 }
 
 fn validate(cfg: &Config) -> Result<(), Error> {
@@ -251,6 +286,60 @@ fn read_chainlink(env: &Env, cfg: &Config, a: &AssetConfig) -> Option<SourceValu
         price,
         ts: round.timestamp,
     })
+}
+
+/// The rounds around `t`, found in Chainlink's own history: nothing comes from the caller. A read that fails is an
+/// error, never "no data": a caller could make a nested call fail (call depth) to pick another price.
+fn chainlink_around(env: &Env, cfg: &Config, a: &AssetConfig, t: u64) -> Result<Around, Error> {
+    let c = ChainlinkClient::new(env, &cfg.chainlink);
+    let latest = c
+        .try_latest_round(&a.chainlink_feed, &CHAINLINK_DECIMALS)
+        .ok()
+        .and_then(|r| r.ok())
+        .ok_or(Error::FixingUnavailable)?;
+    let get = |id: u64| {
+        c.try_get_round(&a.chainlink_feed, &id, &CHAINLINK_DECIMALS)
+            .ok()
+            .and_then(|r| r.ok())
+            .ok_or(Error::FixingUnavailable)
+    };
+    let value = |r: &ChainlinkRound| {
+        let price = r
+            .answer
+            .to_i128()
+            .and_then(|p| aggregate::normalize(p, CHAINLINK_DECIMALS));
+        price.filter(|p| *p > 0).map(|price| SourceValue {
+            source: Source::Chainlink,
+            price,
+            ts: r.timestamp,
+        })
+    };
+    if latest.timestamp <= t {
+        return Ok((value(&latest), None));
+    }
+    // go back in doubling steps to a round at or before t, then halve the gap: `after` is always after t
+    let (mut after, mut step, mut before) = (latest, 1u64, None);
+    for _ in 0..MAX_SEARCH_STEPS {
+        let mid = match &before {
+            None if after.round_id <= 1 => return Ok((None, value(&after))),
+            None => after.round_id.saturating_sub(step).max(1),
+            Some(b) => {
+                let b: &ChainlinkRound = b;
+                if after.round_id - b.round_id <= 1 {
+                    return Ok((value(b), value(&after)));
+                }
+                b.round_id + (after.round_id - b.round_id) / 2
+            }
+        };
+        let r = get(mid)?;
+        if r.timestamp <= t {
+            before = Some(r);
+        } else {
+            after = r;
+            step = step.saturating_mul(2);
+        }
+    }
+    Err(Error::FixingUnavailable)
 }
 
 fn read_redstone(env: &Env, cfg: &Config, a: &AssetConfig) -> Option<SourceValue> {
@@ -321,8 +410,8 @@ fn capture_twap(
     expiry: u64,
     now: u64,
 ) -> bool {
-    // Reflector keeps 24 h of buckets; stop a little before they roll over.
-    if now < expiry || now > expiry + REFLECTOR_HISTORY_SECS {
+    // Reflector keeps 24 h of buckets; stop a little before they roll over, and never after recording closes.
+    if now < expiry || now > expiry + REFLECTOR_HISTORY_SECS.min(cfg.degraded_after_secs) {
         return false;
     }
     let (twap, n, expected) = reflector_twap(env, cfg, a, expiry);
@@ -428,7 +517,14 @@ impl OracleGuard {
         let cfg = config(&env);
         let a = asset_config(&env, underlying)?;
         let data = Self::fixing(env.clone(), underlying, expiry);
-        Self::run(&env, &cfg, &a, &data, underlying, expiry)
+        Self::procedure(&env, &cfg, &a, &data, underlying, expiry).map(|(s, _)| s)
+    }
+
+    /// For a late settlement, the expiry whose data gave its price (`expiry` itself, or a later day); else `None`.
+    pub fn late(env: Env, underlying: Underlying, expiry: u64) -> Option<u64> {
+        env.storage()
+            .persistent()
+            .get(&DataKey::Late(underlying, expiry))
     }
 
     // ---------- permissionless writes ----------
@@ -511,6 +607,10 @@ impl OracleGuard {
         {
             return Err(Error::AlreadyFinalized);
         }
+        // the late rule must find the same inputs whoever calls it: nothing is added once it can apply
+        if env.ledger().timestamp() >= late_from(&cfg, expiry) {
+            return Err(Error::OutsideFixingWindow);
+        }
         let payload = PythVerifierClient::new(&env, &verifier)
             .try_verify_update(&update)
             .ok()
@@ -553,6 +653,7 @@ impl OracleGuard {
     /// Settle `(underlying, expiry)`: returns the stored settlement, or runs the
     /// procedure and stores it. Permissionless. Errors with `FixingUnavailable`
     /// while no rule can be applied yet (delayed settlement: retry later).
+    /// From 48 h after T, if the procedure fails, settles late (`settle_late`).
     pub fn finalize(env: Env, underlying: Underlying, expiry: u64) -> Result<Settlement, Error> {
         let final_key = DataKey::Final(underlying, expiry);
         if let Some(s) = env.storage().persistent().get::<_, Settlement>(&final_key) {
@@ -577,9 +678,21 @@ impl OracleGuard {
             env.storage().persistent().set(&key, &data);
             bump_persistent(&env, &key);
         }
-        let s = Self::run(&env, &cfg, &a, &data, underlying, expiry)?;
+        let (s, late) = Self::procedure(&env, &cfg, &a, &data, underlying, expiry)?;
         env.storage().persistent().set(&final_key, &s);
         bump_persistent(&env, &final_key);
+        if let Some(price_from) = late {
+            let late_key = DataKey::Late(underlying, expiry);
+            env.storage().persistent().set(&late_key, &price_from);
+            bump_persistent(&env, &late_key);
+            LateSettled {
+                underlying,
+                expiry,
+                price: s.price,
+                price_from,
+            }
+            .publish(&env);
+        }
         Finalized {
             underlying,
             expiry,
@@ -598,6 +711,7 @@ impl OracleGuard {
             for key in [
                 DataKey::Fixing(underlying, e),
                 DataKey::Final(underlying, e),
+                DataKey::Late(underlying, e),
             ] {
                 if env.storage().persistent().has(&key) {
                     bump_persistent(&env, &key);
@@ -608,15 +722,95 @@ impl OracleGuard {
 }
 
 impl OracleGuard {
-    fn run(
+    /// The procedure, then the late rule once it may apply. The second value is `Some(price_from)` for a late one.
+    fn procedure(
         env: &Env,
         cfg: &Config,
         a: &AssetConfig,
         data: &FixingData,
         underlying: Underlying,
         expiry: u64,
-    ) -> Result<Settlement, Error> {
-        let inputs = aggregate::Inputs {
+    ) -> Result<(Settlement, Option<u64>), Error> {
+        let inputs = Self::inputs(env, cfg, a, data, underlying, expiry);
+        if let Some(s) = aggregate::settle(env, &inputs) {
+            return Ok((s, None));
+        }
+        if inputs.now < late_from(cfg, expiry) {
+            return Err(Error::FixingUnavailable);
+        }
+        let (s, from) = Self::settle_late(env, cfg, a, inputs)?;
+        Ok((s, Some(from)))
+    }
+
+    /// Late settlement. Every input is frozen (`late_from`), so anyone, at any time, gets the same price:
+    /// 1. the procedure again, with the Chainlink rounds around T read from the feed's history;
+    /// 2. else the median of the evidence there is about T ([`aggregate::late`]);
+    /// 3. with none, the price of the first later day (same time of day) that has one. Each day passed over must be
+    ///    frozen too, so waiting can't change which day it is.
+    fn settle_late(
+        env: &Env,
+        cfg: &Config,
+        a: &AssetConfig,
+        own: aggregate::Inputs,
+    ) -> Result<(Settlement, u64), Error> {
+        let (u, expiry, now) = (own.underlying, own.expiry, own.now);
+        let mut around = chainlink_around(env, cfg, a, expiry)?;
+        let mut inputs = own;
+        for day in 0..=MAX_LATE_DAYS {
+            let t = expiry + day * DAY_SECS;
+            if day > 0 {
+                if now < late_from(cfg, t) {
+                    return Err(Error::FixingUnavailable);
+                }
+                if let Some(s) = Self::settlement(env.clone(), u, t) {
+                    return Ok((
+                        Settlement {
+                            expiry,
+                            rule: SettlementRule::Degraded,
+                            settled_at: now,
+                            ..s
+                        },
+                        t,
+                    ));
+                }
+                let data = Self::fixing(env.clone(), u, t);
+                inputs = Self::inputs(env, cfg, a, &data, u, t);
+                if around.1.as_ref().is_some_and(|r| r.ts <= t) {
+                    around = chainlink_around(env, cfg, a, t)?;
+                }
+            }
+            for v in [around.0.clone(), around.1.clone()].into_iter().flatten() {
+                insert_obs(
+                    &mut inputs.chainlink,
+                    v,
+                    t.saturating_sub(a.max_age_secs),
+                    t,
+                );
+            }
+            let found = aggregate::settle(env, &inputs).or_else(|| aggregate::late(env, &inputs));
+            if let Some(s) = found {
+                return Ok((
+                    Settlement {
+                        expiry,
+                        rule: SettlementRule::Degraded,
+                        ..s
+                    },
+                    t,
+                ));
+            }
+        }
+        Err(Error::FixingUnavailable)
+    }
+
+    fn inputs(
+        env: &Env,
+        cfg: &Config,
+        a: &AssetConfig,
+        data: &FixingData,
+        underlying: Underlying,
+        expiry: u64,
+    ) -> aggregate::Inputs {
+        aggregate::Inputs {
             underlying,
             expiry,
             now: env.ledger().timestamp(),
@@ -629,7 +823,6 @@ impl OracleGuard {
             chainlink: data.chainlink.clone(),
             redstone: data.redstone.clone(),
             pyth: data.pyth_value(),
-        };
-        aggregate::settle(env, &inputs).ok_or(Error::FixingUnavailable)
+        }
     }
 }

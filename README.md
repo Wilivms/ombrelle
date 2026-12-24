@@ -377,7 +377,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
-- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry could only be settled after an upgrade ([SECURITY.md](SECURITY.md#known-limitations)).
+- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry could only be settled after an upgrade. The rule that settles it late is written and tested, but not on testnet yet ([SECURITY.md](SECURITY.md#known-limitations)).
 
 ## Repo layout
 ```

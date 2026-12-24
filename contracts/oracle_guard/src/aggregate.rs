@@ -144,12 +144,53 @@ fn first_after(obs: &Vec<SourceValue>, t: u64, extend: u64) -> Option<SourceValu
     best
 }
 
+/// Late rule, once the procedure below can never succeed any more (DECISIONS E23). `i` already holds the Chainlink
+/// rounds around T read back from the feed's history. All of it is frozen, so the result doesn't depend on who asks
+/// or when: the median of one value per source, each the one its feed had for T (else its first one after).
+/// When only two values disagree, Chainlink's round after T is the third. Values after T count for as long as recording
+/// was open: a round published late, after the rule opened, can't change the price.
+/// `None`: no evidence about T at all.
+pub fn late(env: &Env, i: &Inputs) -> Option<Settlement> {
+    let t = i.expiry;
+    let mut v: Vec<SourceValue> = Vec::new(env);
+    if let Some(p) = i.pyth.clone() {
+        v.push_back(p);
+    }
+    let cl_at = at_or_before(&i.chainlink, t, i.max_age_secs);
+    let cl_after = first_after(&i.chainlink, t, i.degraded_after_secs);
+    if let Some(c) = cl_at.clone().or(cl_after.clone()) {
+        v.push_back(c);
+    }
+    if let Some(r) = at_or_before(&i.redstone, t, i.max_age_secs)
+        .or_else(|| first_after(&i.redstone, t, i.degraded_after_secs))
+    {
+        v.push_back(r);
+    }
+    if let (2, Some(_), Some(c)) = (v.len(), cl_at, cl_after) {
+        v.push_back(c);
+    }
+    if v.is_empty() {
+        return None;
+    }
+    Some(Settlement {
+        underlying: i.underlying,
+        expiry: t,
+        price: median(&v),
+        // the market decodes the five rules it was built with: a sixth would make it refuse the settlement.
+        // `LateSettled` and `late()` are what flags it.
+        rule: SettlementRule::Degraded,
+        used: v,
+        rejected: Vec::new(env),
+        settled_at: i.now,
+    })
+}
+
 /// Settlement procedure (docs/architecture.md, decision D2):
 /// 1. Pyth signed update at T, if corroborated by another source within max_dev.
 /// 2. Median of in-window values (Reflector TWAP, Chainlink, RedStone), outlier drop.
 /// 3. Extended window: push-feed values up to `extend_secs` after T.
 /// 4. After `degraded_after_secs`: Reflector CEX TWAP alone, flagged `Degraded`.
-/// 5. Otherwise `None`: settlement is delayed (retry later).
+/// 5. Otherwise `None`: settlement is delayed (retry later; [`late`] once nothing can be added).
 pub fn settle(env: &Env, i: &Inputs) -> Option<Settlement> {
     let t = i.expiry;
     let mut primary: Vec<SourceValue> = Vec::new(env);

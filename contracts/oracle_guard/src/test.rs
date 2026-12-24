@@ -46,14 +46,26 @@ pub struct MockChainlink;
 #[contractimpl]
 impl MockChainlink {
     pub fn set(env: Env, id: BytesN<32>, answer_18: i128, ts: u64) {
-        env.storage().instance().set(&id, &(answer_18, ts));
+        let mut rounds: Vec<(i128, u64)> = env.storage().instance().get(&id).unwrap_or(vec![&env]);
+        rounds.push_back((answer_18, ts));
+        env.storage().instance().set(&id, &rounds);
     }
     pub fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> ChainlinkRound {
+        let rounds: Vec<(i128, u64)> = env.storage().instance().get(&data_id).expect("no data");
+        Self::get_round(env, data_id, rounds.len() as u64, decimals)
+    }
+    pub fn get_round(
+        env: Env,
+        data_id: BytesN<32>,
+        round_id: u64,
+        decimals: u32,
+    ) -> ChainlinkRound {
         assert_eq!(decimals, 18);
-        let (a, ts): (i128, u64) = env.storage().instance().get(&data_id).expect("no data");
+        let rounds: Vec<(i128, u64)> = env.storage().instance().get(&data_id).expect("no data");
+        let (a, ts) = rounds.get(round_id as u32 - 1).expect("no round");
         ChainlinkRound {
             answer: I256::from_i128(&env, a),
-            round_id: 1,
+            round_id,
             timestamp: ts,
         }
     }
@@ -788,4 +800,211 @@ fn settlements_survive_with_ttl_extension() {
             .get_ttl(&DataKey::Final(Underlying::Xlm, T))
     });
     assert!(ttl >= PERSISTENT_TTL / 2);
+}
+
+// -------------------------------------------------------------- late rule ---
+
+const DAY: u64 = 86_400;
+/// When the late rule opens.
+const LATE: u64 = T + 2 * DAY;
+
+/// Chainlink rounds every hour in [from, to], each 1 bp above the one before.
+fn hourly_rounds(f: &F, from: u64, to: u64) {
+    let (mut ts, mut n) = (from, 0);
+    while ts <= to {
+        f.chainlink(pct(XLM_14, n), ts);
+        (ts, n) = (ts + 3600, n + 1);
+    }
+}
+
+/// Stuck case 1: nobody recorded anything within 24 h.
+#[test]
+fn late_when_nobody_recorded() {
+    let f = setup();
+    hourly_rounds(&f, T - 100 * 3600 - 60, T + 60 * 3600); // round 100 is at T - 60
+    f.at(LATE - 1);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable)),
+        "not before every input is frozen"
+    );
+    f.at(LATE);
+    let preview = f.guard.preview(&Underlying::Xlm, &T);
+    assert_eq!(f.guard.late(&Underlying::Xlm, &T), None);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    let events = f.env.events().all().filter_by_contract(&f.guard.address);
+    assert_eq!(s, preview);
+    assert_eq!(s.price, pct(XLM_14, 100), "the round in force at T");
+    assert_eq!(s.used.get(0).unwrap().ts, T - 60);
+    assert_eq!(s.rule, SettlementRule::Degraded);
+    assert_eq!(f.guard.late(&Underlying::Xlm, &T), Some(T));
+    let late = LateSettled {
+        underlying: Underlying::Xlm,
+        expiry: T,
+        price: s.price,
+        price_from: T,
+    };
+    assert_eq!(
+        events.events().first(),
+        Some(&late.to_xdr(&f.env, &f.guard.address))
+    );
+}
+
+/// Stuck case 2: no Reflector average, and the two push feeds disagree.
+#[test]
+fn late_when_push_feeds_disagree_without_reflector() {
+    let f = setup();
+    let (cl, rs, after) = (XLM_14, pct(XLM_14, 400), pct(XLM_14, 300));
+    f.chainlink(cl, T - 600);
+    f.redstone(rs, T - 500);
+    f.record(T - 400);
+    f.chainlink(after, T + 5 * 3600);
+    f.at(LATE - 1);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable))
+    );
+    f.at(LATE);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(
+        s.price, after,
+        "median of the two and Chainlink's next round"
+    );
+    assert_eq!(s.used.len(), 3);
+    assert_eq!(f.guard.late(&Underlying::Xlm, &T), Some(T));
+}
+
+/// Without a next round there is no third value: the mean of the two.
+#[test]
+fn late_with_two_values_only() {
+    let f = setup();
+    f.chainlink(XLM_14, T - 600);
+    f.redstone(pct(XLM_14, 400), T - 500);
+    f.record(T - 400);
+    f.chainlink(pct(XLM_14, 900), T + DAY + 1); // after recording closed: ignored
+    f.at(LATE);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.price, pct(XLM_14, 200));
+}
+
+/// The caller picks the moment, never the price: same answer whenever it is asked, whatever the feeds do since.
+#[test]
+fn late_price_does_not_depend_on_the_moment() {
+    let f = setup();
+    hourly_rounds(&f, T - 50 * 3600 - 60, T + 47 * 3600);
+    let mut prices = std::vec::Vec::new();
+    for h in [0u64, 1, 7, 24, 240, 1000] {
+        f.at(LATE + h * 3600);
+        f.chainlink(pct(XLM_14, 5000 + h as i128), LATE + h * 3600);
+        f.redstone(pct(XLM_14, -3000), LATE + h * 3600);
+        f.reflector(LATE, LATE + 600, pct(XLM_14, 3000));
+        assert_eq!(
+            f.guard.try_record_fixing(&Underlying::Xlm, &T),
+            Err(Ok(Error::OutsideFixingWindow))
+        );
+        prices.push(f.guard.preview(&Underlying::Xlm, &T).price);
+    }
+    assert!(prices.iter().all(|p| *p == pct(XLM_14, 50)), "{prices:?}");
+}
+
+/// A Pyth update can be fetched for T at any time: it stops being accepted when the late rule opens.
+#[test]
+fn late_closes_pyth() {
+    let f = setup();
+    f.chainlink(XLM_14, T - 60);
+    let update = pyth_update(&f.env, 11_350_000, T - 1, 23);
+    f.at(LATE);
+    assert_eq!(
+        f.guard.try_submit_pyth(&Underlying::Xlm, &T, &update),
+        Err(Ok(Error::OutsideFixingWindow))
+    );
+    f.at(LATE - 1);
+    f.guard.submit_pyth(&Underlying::Xlm, &T, &update);
+    f.at(LATE);
+    // the signed update, corroborated by Chainlink's history
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.price, 11_350_000 * 1_000_000);
+    assert_eq!(f.guard.late(&Underlying::Xlm, &T), Some(T));
+}
+
+/// The late rule never replaces a settlement the normal procedure can still give.
+#[test]
+fn late_never_replaces_a_normal_settlement() {
+    let f = setup();
+    f.all_agree(XLM_14, T - 600);
+    f.record(T + 30);
+    f.chainlink(pct(XLM_14, 5000), T + 60);
+    f.at(LATE + 10 * DAY);
+    let s = f.guard.finalize(&Underlying::Xlm, &T);
+    assert_eq!(s.rule, SettlementRule::Median);
+    assert_eq!(s.price, XLM_14);
+    assert_eq!(f.guard.late(&Underlying::Xlm, &T), None);
+}
+
+/// Nothing at all about T (Chainlink stopped, nobody recorded): the first later day with a price gives it, and no
+/// day is passed over before it is frozen.
+#[test]
+fn late_takes_the_first_later_day_with_a_price() {
+    let f = setup();
+    f.chainlink(XLM_14, T - 3 * DAY); // the feed's last round
+    let (t1, t2, t3) = (T + DAY, T + 2 * DAY, T + 3 * DAY);
+    // day 3 settles normally, before day 2 is frozen
+    let p3 = pct(XLM_14, 700);
+    f.reflector(t3 - 3600, t3, p3);
+    f.redstone(p3, t3 - 60);
+    f.at(t3 + 30);
+    f.guard.record_fixing(&Underlying::Xlm, &t3);
+    f.at(t3 + 120);
+    f.guard.finalize(&Underlying::Xlm, &t3);
+    for now in [t1 + 2 * DAY, t2 + 2 * DAY - 1, t3 + 2 * DAY - 1] {
+        f.at(now);
+        assert_eq!(
+            f.guard.try_finalize(&Underlying::Xlm, &T),
+            Err(Ok(Error::FixingUnavailable))
+        );
+    }
+    f.at(t3 + 2 * DAY);
+    for t in [T, t1, t2] {
+        let s = f.guard.finalize(&Underlying::Xlm, &t);
+        assert_eq!((s.expiry, s.price), (t, p3));
+        assert_eq!(s.rule, SettlementRule::Degraded);
+        assert_eq!(f.guard.late(&Underlying::Xlm, &t), Some(t3));
+    }
+    assert_eq!(f.guard.late(&Underlying::Xlm, &t3), None);
+}
+
+/// A Chainlink read that fails is retried, never read as "no data": the caller could have caused it.
+#[test]
+fn late_waits_when_chainlink_cannot_be_read() {
+    let f = setup();
+    f.redstone(XLM_14, T - 60);
+    f.record(T - 30);
+    f.at(LATE);
+    assert_eq!(
+        f.guard.try_finalize(&Underlying::Xlm, &T),
+        Err(Ok(Error::FixingUnavailable))
+    );
+    f.chainlink(XLM_14, T - 90);
+    assert_eq!(f.guard.finalize(&Underlying::Xlm, &T).price, XLM_14);
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(48))]
+    /// The on-chain search finds the same two rounds as a plain scan, for any history.
+    #[test]
+    fn chainlink_search_matches_a_scan(gaps in prop::collection::vec(1u64..20_000, 1..120), back in 0u64..400_000) {
+        let f = setup();
+        let mut ts = T - back;
+        let mut all = std::vec::Vec::new();
+        for (n, g) in gaps.iter().enumerate() {
+            f.chainlink(XLM_14 + n as i128 * 1_000_000, ts);
+            all.push(ts);
+            ts += g;
+        }
+        let cfg = f.guard.config();
+        let a = f.guard.asset(&Underlying::Xlm);
+        let (at, after) = f.env.as_contract(&f.guard.address, || chainlink_around(&f.env, &cfg, &a, T)).unwrap();
+        prop_assert_eq!(at.map(|v| v.ts), all.iter().rev().find(|t| **t <= T).copied());
+        prop_assert_eq!(after.map(|v| v.ts), all.iter().find(|t| **t > T).copied());
+    }
 }

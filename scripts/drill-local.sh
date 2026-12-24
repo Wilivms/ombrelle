@@ -3,7 +3,8 @@
 # private local network (stellar quickstart in Docker). Touches no public network.
 #
 #   scripts/drill-local.sh            # start quickstart, deploy, register makers, fund, list, fill, settle, redeem, option tokens,
-#                                     # then upgrade the market in place to this source and run open maker registration
+#                                     # then upgrade both contracts in place to this source: an expiry stuck on the old guard
+#                                     # settles late, open maker registration, a normal cycle again, guard rollback
 #   KEEP=1 scripts/drill-local.sh     # leave the local network running afterwards
 #
 # What differs from testnet, and why:
@@ -34,7 +35,7 @@ cleanup() {
 trap cleanup EXIT
 
 T0=$(now)
-log "1/12 local network (stellar/quickstart, standalone)"
+log "1/14 local network (stellar/quickstart, standalone)"
 stellar container stop local >/dev/null 2>&1 || true
 stellar container start local >/dev/null
 for i in $(seq 1 90); do
@@ -43,13 +44,13 @@ for i in $(seq 1 90); do
   sleep 5
 done
 
-log "2/12 identities (same keys as testnet, a different chain)"
+log "2/14 identities (same keys as testnet, a different chain)"
 for id in ombrelle-admin ombrelle-mm ombrelle-keeper ombrelle-user1; do stellar keys fund "$id" "${N[@]}" >/dev/null; done
 ADMIN=$(stellar keys address ombrelle-admin)
 MM=$(stellar keys address ombrelle-mm)
 USER1=$(stellar keys address ombrelle-user1)
 
-log "3/12 tokens: native SAC + a local USDC"
+log "3/14 tokens: native SAC + a local USDC"
 stellar contract asset deploy --asset native --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
 XLM_SAC=$(stellar contract id asset --asset native "${N[@]}")
 stellar contract asset deploy --asset "USDC:$ADMIN" --source ombrelle-admin "${N[@]}" >/dev/null 2>&1 || true
@@ -59,7 +60,7 @@ for id in ombrelle-mm ombrelle-user1; do
   stellar tx new payment --source ombrelle-admin --destination "$(stellar keys address $id)" --asset "USDC:$ADMIN" --amount 1000000000000 "${N[@]}" >/dev/null # 100 000 USDC
 done
 
-log "4/12 oracle fixture (contracts/local_oracles) + 35 min of price history"
+log "4/14 oracle fixture (contracts/local_oracles) + 35 min of price history"
 (cd "$ROOT" && stellar contract build --package local-oracles >/dev/null 2>&1)
 ORACLES=$(stellar contract deploy --wasm "$ROOT/target/wasm32v1-none/release/local_oracles.wasm" --source ombrelle-admin "${N[@]}" | tail -1)
 CL_XLM=017be2f55a000332000000000000000000000000000000000000000000000000
@@ -76,10 +77,12 @@ for k in 7 6 5 4 3 2 1 0; do push $(($(now) - k * 300)); done
 ( while true; do sleep 60; push "$(now)" 2>/dev/null || true; done ) &
 PUSHER=$!
 
-log "5/12 scripts/deploy.sh (the testnet procedure, local addresses), market on the WASM running on testnet"
+log "5/14 scripts/deploy.sh (the testnet procedure, local addresses), both contracts on the WASM running on testnet"
 OLD_MARKET="${TMPDIR:-/tmp}/drill-market-testnet.wasm"
 stellar contract fetch --wasm-hash "$(jq -r .market_wasm "$ROOT/deployments/testnet.json")" --network testnet -o "$OLD_MARKET"
-MARKET_WASM=$OLD_MARKET USDC_SAC=$USDC_SAC XLM_SAC=$XLM_SAC REFLECTOR_CEX=$ORACLES CHAINLINK=$ORACLES REDSTONE=$ORACLES PYTH=$ORACLES BTC_PYTH_FEED=0 \
+OLD_GUARD="${TMPDIR:-/tmp}/drill-guard-testnet.wasm"
+stellar contract fetch --wasm-hash "$(jq -r .oracle_guard_wasm "$ROOT/deployments/testnet.json")" --network testnet -o "$OLD_GUARD"
+MARKET_WASM=$OLD_MARKET GUARD_WASM=$OLD_GUARD USDC_SAC=$USDC_SAC XLM_SAC=$XLM_SAC REFLECTOR_CEX=$ORACLES CHAINLINK=$ORACLES REDSTONE=$ORACLES PYTH=$ORACLES BTC_PYTH_FEED=0 \
   "$ROOT/scripts/deploy.sh" >/dev/null
 D="$ROOT/deployments/local.json"
 MARKET=$(jq -r .market "$D")
@@ -91,24 +94,24 @@ for m in $(jq -r '.makers[].address' "$ROOT/deployments/makers.json"); do
 done
 log "   guard spot XLM (14 dp): $(inv ombrelle-admin "$GUARD" spot --underlying 0 --send=no 2>/dev/null)"
 
-log "6/12 fund the reference maker's vault (10 000 USDC)"
+log "6/14 fund the reference maker's vault (10 000 USDC)"
 inv ombrelle-mm "$MARKET" maker_deposit --maker "$MM" --token "$USDC_SAC" --amount 100000000000 >/dev/null
 
-log "7/12 list a grid series the way the keeper does (permissionless list_series)"
+log "7/14 list a grid series the way the keeper does (permissionless list_series)"
 EXP=$(( ( $(now) / 86400 + 2 ) * 86400 + 28800 ))
 GRID=$(inv ombrelle-keeper "$MARKET" list_series --underlying 0 --kind 1 --strike 1200000 --expiry "$EXP")
 log "   grid series $GRID (XLM put 0.12, $(date -u -r "$EXP" +%FT%TZ))"
 
-log "8/12 TEST MODE cycle: list → RFQ fill → fixings → settle → redeem (scripts/test-series.mjs)"
+log "8/14 TEST MODE cycle: list → RFQ fill → fixings → settle → redeem (scripts/test-series.mjs)"
 node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'
 
-log "9/12 option tokens: buy → transfer → early exit both ways → redeem_pair → settle → redeem (scripts/token-series.mjs)"
+log "9/14 option tokens: buy → transfer → early exit both ways → redeem_pair → settle → redeem (scripts/token-series.mjs)"
 stellar keys address ombrelle-user2 >/dev/null 2>&1 || stellar keys generate ombrelle-user2 >/dev/null
 stellar keys fund ombrelle-user2 "${N[@]}" >/dev/null
 stellar tx new change-trust --source ombrelle-user2 --line "USDC:$ADMIN" "${N[@]}" >/dev/null
 node "$ROOT/scripts/token-series.mjs" 8 2>&1 | sed 's/^/   /'
 
-log "10/12 contract lifetime: the keeper's ExtendFootprintTTL steps on every code + instance entry (scripts/lifetime.ts)"
+log "10/14 contract lifetime: the keeper's ExtendFootprintTTL steps on every code + instance entry (scripts/lifetime.ts)"
 KEEP_UNTIL=$(date -u -r $(( $(now) + 12 * 86400 )) +%FT%TZ)
 LT=$(node "$ROOT/scripts/lifetime.ts" --apply --min-days 8 --keep-until "$KEEP_UNTIL" 2>"${TMPDIR:-/tmp}/drill-lifetime.err") || { echo "lifetime.ts failed:"; tail -20 "${TMPDIR:-/tmp}/drill-lifetime.err"; exit 1; }
 echo "$LT" | jq -r '.targets[] | "   \(.label): \(.days_left) days left, last step \(.last_extension.tx // "-")"'
@@ -116,20 +119,31 @@ echo "$LT" | jq -e '[.targets[] | select(.last_extension.tx == null)] | length =
 echo "$LT" | jq -e '[.targets[] | select(.alert != null)] | length == 0' >/dev/null || { echo "lifetime alerts"; exit 1; }
 echo "$LT" | jq -e '[.targets[] | select(.days_left < 8)] | length == 0' >/dev/null || { echo "an entry was left under 8 days"; exit 1; }
 
-log "11/12 in-place market upgrade to this source: chain state before/after must match"
+log "11/14 an expiry nobody recorded: stuck on the old guard (scripts/late-settlement-drill.mjs)"
+late() { node "$ROOT/scripts/late-settlement-drill.mjs" "$1" 2>&1 | sed 's/^/   /'; }
+late stuck
+
+log "12/14 in-place upgrade of both contracts to this source: chain state before/after must match"
 node "$ROOT/scripts/chain-state.ts" > "${TMPDIR:-/tmp}/drill-before.json"
 USDC_SAC=$USDC_SAC XLM_SAC=$XLM_SAC REFLECTOR_CEX=$ORACLES CHAINLINK=$ORACLES REDSTONE=$ORACLES PYTH=$ORACLES BTC_PYTH_FEED=0 \
   "$ROOT/scripts/deploy.sh" >/dev/null
 node "$ROOT/scripts/chain-state.ts" > "${TMPDIR:-/tmp}/drill-after.json"
 diff "${TMPDIR:-/tmp}/drill-before.json" "${TMPDIR:-/tmp}/drill-after.json" >/dev/null || { echo "chain state changed across the upgrade"; diff "${TMPDIR:-/tmp}/drill-before.json" "${TMPDIR:-/tmp}/drill-after.json" | head -20; exit 1; }
 log "   market WASM $(jq -r .market_wasm "$D"), state identical ($(wc -c < "${TMPDIR:-/tmp}/drill-after.json") bytes compared)"
+log "   guard WASM $(jq -r .oracle_guard_wasm "$D"): the stuck expiry settles late and pays"
+late settle
 
-log "12/12 open maker registration: bond, join, its own quote filled, leave, withdraw (scripts/open-maker-drill.mjs)"
+log "13/14 open maker registration: bond, join, its own quote filled, leave, withdraw (scripts/open-maker-drill.mjs)"
 stellar keys address ombrelle-drill-maker >/dev/null 2>&1 || stellar keys generate ombrelle-drill-maker >/dev/null
 stellar keys fund ombrelle-drill-maker "${N[@]}" >/dev/null
 stellar tx new change-trust --source ombrelle-drill-maker --line "USDC:$ADMIN" "${N[@]}" >/dev/null
 stellar tx new payment --source ombrelle-admin --destination "$(stellar keys address ombrelle-drill-maker)" --asset "USDC:$ADMIN" --amount 10000000000 "${N[@]}" >/dev/null
 node "$ROOT/scripts/open-maker-drill.mjs" ombrelle-drill-maker 2>&1 | sed 's/^/   /'
 [ "${PIPESTATUS[0]}" = 0 ] || exit 1
+
+log "14/14 a normal cycle on the new guard, then roll the guard back to the testnet WASM"
+node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'
+inv ombrelle-admin "$GUARD" upgrade --wasm_hash "$(jq -r .oracle_guard_wasm "$ROOT/deployments/testnet.json")" >/dev/null
+late rolled-back
 
 log "drill passed in $(( $(now) - T0 )) s"

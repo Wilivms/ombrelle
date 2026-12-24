@@ -43,6 +43,8 @@ pub struct ChainlinkRound {
 #[contractclient(name = "ChainlinkClient")]
 pub trait Chainlink {
     fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> ChainlinkRound;
+    /// Every round since the feed started is kept (checked on testnet 2026-12-24: 4,751 rounds, 98 days).
+    fn get_round(env: Env, data_id: BytesN<32>, round_id: u64, decimals: u32) -> ChainlinkRound;
 }
 
 /// RedStone `PriceData` (price 8 decimals, timestamps in **milliseconds**).

@@ -636,3 +636,15 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Shared reads** (`gateway/src/cache.ts`): prices, stats and series are the same for everyone, so one upstream request serves them for 4 s. Account data is never kept.
 - **Accepted:** one person can still use up a class for the others on that front. Rejected: a client id sent by the browser (anyone can change it), and proxying the API through Vercel to learn the address (one more service every trade would depend on).
 - **Pyth:** on 24 Dec it answered `429`; the error stopped the keeper's work on that expiry until it gave up on Pyth, and BTC settled at 10:00 instead of 08:02 UTC. A refusal is now "no Pyth price": the expiry settles on the median of the other sources at the usual time, and the test fails on the old code.
+
+### E23. Every expiry can settle: the late rule (2026-12-24)
+- **The problem:** if nobody records within 24 h, or if Reflector has no average and the push feeds disagree, `finalize` fails forever and the collateral is stuck until an upgrade.
+- **When:** from T + 48 h, and only when the normal procedure fails. By then nothing it reads can change: recording and the Reflector capture closed at T + 24 h, and `submit_pyth` now closes at T + 48 h. Before that, a normal settlement is still possible, so the rule doesn't apply.
+- **How** (`settle_late` in `contracts/oracle_guard/src/lib.rs`):
+  1. The guard finds Chainlink's rounds on each side of T itself, in the feed's on-chain history, then runs the normal procedure again with them.
+  2. If that fails, the median of one value per source: the one in force at T, else the first one after, up to T + 24 h. When only two values disagree, Chainlink's round after T is the third.
+  3. With nothing at all about T, the price of the first later day that has one. A day is passed over only once it is frozen too.
+- **No choice for the caller:** `finalize` takes no hint. Every input is fixed, so any caller at any time gets the same price. A Chainlink read that fails is an error to retry, never "no data", because a caller can make a nested call fail (call depth).
+- **Flag:** `settled_late` event and `late(underlying, expiry)`, which returns the expiry whose data gave the price. The stored rule stays `Degraded`: the live market decodes five rules, and a sixth would make it refuse the settlement. No market, keeper or indexer change is needed; the indexer shows these as `degraded`.
+- **Measured** on the real testnet feeds (read-only): 14 reads for a 2-day-old expiry, 24 for a 60-day-old one, about 2 M instructions each. Every round since the feeds started is still readable.
+- **Rejected:** a price given by the admin (breaks "no price override"), refunding both sides (the losing side would wait for it), a round id given by the caller (more to check, nothing gained), and using today's price (the caller chooses the moment).

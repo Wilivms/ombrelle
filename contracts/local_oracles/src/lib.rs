@@ -44,7 +44,10 @@ pub struct RedStonePriceData {
 enum Key {
     Bucket(Symbol, u64),
     Last(Symbol),
+    /// id of the latest round
     Chainlink(BytesN<32>),
+    /// (answer, timestamp); every round is kept, like the real feed
+    Round(BytesN<32>, u64),
     RedStone(String),
 }
 
@@ -67,7 +70,9 @@ impl LocalOracles {
         if bucket >= last {
             s.set(&Key::Last(sym), &bucket);
         }
-        s.set(&Key::Chainlink(cl_feed), &(price_14 * 10_000, ts)); // 18 dp
+        let round = s.get(&Key::Chainlink(cl_feed.clone())).unwrap_or(0u64) + 1;
+        s.set(&Key::Chainlink(cl_feed.clone()), &round);
+        env.storage().persistent().set(&Key::Round(cl_feed, round), &(price_14 * 10_000, ts)); // 18 dp
         s.set(&Key::RedStone(rs_feed), &((price_14 / 1_000_000) as u128, ts * 1000)); // 8 dp, ms
         s.extend_ttl(100_000, 500_000);
     }
@@ -92,9 +97,13 @@ impl LocalOracles {
 
     // ---- Chainlink Data Feeds
     pub fn latest_round(env: Env, data_id: BytesN<32>, decimals: u32) -> ChainlinkRound {
+        let round: u64 = env.storage().instance().get(&Key::Chainlink(data_id.clone())).expect("no data");
+        Self::get_round(env, data_id, round, decimals)
+    }
+    pub fn get_round(env: Env, data_id: BytesN<32>, round_id: u64, decimals: u32) -> ChainlinkRound {
         assert!(decimals == 18, "18 decimals only");
-        let (a, ts): (i128, u64) = env.storage().instance().get(&Key::Chainlink(data_id)).expect("no data");
-        ChainlinkRound { answer: I256::from_i128(&env, a), round_id: ts, timestamp: ts }
+        let (a, ts): (i128, u64) = env.storage().persistent().get(&Key::Round(data_id, round_id)).expect("no round");
+        ChainlinkRound { answer: I256::from_i128(&env, a), round_id, timestamp: ts }
     }
 
     // ---- RedStone
@@ -126,6 +135,7 @@ mod test {
         let r = c.latest_round(&feed, &18);
         assert_eq!(r.answer, I256::from_i128(&env, 120_000_000_000_000_000));
         assert_eq!(r.timestamp, 999_950);
+        assert_eq!(c.get_round(&feed, &1, &18), r);
         let d = c.read_price_data_for_feed(&rs);
         assert_eq!(d.price, U256::from_u128(&env, 12_000_000));
         assert_eq!(d.package_timestamp, 999_950_000);
