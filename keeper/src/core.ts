@@ -245,7 +245,19 @@ export class Keeper {
     }
   }
 
+  /** ids below nextSeriesId missing from the state are read again, once per start (series the pointer once jumped over) */
+  private gapsChecked = false;
   async syncSeries() {
+    if (!this.gapsChecked) {
+      for (let id = 1; id < this.state.nextSeriesId; id++) {
+        if (this.state.series[id]) continue;
+        const s = await this.chain.series(id);
+        if (!s) continue;
+        this.state.series[id] = s;
+        this.log("warn", "series missing from the state, added", { series: id, asset: underlyingName(s.underlying), expiry: s.expiry });
+      }
+      this.gapsChecked = true;
+    }
     for (;;) {
       const s = await this.chain.series(this.state.nextSeriesId);
       if (!s) return;
@@ -271,7 +283,8 @@ export class Keeper {
             try {
               const r = await this.chain.listSeries(u, kind, k, t);
               this.state.series[r.id] = { id: r.id, underlying: u, kind, strike: k, expiry: t, test: false };
-              this.state.nextSeriesId = Math.max(this.state.nextSeriesId, r.id + 1);
+              // anyone can list: an id in between belongs to someone else (e.g. the agent, on demand) and the next sync reads it
+              if (r.id === this.state.nextSeriesId) this.state.nextSeriesId = r.id + 1;
               this.log("info", "listed", { series: r.id, asset: underlyingName(u), kind: kind ? "put" : "call", strike: k, expiry: t, tx: r.hash });
             } catch (e: any) {
               // StrikeOutOfBand / ExpiryOutOfRange can happen when spot moves mid-run

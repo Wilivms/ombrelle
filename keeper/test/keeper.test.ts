@@ -287,3 +287,59 @@ test("option tokens: TTL extension covers tokenised instruments", async () => {
   await k.tick(NOW + 60);
   assert.deepEqual(chain.tokenTtl.flat(), [{ tag: "Put", values: [9] }]);
 });
+
+// ------------------------------------------------------------ on-demand listings (DECISIONS E21)
+/** a day the grid doesn't have; the clock is held two weeks before the end so that there is one */
+const EARLY = Math.min(NOW, DEFAULT_CONFIG.listUntil - 16 * DAY);
+function offGridExpiry(now: number) {
+  const g = new Set(gridExpiries(now, { dailies: DEFAULT_CONFIG.listExpiries, weeklies: DEFAULT_CONFIG.listWeeklies, until: DEFAULT_CONFIG.listUntil }));
+  let t = Math.floor(now / DAY) * DAY + 8 * 3600 + 6 * DAY;
+  while (g.has(t)) t += DAY;
+  return t;
+}
+
+test("on demand: an expiry the keeper never listed is fixed, settled, paid and kept alive like the others", async () => {
+  const { chain, k } = setup(EARLY);
+  await k.tick(EARLY);
+  const T = offGridExpiry(EARLY);
+  for (const u of [0, 1]) await chain.listSeries(u, 1, u ? 420_000_000_000n : 1_000_000n, T); // the agent, not the keeper
+  const [px, pb] = [chain.addPosition(0, T, "GUSER"), chain.addPosition(1, T, "GUSER")];
+  await k.tick(EARLY + 60);
+  assert.ok(k.expiries().some((e) => e.t === T && e.u === 0) && k.expiries().some((e) => e.t === T && e.u === 1), "picked up on the next tick");
+  let extended: bigint[] = [];
+  chain.extendMarketTtl = async (...a: any[]) => {
+    extended = extended.concat(a[1]);
+    return { hash: "h" };
+  };
+  await run(chain, k, EARLY + 120, T - 3600, 3600);
+  assert.ok(extended.includes(px) && extended.includes(pb), "positions' TTLs extended daily");
+  await run(chain, k, T - 3000, T + 1800);
+  for (const u of [0, 1]) {
+    assert.ok(chain.fixings.get(`${u}:${T}`)!.filter((x) => x <= T).length >= 6, "a fixing every 5 min in the window");
+    assert.ok(chain.settled.get(`${u}:${T}`)! <= T + 240, "settled right after the finalize delay");
+    assert.ok(k.state.done[`${u}:${T}`]);
+  }
+  assert.ok(chain.pyth.has(`1:${T}`));
+  assert.deepEqual([(await chain.position(px)).status, (await chain.position(pb)).status], [1, 1], "both paid");
+});
+
+test("on demand: a series listed by the agent while the keeper lists its grid is not jumped over", async () => {
+  const { chain, k } = setup(EARLY);
+  const T = offGridExpiry(EARLY);
+  const list = chain.listSeries.bind(chain);
+  let mine = 0;
+  chain.listSeries = async (u, kind, strike, expiry) => {
+    if (chain.seriesList.length === 3) mine = (await list(0, 1, 1_000_000n, T)).id; // lands between two of the keeper's
+    return list(u, kind, strike, expiry);
+  };
+  await k.tick(EARLY);
+  await k.tick(EARLY + 60);
+  assert.equal(mine, 4);
+  assert.equal(k.state.series[mine]?.expiry, T);
+  assert.equal(Object.keys(k.state.series).length, chain.seriesList.length);
+  // a state saved by the keeper before this fix, with a hole: found again at the next start
+  delete k.state.series[mine];
+  const again = new Keeper(chain, new FakePyth(chain), k.cfg, k.state, quiet);
+  await again.tick(EARLY + 120);
+  assert.equal(again.state.series[mine]?.expiry, T);
+});
