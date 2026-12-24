@@ -235,6 +235,10 @@ test("caps: per account, per day, live, total and queue; over one, the floor fal
   one.m.t += DAY + 60; // a day later the count starts again
   assert.equal((await one.intent("XLM", end(3), {}, "CALICE")).listing.status, "listed");
 
+  // visitors who haven't connected all ask on the demo account: they don't share one account's allowance
+  const open = await setup(new Market(MID), { perClientDay: 1 });
+  for (const i of [0, 1, 2]) assert.equal((await open.intent("XLM", end(i))).listing.status, "listed", `visitor ${i + 1}`);
+
   const day = await setup(new Market(MID), { perDay: 1 });
   await day.intent("XLM", end(0), {}, "CALICE");
   fallback(await day.intent("XLM", end(1), {}, "CBOB"), /limit of 1 new options a day/);

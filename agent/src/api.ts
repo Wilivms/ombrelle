@@ -5,7 +5,7 @@ import type { Chain, Rules } from "./chainio.ts";
 import { LIST_UNTIL, refloor, runPolicy, setTotal } from "./executor.ts";
 import { chooseFloor, floorHorizon, freeAt, periodBudget, premiumUsedAt } from "./planner.ts";
 import { restate } from "./restate.ts";
-import { strikeOnTick, type Listing, type OnDemand } from "./ondemand.ts";
+import { strikeOnTick, VISITORS, type Listing, type OnDemand } from "./ondemand.ts";
 import { lastExpiryTime } from "../../shared/src/grid.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
@@ -147,7 +147,7 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         const strike = tick === null ? 0 : strikeOnTick(spot, policy.putStrikePct!, tick);
         if (strike > 0) {
           // counted per account: the platform's proxy hides the visitor's IP (DECISIONS E21)
-          listing = await ctx.onDemand.put(policy.asset, strike, date, account, series, all.XLM.length + all.BTC.length);
+          listing = await ctx.onDemand.put(policy.asset, strike, date, account === ctx.defaults.account ? VISITORS : account, series, all.XLM.length + all.BTC.length);
           if (listing.series !== null) {
             const s = { id: listing.series, asset: policy.asset, kind: "put" as const, strike, expiry: date };
             if (!series.some((x) => x.id === s.id)) series = [...series, s];

@@ -35,9 +35,12 @@ export const fileBook = (path: string): ListingBook => ({
   save: async (x) => writeFileSync(path, JSON.stringify(x, null, 2)),
 });
 
+/** Everyone who hasn't connected yet asks on the demo account: one shared client, so the per-account cap skips it. */
+export const VISITORS = "visitors";
+
 export const ON_DEMAND_LIMITS = {
   /** listings per 24 h, everyone together */
-  perDay: 60,
+  perDay: 150,
   /** listings per 24 h for one account (fairness: accounts are free, the other caps are what bounds abuse) */
   perClientDay: 10,
   /** on-demand series live at once */
@@ -128,7 +131,7 @@ export class OnDemand {
     const recent = this.records.filter((r) => r.at > now - DAY);
     const reason =
       this.waiting > L.queue ? "other options are being listed right now, ask again in a few seconds"
-      : recent.filter((r) => r.client === client).length >= L.perClientDay ? `the limit of ${L.perClientDay} new options a day per account is reached`
+      : client !== VISITORS && recent.filter((r) => r.client === client).length >= L.perClientDay ? `the limit of ${L.perClientDay} new options a day per account is reached`
       : recent.length >= L.perDay ? `the limit of ${L.perDay} new options a day is reached`
       : this.usage().live >= L.live || liveTotal >= L.liveTotal ? "too many options are listed at the moment"
       : null;
