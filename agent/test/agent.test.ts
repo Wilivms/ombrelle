@@ -10,7 +10,8 @@ import { accountRuleLimits, coverageProblems, PolicyRejected, validateDraft, typ
 import { pickBest, plan, ROLL_MIN_TENOR, type SeriesInfo } from "../src/planner.ts";
 import { LIST_UNTIL, LISTING_WAIT, migrateToFixed, refloor, runPolicy, setTotal } from "../src/executor.ts";
 import { gridExpiries } from "../../shared/src/grid.ts";
-import { Store } from "../src/store.ts";
+import { Store, type Decision } from "../src/store.ts";
+import { restate } from "../src/restate.ts";
 import { handle, HttpError, type Ctx } from "../src/api.ts";
 import type { Chain, Rules } from "../src/chainio.ts";
 import { heldPositions } from "../src/chainio.ts";
@@ -679,6 +680,60 @@ test("floor_until: set from the floor put the policy holds, also after a refloor
   await runPolicy(chain, store, store.get(rec.id)!);
   assert.equal(store.get(rec.id)!.policy.floorExpiry, fill.chosen!.expiry);
   assert.equal(chain.fills.length, 1);
+});
+
+test("message rebuilt from the policy (operator): the floor, the put held, the budget paid and the days with no floor; sentence kept", async () => {
+  const { chain, setNow, record } = longChain(DEC23);
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ floorStrike: 0.098 }));
+  store.update(rec.id, { message: "I'll buy puts on half your XLM, rolled daily until 2027-03-01. No premium budget set." });
+  setNow(DEC23);
+  const fill = (await runPolicy(chain, store, rec)).find((d) => d.kind === "fill")!;
+  record(fill.tx!);
+  await runPolicy(chain, store, store.get(rec.id)!);
+  const ctx: Ctx = { chain, store, model, defaults: { account: "CACCOUNT", rules: RULES }, startedAt: "", lastCycle: () => null };
+  const r: any = (await call(ctx, "POST", `/policies/${rec.id}/message`, { reason: "test" })).body;
+  assert.equal(r.sentence, "s", "the owner's sentence is not touched");
+  assert.equal(r.floor_until_iso, "2027-02-26T08:00:00.000Z");
+  assert.match(r.message, /fixed floor of 0\.098 USD per XLM \(122\.50 USD in all\)/);
+  assert.match(r.message, /held until 26 February 2027 08:00 UTC by one put bought on 23 December 2026 for \d+\.\d\d USDC/);
+  assert.match(r.message, new RegExp(`Budget: 20\\.00 USDC in total for the puts; ${fill.chosen!.premium.toFixed(2)} USDC paid`));
+  assert.match(r.message, /From 26 February 2027 08:00 UTC to the end date \(3\.7 days\) there is no floor: 26 February 2027 is the last expiry listed/);
+  assert.doesNotMatch(r.message, /rolled|daily|no premium/i);
+  assert.equal(store.decisions(rec.id, 50).filter((d) => d.kind === "migrated" && /message rebuilt/.test(d.reason)).length, 1);
+  await call(ctx, "POST", `/policies/${rec.id}/message`, {});
+  assert.equal(store.decisions(rec.id, 50).filter((d) => d.kind === "migrated").length, 1, "nothing logged when the message is already current");
+});
+
+test("message rebuilt: a BTC floor held by a higher listed strike, a tail the on-chain limits can't buy, rolling and covered-call wording", async () => {
+  const JAN8 = Date.UTC(2027, 0, 8, 8) / 1000, JAN10_END = Date.UTC(2027, 0, 10, 23, 59, 59) / 1000;
+  const store = await freshStore();
+  const rec = activeRecord(store, fixedPolicy({ asset: "BTC", size: 0.002, floorStrike: 42000, floorExpiry: JAN8, end: JAN10_END, maxPremiumTotal: 3.14, maxPremiumPerWeek: 3.14, fixedSince: DEC23 }));
+  const fill = (ts: number, strike: number, expiry: number, premium: number): Decision =>
+    ({ ts, policy: rec.id, kind: "fill", reason: "", leg: { side: "buy", type: "Put", size: 0.002 }, chosen: { series: 1, expiry, strike, premium, nonce: "1" }, tx: `t${ts}` });
+  const ds = [fill(DEC23 - DAY, 40000, DEC23, 0.04), fill(DEC23 + 600, 45000, JAN8, 2.8867263)];
+  const m = restate(rec, ds, LIST_UNTIL, { sizeFits: false, premiumLeft: 0.26 });
+  assert.match(m, /fixed floor of 42,000 USD per BTC \(84\.00 USD in all\)/);
+  assert.match(m, /held until 8 January 2027 08:00 UTC by one put bought on 23 December 2026 for 2\.89 USDC\. The put is struck at 45,000 USD, above the floor: 42,000 is not listed on that expiry/);
+  assert.match(m, /2\.89 USDC paid, 0\.25 USDC left/, "a fill before the policy became fixed is not counted");
+  assert.match(m, /From 8 January 2027 08:00 UTC to the end date \(2\.7 days\) there is no floor: the account's on-chain limits leave no room/);
+  assert.match(m, /can't verify BTC held elsewhere/);
+  assert.match(restate(rec, ds, LIST_UNTIL, { sizeFits: true, premiumLeft: 5 }), /the agent buys a further put at the same strike once a later expiry is listed, up to 10 January 2027, if the 0\.25 USDC left covers it/);
+  // an end date inside the run: the days after the last 08:00 expiry have no floor for that reason, not the runway's
+  const JAN15 = Date.UTC(2027, 0, 15, 8) / 1000;
+  const short = activeRecord(store, fixedPolicy({ size: 1500, floorStrike: 0.1, floorExpiry: JAN15, end: JAN15 + 16 * 3600 - 1, fixedSince: DEC23 }));
+  const sm = restate(short, [{ ...fill(DEC23 + 600, 0.1, JAN15, 6.09), policy: short.id, leg: { side: "buy", type: "Put", size: 1500 } }], LIST_UNTIL);
+  assert.match(sm, /\(0\.7 days\) there is no floor: expiries are at 08:00 UTC and the next one, on 16 January 2027, is after the end date/);
+  // not bought yet
+  assert.match(restate(store.update(rec.id, { policy: { ...rec.policy, floorExpiry: undefined } }), [], LIST_UNTIL), /No put is held yet/);
+  // a rolling policy and a covered call say what they do and their weekly budget, never "no premium cap" or "daily"
+  const roll = activeRecord(store, policy({ size: 10, maxPremiumPerWeek: 1, end: JAN10_END }));
+  const rm = restate(roll, [], LIST_UNTIL);
+  assert.match(rm, /Buying puts on 10 XLM at 90 % of the price, each expiring at least 3\.5 days out/);
+  assert.match(rm, /Budget: 1\.00 USDC a week/);
+  const cc = restate(activeRecord(store, policy({ strategy: "covered_call_weekly", putStrikePct: null, callStrikePct: 1.05, end: JAN10_END })), [], LIST_UNTIL);
+  assert.match(cc, /covered call on 1,000 XLM at a strike at least 5 % above the price/);
+  for (const x of [rm, cc]) assert.doesNotMatch(x, /daily|no premium/i);
 });
 
 test("fixed floor: a stated weekly budget for puts becomes a total over the policy, a stated total is used as is", () => {

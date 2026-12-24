@@ -5,7 +5,7 @@ import type { Chain } from "./chainio.ts";
 import { budgetSource, DEFAULTS, isFixed, type DraftPolicy, type Holdings, type Policy } from "./policy.ts";
 import { floorHorizon, pickBest, plan, type Offer } from "./planner.ts";
 import { DAY as GRID_DAY, EXPIRY_TIME_OF_DAY } from "../../shared/src/grid.ts";
-import { TARGET_ISO } from "../../shared/src/runway.ts";
+import { noLaterExpiry } from "./restate.ts";
 
 const fmt = (x: number) => x.toFixed(7);
 const DAY = 86_400;
@@ -244,7 +244,7 @@ function describeFixed(modelMessage: string, p: Indicative, asset: string): stri
   else if (p.covers === false) parts.push(`At today's prices it costs ${n2(f.total_cost_usdc)} USDC, paid once: the budget does not cover it, so the agent would buy nothing until the price falls or you raise the budget.`);
   else parts.push("I could not get a price right now, so I can't tell yet whether the budget covers it.");
   if (f.uncovered?.rule === "not_covered")
-    parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) there is no floor: ${day(f.uncovered.from_iso)} is the last expiry listed, because the service runs until ${day(TARGET_ISO)} and lists nothing it could not settle and pay out by then.`);
+    parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) there is no floor: ${noLaterExpiry(f.holds_until, Date.parse(f.uncovered.to_iso) / 1000, Date.parse(f.uncovered.last_listable_iso) / 1000 < Date.parse(f.uncovered.to_iso) / 1000 ? 0 : Infinity)}.`);
   else if (f.uncovered?.rule === "tail_put")
     parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) the agent buys further puts at the same strike as later expiries are listed, up to ${day(f.uncovered.tail_until_iso!)}, while what is left of the budget covers them; otherwise those days have no floor.`);
   if (p.weekly_income_usdc !== null) parts.push(`Selling the covered call would earn about ${n2(p.weekly_income_usdc)} USDC a week at today's prices; it is rolled weekly.`);

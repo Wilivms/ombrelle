@@ -158,7 +158,7 @@ test("proxying: indexer paths + query, maker read paths, agent with the internal
   assert.deepEqual(JSON.parse(fwd.body), { sentence: "protect half my XLM" });
   assert.equal((await call(gw, "/api/agent/policies/p1/cancel", { method: "POST" })).status, 200);
   // a policy id is public: pausing or resuming someone else's policy is not offered to the public
-  for (const a of ["pause", "resume", "refloor", "budget"]) assert.equal((await call(gw, `/api/agent/policies/p1/${a}`, { method: "POST" })).status, 404, a);
+  for (const a of ["pause", "resume", "refloor", "budget", "message"]) assert.equal((await call(gw, `/api/agent/policies/p1/${a}`, { method: "POST" })).status, 404, a);
   assert.equal((await call(gw, "/api/agent/policies/missing/activate", { method: "POST" })).status, 404, "upstream status passes through");
   assert.equal((await call(gw, "/api/agent/policies/p1/run", { method: "POST" })).status, 404, "forcing a cycle is not public");
   assert.equal((await call(gw, "/api/agent/policies/p1/decisions?limit=3")).status, 200);

@@ -3,7 +3,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { timingSafeEqual } from "node:crypto";
 import type { Chain, Rules } from "./chainio.ts";
 import { LIST_UNTIL, refloor, runPolicy, setTotal } from "./executor.ts";
-import { chooseFloor, floorHorizon } from "./planner.ts";
+import { chooseFloor, floorHorizon, freeAt, periodBudget, premiumUsedAt } from "./planner.ts";
+import { restate } from "./restate.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
 import { applyDefaultBudget, describe, indicativePricing, liveDefaultBudget, type Indicative } from "./pricing.ts";
@@ -249,6 +250,29 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         setTotal(ctx.store, rec.id, total, ctx.chain.now(), why);
       } catch (e) {
         throw new HttpError(400, { error: "bad_total", detail: String((e as Error).message) });
+      }
+      return { status: 200, body: view(ctx.store.get(rec.id)!) };
+    }
+    if (method === "POST" && action === "message") {
+      // operator only (not relayed by the gateway, like refloor): rebuild the message from the policy's current data
+      // (floor, put held, budget paid and left, days with no floor); the owner's sentence is kept as it is
+      if (!["active", "paused"].includes(rec.status)) throw new HttpError(409, { error: `policy is ${rec.status}` });
+      const body = await readBody(req);
+      const why = typeof body.reason === "string" ? body.reason.slice(0, 200) : "operator";
+      const p = rec.policy;
+      let tail;
+      if (isFixed(p) && p.floorExpiry != null) {
+        const inst = await ctx.chain.installed(rec.account, rec.rules.market);
+        const b = periodBudget(inst, p.asset, p.floorExpiry);
+        const perFill = inst.assets.find((a) => a.asset === p.asset)?.maxSizePerFill ?? 0;
+        const at = freeAt(b, p.size, p.floorExpiry);
+        tail = { sizeFits: p.size <= perFill + 1e-9 && at !== null && at < p.end - 3600, premiumLeft: b.premiumCap - premiumUsedAt(b, p.floorExpiry) };
+      }
+      const message = restate(rec, ctx.store.decisions(rec.id, 1000), LIST_UNTIL, tail);
+      const was = rec.message;
+      if (message !== was) {
+        ctx.store.update(rec.id, { message });
+        ctx.store.log({ ts: Math.floor(ctx.chain.now()), policy: rec.id, kind: "migrated", reason: `message rebuilt from the policy's current data (${why}); it was: ${was.slice(0, 300)}` });
       }
       return { status: 200, body: view(ctx.store.get(rec.id)!) };
     }

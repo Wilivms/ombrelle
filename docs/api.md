@@ -453,6 +453,12 @@ Policy ids are public, so a cancel proves nothing by itself: it is accepted only
 ### `POST /policies/:id/pause`, `POST /policies/:id/resume` (operator only)
 Not relayed by the gateway: the agent accepts them with the internal token only. `pause` stops an `active` policy; `resume` restarts a `paused` one if the on-chain rule still covers it.
 
+### `POST /policies/:id/refloor`, `/budget`, `/message` (operator only, fixed floors and repairs)
+Not relayed by the gateway either (404 there); each returns the policy object and logs a `migrated` decision.
+- `refloor {reason}`: an active fixed floor chooses its expiry again, strike kept; fills before now no longer count as the floor. Never on a policy that holds its floor put (it would buy a second one).
+- `budget {total_usdc, reason}`: sets a fixed floor's off-chain total, never below what it has paid (`400 bad_total`). The on-chain rule still caps what the account can pay.
+- `message {reason}` (2026-12-24): rebuilds `message` from what the policy is now: the floor, the put held (its strike when the floor's strike isn't listed on that expiry), the date it holds until, the budget paid and left, and the days with no floor, with the reason (the last listed expiry, the next 08:00 expiry being after the end date, or the account's on-chain limits). Rolling policies and covered calls get a plain description with their weekly budget. `sentence` is never changed. Nothing is logged when the message is already current. Used once for policies whose message predates the fixed floor ("rolled daily", "no premium cap").
+
 ### `POST /policies/:id/run`
 Runs one executor cycle now, for an `active` policy. Returns `{ "decisions": [Decision...] }`.
 
