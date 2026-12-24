@@ -68,7 +68,7 @@ Options on XLM already exist on Stellar testnet, and we are not the first. This 
 | What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | **Buy puts and spreads, sell covered calls** |
 | Where the price comes from | One quote engine | Asks posted by writers on an order book | **Several makers answer each request; the best signed price wins** |
 | If nobody has posted an offer | The engine quotes | Wait for a writer | **The reference maker quotes** |
-| Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC** |
+| Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
 | Automation | – | – | **An agent with limits enforced by the user's account** |
 | Underlyings | XLM, BTC | XLM | XLM, BTC |
 
@@ -129,7 +129,7 @@ Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT
 ### The oracle guard
 [`oracle_guard`](contracts/oracle_guard/src/aggregate.rs) turns several feeds into one settlement price, and records every source it used or rejected:
 - **XLM:** median of the Reflector exchange feed (30-minute average), Chainlink and RedStone.
-- **BTC:** a Pyth price signed for the exact expiry time, if the other sources agree within 1.5 %. Otherwise the same median.
+- **BTC:** a Pyth price signed for the exact expiry time, if there is one and the other sources agree within 1.5 %. Otherwise the same median. Pyth priced every BTC settlement from 17 to 23 December 2026; it has refused our free key since the 24th (its trial lasts 7 days), so BTC now settles on the median.
 - **If sources disagree:** drop the outlier, then widen the window, then delay. After 24 hours, the Reflector exchange average alone, flagged as degraded. The Stellar DEX feed is never used, because it is the easiest to move.
 - **Anyone can settle.** Prices are recorded on-chain around expiry, so settlement doesn't depend on our servers or on a feed's short history.
 
@@ -209,6 +209,8 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 | **Fixed floor**: "protect half my XLM until March" is one put, 1250 XLM, strike 0.100 USD, to 26 Feb 2027, 12.85 USDC paid once (Mistral won among 3 quotes) | [`792903d8…`](https://stellar.expert/explorer/testnet/tx/792903d8528ec7ea47cd20835c538b3df74e13bccc31b93194400b543cd0defe) |
 | **A floor to the exact date**: "protect 300 XLM until January 20". Nothing expired that day, so the agent listed the put (strike 0.100, 20 Jan 2027 08:00 UTC) while answering | [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619) |
 | …three makers quoted it, the owner signed the limits, and the agent bought it: 1.46 USDC paid once (Mistral won) | [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3) |
+| "protect 0.002 BTC I hold on an exchange until March": the agent listed the put at the exact strike, 44,500, on the last listed day (26 Feb 2027) | [`50631822…`](https://stellar.expert/explorer/testnet/tx/50631822c19707ebbcc354e2a83e5e67865e7f3808d96b18313af9b3902eb2cf) |
+| …and bought it for 5.84 USDC paid once (Sirocco won among 3 quotes) | [`d26f4014…`](https://stellar.expert/explorer/testnet/tx/d26f401415b667cd9ca43440c78154b5ccbd448362b75509f2712912f4f44aff) |
 | An option the keeper didn't list, bought at 01:41 UTC on 24 December (BTC put 47,500 for 08:00) | [`44d6bb99…`](https://stellar.expert/explorer/testnet/tx/44d6bb999445d70118641f97c074be1ecfc69d56bd878a146659f5316ea07b35) |
 | …settled by the keeper at 10:00 UTC at 47,775 (median of 3 sources): out of the money, so it paid 0 | [`91112b94…`](https://stellar.expert/explorer/testnet/tx/91112b943dfc9688d22fc047e0f456e5aaf45a4ea1f907cb6e5db660887c21da) |
 | …and the 95 USDC of collateral went back to the maker | [`deccda8e…`](https://stellar.expert/explorer/testnet/tx/deccda8eefec9518cf00b3e2725109a3ed266063b98e5d9f810206bd4ea0bfaf) |
@@ -294,7 +296,7 @@ curl -s -X POST $G/api/agent/intent -H 'content-type: application/json' \
 
 **Everything on your machine.** You need Rust with the `wasm32v1-none` target, the [Stellar CLI](https://developers.stellar.org/docs/tools/cli) ≥ 30, Node ≥ 24, [uv](https://docs.astral.sh/uv/), `jq`, and Docker or `pm2`.
 ```bash
-cp .env.example .env            # ANTHROPIC_API_KEY (agent), CHANNELS_API_KEY (relay), PYTH_API_KEY (BTC settlement)
+cp .env.example .env            # ANTHROPIC_API_KEY (agent), CHANNELS_API_KEY (relay), PYTH_API_KEY (optional: exact-time BTC price)
 npm install                     # shared, scripts, keeper, indexer, agent, gateway
 (cd quoter && uv sync)          # Python 3.12
 
@@ -320,18 +322,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-423 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+424 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
 | `market`, `oracle_guard`, shared types | `cargo test` | 116 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 195 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 200 |
 | Front: option logic, positions | `cd app && npm install && npm test` | 17 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 72 |
 
-- 3 of the 195 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 200 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 

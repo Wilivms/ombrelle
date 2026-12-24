@@ -1,6 +1,19 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-24 11:45 UTC (floor to the exact date live; two open decisions: Pyth 429 delays BTC settlement, rate limits shared by all visitors). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-24 16:25 UTC (crowd-sized limits, median settlement when Pyth refuses, exact strikes past the last listable day). Deadline: 2026-12-29 20:00 UTC._
+
+## Limits for a crowd, Pyth no longer blocks BTC, "until March" on the exact strike (2026-12-24, from 13:07 UTC)
+**Deployed:** keeper and gateway `24e6290` (13:11 UTC); agent `0c9df15` (13:18 UTC). Makers and mm-open stay at `6272cdf`, indexer at `e428271`. Contracts untouched.
+
+- **1,000 reads** of `/api/indexer/stats` from one machine: 1,000 × 200, no 429, in 8.5 s (median 69 ms, p95 186). The version before refused 117 of 1,000.
+- **"Until March" on BTC** (DECISIONS E21): the end date is past the last listable day, so the agent lists that day's put at the exact strike, same caps and fallback. Live at 16:20 UTC on a new account: "protect 0.002 BTC I hold on an exchange until March" gave a floor of **44,500** (89.7 % of the price; the 5,000 USD steps would have given 40,000), listed [`50631822…`](https://stellar.expert/explorer/testnet/tx/50631822c19707ebbcc354e2a83e5e67865e7f3808d96b18313af9b3902eb2cf), series 642, bought [`d26f4014…`](https://stellar.expert/explorer/testnet/tx/d26f401415b667cd9ca43440c78154b5ccbd448362b75509f2712912f4f44aff) for 5.84 USDC (Sirocco). `/intent` took 9.7 s. The message says there is no floor from 26 Feb 08:00 to the end date (3.7 days). XLM: 0.105, already listed, reused.
+- **Pyth's 429 is not a per-minute limit.** Single calls spread from 11:17 to 13:10 UTC were all refused, on `/v1/price` and `/v1/latest_price`, with no `Retry-After`; a wrong key gets 401, so ours is still recognised. Pyth's [plans](https://app.pyth.com/products) give a new account a 7-day trial, and the REST API then needs a paid plan ("Requests above your limit are rejected"). Pyth served every BTC settlement from 17 to 23 Dec and refused on the 24th, 7 days later. So the trial has most likely ended; only the account page can confirm it. BTC settles on the median of Reflector, Chainlink and RedStone, like XLM.
+- **Working copy:** `~/dev/ombrelle`, a fresh clone. The Desktop copy had no change that isn't on GitHub (269 of 269 tracked files identical to `24d77c5`, no stash, no other branch). Files kept out of git were copied and their checksums match; the live indexer database was copied as an SQLite snapshot (same rows, integrity ok). Nothing deleted. A local indexer (started 17 Dec) still writes to the Desktop copy.
+- **To check:**
+  - 25 Dec 08:00 UTC: position 91, 0.001 BTC put, strike 52,000, bought [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261). It should settle within minutes and pay (52,000 − price) × 0.001 USDC;
+  - 29 Dec 08:00 UTC: position 87, series 547, the 200 XLM put the agent listed on demand. The keeper follows it (it reports 613 series, and the market has ids 1 to 613).
+- **Date sweep** (agent, keeper and gateway suites, 24 Dec → 28 Feb, 4 times a day) on `0c9df15`: all 67 days pass.
+- **Tests:** 424 (npm 200 of which 3 need Postgres, quoter 72, cargo 116 + 13 + 6, app 17); CI green on `0c9df15`.
 
 ## A floor to the exact date; first-request latency; two problems found (2026-12-24, 00:56–11:45 UTC)
 **Deployed:** makers, mm-open and keeper on `6272cdf` (01:27 UTC); gateway and agent on the commit that adds this section. Indexer stays at `e428271`. Contracts untouched.
@@ -22,8 +35,8 @@ _Last update: 2026-12-24 11:45 UTC (floor to the exact date live; two open decis
 - **The self-registered maker's 500** (24 Dec 00:47 UTC): most likely a failed read of the public RPC for the spot price, the only network call left in that request. Not proven: the error wasn't logged. It now retries once and logs the reason.
 - **Keeper race fixed:** an option listed by someone else between two of the keeper's own was never followed, so its expiry might not have been settled.
 
-**OPEN, needs a decision:**
-1. **BTC settles 2 h late while Pyth refuses us.** On 24 Dec, BTC settled at 10:00:29 UTC. The guard had Reflector, Chainlink and RedStone, within 0.4 % of each other, at 08:04. Pyth answers `429 /v1/price is rate limited` to our key (seen at 11:17 UTC); `keeper/src/core.ts` `submitPyth` lets that error skip the settlement step until it stops asking, at T + 2 h. Fix: catch it and settle on the median, as when Pyth has no price yet. The price is not affected, only the delay. Not changed.
+**Both decided and fixed the same day (section above, DECISIONS E22):**
+1. **BTC settled 2 h late while Pyth refused us.** On 24 Dec, BTC settled at 10:00:29 UTC. The guard had Reflector, Chainlink and RedStone, within 0.4 % of each other, at 08:04. Pyth answers `429 /v1/price is rate limited` to our key (seen at 11:17 UTC); `keeper/src/core.ts` `submitPyth` lets that error skip the settlement step until it stops asking, at T + 2 h. Fix: catch it and settle on the median, as when Pyth has no price yet. The price is not affected, only the delay. Not changed.
 2. **Rate limits are shared by all visitors.** Aiven's proxy replaces the visitor's IP with its own address (3 fronts, one address each), so every "per IP" limit of the gateway is per front: 3 `/intent` a minute, 20 RFQs a minute and 12 faucet calls an hour for everyone on that front. Measured by calling each front from one Mac: a fresh quota on each. Several judges at once could hit it.
 
 **Also:**
