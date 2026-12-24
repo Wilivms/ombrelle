@@ -54,8 +54,9 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   const [spot, bal, inst, series, positions] = await Promise.all([
     chain.spot(p.asset), chain.balances(rec.account), chain.installed(rec.account, rec.rules.market), chain.series(p.asset), chain.positions(rec.account),
   ]);
-  // a fixed floor waits for the expiry the grid will list before it fixes or buys anything shorter
-  if (isFixed(p)) {
+  // a fixed floor waits for the expiry the grid will list before it fixes or buys anything shorter (a floor to a chosen
+  // date has its own series and never buys another)
+  if (isFixed(p) && p.floorDate == null) {
     const last = floorHorizon(p.end, inst.maxExpiry, LIST_UNTIL);
     const want = gridTarget(now, last);
     const have = Math.max(0, ...series.filter((s) => s.kind === "put" && s.expiry <= last).map((s) => s.expiry));

@@ -38,6 +38,10 @@ XLM_EVERY, BTC_EVERY = 3600, 600
 SPOT_EVERY, SPOT_MAX_AGE = 8, 20
 BOOK_EVERY, BOOK_MAX_AGE = 10, 45
 SERIES_EVERY, SERIES_MAX_AGE = 30, 120
+# The agent lists an option on demand and asks for its price seconds later, before the indexer has it: ids just past the
+# known ones are read from the market itself. Ids are sequential, so nothing further out can exist yet; and at most
+# NEW_READS a minute, because anyone can call /rfq with made-up ids.
+NEW_IDS, NEW_READS = 100, 30
 DATA = Path(__file__).resolve().parents[2] / "data"
 UNDERLYING = {"XLM": 0, "BTC": 1}
 
@@ -76,6 +80,7 @@ class State:
         self.book_at = 0.0
         self.listed: dict[int, Series] = {}  # every live series, in the indexer's order
         self.listed_at = 0.0
+        self.new_reads: list[float] = []
         self.params: dict[str, dict] = {}
         self.errors: dict[str, str] = {}
         self.lock = threading.Lock()
@@ -120,11 +125,28 @@ class State:
             return s
         r = self.http.get(f"{INDEXER}/series/{sid}", params={"include_test": 1})
         if r.status_code == 404:
-            raise QuoteRejected("unknown_series", f"series {sid}")
-        r.raise_for_status()
-        s = Series.from_api(r.json())
+            s = self.new_series(sid)
+            if s is None:
+                raise QuoteRejected("unknown_series", f"series {sid}")
+        else:
+            r.raise_for_status()
+            s = Series.from_api(r.json())
         self.book.series[sid] = s
         return s
+
+    def new_series(self, sid: int) -> Series | None:
+        """A series the indexer doesn't have yet, read from the market. None if there is none."""
+        last, now = max(self.listed, default=0), chain.now()
+        self.new_reads = [t for t in self.new_reads if t > now - 60]
+        if not last < sid <= last + NEW_IDS or len(self.new_reads) >= NEW_READS:
+            return None
+        self.new_reads.append(now)
+        try:
+            v = chain.read(self.market, "series", [chain.u32(sid)], self.src)
+        except Exception:  # noqa: BLE001 - not listed, or an RPC node a ledger behind: the taker may ask again
+            return None
+        return Series(id=sid, asset="XLM" if v["underlying"] == 0 else "BTC", kind="put" if v["kind"] == 1 else "call",
+                      strike=int(v["strike"]) / 1e7, expiry=int(v["expiry"]), test=bool(v["test"]))
 
     def live_series(self, max_age: float = SERIES_MAX_AGE) -> list[Series]:
         if chain.now() - self.listed_at > max_age:

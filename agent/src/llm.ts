@@ -20,8 +20,8 @@ export interface IntentModel {
 
 export const SYSTEM = `You turn one sentence from a user of Ombrelle into a structured protection policy.
 
-Ombrelle is an options venue on Stellar: European, cash-settled options on XLM and BTC, settled in USDC, with expiries at 08:00 UTC: daily ones about 5 days ahead, the next Fridays, and the last Friday of each month.
-An agent executes the policy for the user through RFQ. Protection is one put bought once, with a fixed strike, to the last listed expiry on or before the end date (a floor that does not move). Covered calls are sold and rolled about weekly.
+Ombrelle is an options venue on Stellar: European, cash-settled options on XLM and BTC, settled in USDC, expiring at 08:00 UTC.
+An agent executes the policy for the user through RFQ. Protection is one put bought once, with a fixed strike, that expires on the end date (a floor that does not move). Covered calls are sold and rolled about weekly.
 Hard limits (assets, sizes, premium, expiry) are enforced on-chain by the user's smart account, not by you.
 
 You support exactly three strategies:

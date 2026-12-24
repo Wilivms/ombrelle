@@ -1,4 +1,6 @@
 // Per-IP rate limiting (token buckets) and CORS for the public gateway.
+import { createHash } from "node:crypto";
+import { isIPv6 } from "node:net";
 
 export interface Bucket {
   capacity: number; // burst
@@ -63,6 +65,19 @@ export function originMatcher(extra = process.env.ALLOWED_ORIGINS ?? "") {
     ...extra.split(",").map((s) => s.trim()).filter(Boolean),
   ].map((p) => new RegExp("^" + p.replace(/[.+?^${}()|[\]\\]/g, "\\$&").replace(/\*/g, "[a-z0-9-]+(?:\\.[a-z0-9-]+)*") + "$", "i"));
   return (origin: string | undefined) => !!origin && patterns.some((r) => r.test(origin));
+}
+
+/** Pseudonym of a client for the agent's daily caps: a hash of the IP, or of its /64 for IPv6 (one user holds a whole /64). */
+export function clientKey(ip: string): string {
+  let k = ip;
+  if (isIPv6(ip) && !ip.includes(".")) {
+    const [head, rest] = ip.split("%")[0].split("::");
+    const h = head ? head.split(":") : [];
+    const t = rest ? rest.split(":") : [];
+    const full = rest === undefined ? h : [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill("0"), ...t];
+    k = full.slice(0, 4).map((x) => parseInt(x, 16).toString(16)).join(":");
+  }
+  return `ip_${createHash("sha256").update(k).digest("hex").slice(0, 12)}`;
 }
 
 /** Client IP behind the platform's TLS proxy: the last X-Forwarded-For entry is the one the proxy added (earlier ones are client-controlled). */

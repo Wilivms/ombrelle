@@ -60,6 +60,12 @@ export interface Policy {
   floorStrike?: number;
   /** fixed: the expiry the floor was priced to when drafted (the agent buys the last listed expiry <= end) */
   floorExpiry?: number;
+  /**
+   * fixed, drafted since 2026-12-24 (DECISIONS E21): 08:00 UTC on the end date. The floor is the one put struck at
+   * floorStrike that expires then, listed on demand when the policy was drafted; no other put is ever bought. Absent
+   * for older policies, for ends after the last listable day, and when that put could not be listed.
+   */
+  floorDate?: number;
   /** fixed: USDC the puts of this policy may cost in total, over its whole life */
   maxPremiumTotal?: number;
   /** fixed: fills before this time (a policy migrated from rolling) are not part of the floor */

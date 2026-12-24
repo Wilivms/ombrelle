@@ -52,6 +52,12 @@ export function gridExpiries(nowSecs: number, o: GridOpts): number[] {
   return [...new Set([...daily, ...weekly, ...monthly])].sort((a, b) => a - b);
 }
 
+/** Last 08:00 UTC expiry time on or before `t`. */
+export function lastExpiryTime(t: number): number {
+  const d = Math.floor(t / DAY) * DAY + EXPIRY_TIME_OF_DAY;
+  return d <= t ? d : d - DAY;
+}
+
 /** What the keeper keeps listed (keeper DEFAULT_CONFIG listExpiries / listWeeklies). */
 export const GRID_DEFAULTS = { dailies: 5, weeklies: 4 } as const;
 

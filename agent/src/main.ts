@@ -10,7 +10,8 @@ import { LiveChain } from "./chainio.ts";
 import { migrateToFixed, runAll } from "./executor.ts";
 import { ClaudeIntentModel } from "./llm.ts";
 import { PgBackend, Store } from "./store.ts";
-import { connectPg, databaseUrl } from "../../shared/src/db.ts";
+import { fileBook, kvBook, OnDemand } from "./ondemand.ts";
+import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { holdLease } from "../../shared/src/lease.ts";
 
 loadEnv();
@@ -43,8 +44,9 @@ if (process.argv.includes("--once")) {
   process.exit(0);
 }
 
+const onDemand = await OnDemand.open(chain, db ? kvBook(await Kv.open(db, "agent")) : fileBook(join(ROOT, "agent", "data", "on-demand.json")), () => chain.now());
 const ctx: Ctx = {
-  chain, store, model: new ClaudeIntentModel(),
+  chain, store, onDemand, model: new ClaudeIntentModel(),
   defaults: { account: agentDep.smart_account, rules: { market: agentDep.rules.A_market, usdc: agentDep.rules.B_usdc, xlm: agentDep.rules.C_xlm } },
   startedAt: new Date().toISOString(), lastCycle: () => lastCycle,
   agentSigner: agentDep.agent_signer, onActivated: () => void tick(),

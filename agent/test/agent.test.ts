@@ -156,6 +156,9 @@ class FakeChain implements Chain {
   async spot() {
     return this.spotNow;
   }
+  async strikeTick() {
+    return 0.005;
+  }
   async balances() {
     return { XLM: 2500, USDC: 198 };
   }
@@ -719,11 +722,12 @@ test("message rebuilt: a BTC floor held by a higher listed strike, a tail the on
   assert.match(m, /From 8 January 2027 08:00 UTC to the end date \(2\.7 days\) there is no floor: the account's on-chain limits leave no room/);
   assert.match(m, /can't verify BTC held elsewhere/);
   assert.match(restate(rec, ds, LIST_UNTIL, { sizeFits: true, premiumLeft: 5 }), /the agent buys a further put at the same strike once a later expiry is listed, up to 10 January 2027, if the 0\.25 USDC left covers it/);
-  // an end date inside the run: the days after the last 08:00 expiry have no floor for that reason, not the runway's
+  // a floor to 08:00 UTC on the end date covers it: the hours after are not a gap (DECISIONS E21)
   const JAN15 = Date.UTC(2027, 0, 15, 8) / 1000;
   const short = activeRecord(store, fixedPolicy({ size: 1500, floorStrike: 0.1, floorExpiry: JAN15, end: JAN15 + 16 * 3600 - 1, fixedSince: DEC23 }));
   const sm = restate(short, [{ ...fill(DEC23 + 600, 0.1, JAN15, 6.09), policy: short.id, leg: { side: "buy", type: "Put", size: 1500 } }], LIST_UNTIL);
-  assert.match(sm, /\(0\.7 days\) there is no floor: expiries are at 08:00 UTC and the next one, on 16 January 2027, is after the end date/);
+  assert.match(sm, /held until 15 January 2027 08:00 UTC/);
+  assert.doesNotMatch(sm, /no floor/);
   // not bought yet
   assert.match(restate(store.update(rec.id, { policy: { ...rec.policy, floorExpiry: undefined } }), [], LIST_UNTIL), /No put is held yet/);
   // a rolling policy and a covered call say what they do and their weekly budget, never "no premium cap" or "daily"

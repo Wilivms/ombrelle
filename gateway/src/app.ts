@@ -27,7 +27,7 @@ import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
-import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
+import { clientIp, clientKey, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
   indexerUrl: string;
@@ -328,7 +328,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         if (rest[0] === "intent" && rest.length === 1) {
           limit("intent", ip);
           const b = await readBody(req, cfg.maxBody);
-          return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
+          // the agent caps new listings per client: it gets a pseudonym of the IP, set here and never taken from the request
+          return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal, "x-ombrelle-client": clientKey(ip) }, body: json(b) });
         }
         // pause/resume are the operator's (agent API with the internal token): a policy id is public, so anyone
         // could switch someone else's policy off. cancel is accepted by the agent only once the owner removed the rule.

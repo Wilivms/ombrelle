@@ -15,7 +15,7 @@
     {
       "id": "agent",
       "address": "GAAKY6ESRGUGNPTICEXP36JZVSAZ5KBAAZIXAEFE5GXXHXVQ4Q625I46",
-      "role": "protection agent signer: pays fees only when Channels is unavailable"
+      "role": "protection agent signer: lists the put of a date asked for (capped, DECISIONS E21), and pays its fills' fees when Channels is unavailable"
     },
     {
       "id": "hedge",

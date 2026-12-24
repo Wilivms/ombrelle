@@ -36,6 +36,8 @@ export interface Plan {
 }
 
 export const MIN_TENOR = 12 * 3600; // don't open anything expiring within 12 h
+/** a floor to a chosen date (Policy.floorDate) is bought up to this long before it: the date is the user's, nothing later replaces it */
+export const FLOOR_DATE_MIN_TENOR = 2 * 3600;
 /**
  * Rolls use expiries at least 3.5 days out when one is listed (the keeper lists
  * the next 5 daily expiries, so right after a roll the +4 and +5 day expiries
@@ -146,7 +148,17 @@ export function plan(inp: PlanInput): Plan {
       const covered = held.reduce((a, x) => a + x.size, 0);
       const need = p.size - covered;
       if (need < min) skipped.push(`puts: floor ${K} USD held on ${covered} of ${p.size} ${p.asset} until ${iso(Math.min(...held.map((x) => x.expiry)))}`);
-      else {
+      else if (p.floorDate != null) {
+        // the one put of the date the user chose, at the floor's strike: a shorter or higher one is never bought instead
+        const D = p.floorDate;
+        const s = inp.series.find((x) => x.kind === "put" && x.expiry === D && Math.abs(x.strike - K) < EPS);
+        const size = Math.min(need, inp.maxSizePerFill);
+        if (now >= D) skipped.push(`puts: the floor's date ${iso(D)} is reached`);
+        else if (D > inp.maxExpiry) skipped.push(`puts: the account's on-chain rule only allows expiries to ${iso(inp.maxExpiry)}, before the floor's date ${iso(D)}`);
+        else if (D < now + FLOOR_DATE_MIN_TENOR) skipped.push(`puts: less than ${FLOOR_DATE_MIN_TENOR / 3600} h to the floor's date ${iso(D)}, too late to buy it`);
+        else if (!s) skipped.push(`puts: the ${K} USD put to ${iso(D)} is not in the indexer yet; nothing else is bought instead`);
+        else legs.push({ side: "buy", type: "Put", size, candidates: [s], fixed: true, reason: `fixed floor: ${size} of ${need} unprotected ${p.asset} (target ${p.size}) at ${K} USD until ${iso(D)}` });
+      } else {
         const s = floorSeries(inp.series, K, now, last);
         const size = Math.min(need, inp.maxSizePerFill);
         if (!s) skipped.push(`puts: no listed put at or above the floor strike ${K} USD expiring by ${iso(last)}; the floor is never lowered, so nothing is bought`);

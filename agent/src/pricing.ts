@@ -4,7 +4,8 @@
 import type { Chain } from "./chainio.ts";
 import { budgetSource, DEFAULTS, isFixed, type DraftPolicy, type Holdings, type Policy } from "./policy.ts";
 import { floorHorizon, pickBest, plan, type Offer } from "./planner.ts";
-import { DAY as GRID_DAY, EXPIRY_TIME_OF_DAY } from "../../shared/src/grid.ts";
+import { lastExpiryTime } from "../../shared/src/grid.ts";
+import type { Listing } from "./ondemand.ts";
 import { noLaterExpiry } from "./restate.ts";
 
 const fmt = (x: number) => x.toFixed(7);
@@ -105,17 +106,14 @@ export interface Floor {
   uncovered: { from_iso: string; to_iso: string; days: string; rule: "tail_put" | "not_covered"; tail_until_iso: string | null; last_listable_iso: string } | null;
 }
 
-/** Last 08:00 UTC expiry on or before `t`. */
-const lastGridTime = (t: number) => {
-  const d = Math.floor(t / GRID_DAY) * GRID_DAY + EXPIRY_TIME_OF_DAY;
-  return d <= t ? d : d - GRID_DAY;
-};
-
-/** What happens between the floor's expiry and the policy end (DECISIONS E19). */
+/**
+ * What happens between the floor's expiry and the policy end (DECISIONS E19). Options expire at 08:00 UTC, so a floor
+ * that holds until 08:00 on the end date covers it: the hours after that are not a gap (E21).
+ */
 export function uncoveredDays(holdsUntil: number, end: number, listUntil: number): Floor["uncovered"] {
-  if (end - holdsUntil < 3600) return null;
+  if (holdsUntil >= lastExpiryTime(end)) return null;
   // a later expiry the keeper can still list before the policy ends (it lists nothing after listUntil)
-  const tail = lastGridTime(Math.min(end, listUntil));
+  const tail = lastExpiryTime(Math.min(end, listUntil));
   return {
     from_iso: new Date(holdsUntil * 1000).toISOString(), to_iso: new Date(end * 1000).toISOString(), days: ((end - holdsUntil) / DAY).toFixed(1),
     rule: tail > holdsUntil ? "tail_put" : "not_covered", tail_until_iso: tail > holdsUntil ? new Date(tail * 1000).toISOString() : null,
@@ -123,7 +121,19 @@ export function uncoveredDays(holdsUntil: number, end: number, listUntil: number
   };
 }
 
-export async function indicativePricing(chain: Chain, policy: Policy, draft: DraftPolicy, holdings: Holdings, spot: number, now: number, listUntil = Infinity, seriesIn?: Awaited<ReturnType<Chain["series"]>>): Promise<Indicative> {
+/** Pause between two asks for an option listed seconds ago: a maker's RPC node can be a ledger behind. */
+export const FRESH_RETRY = { tries: 3, ms: 600 };
+
+/** Quote one series. One listed by this very request is asked again while a maker answers that it doesn't know it yet. */
+async function quoteSeries(chain: Chain, req: Parameters<Chain["quote"]>[0], fresh: boolean) {
+  for (let i = 1; ; i++) {
+    const agg = await chain.quote(req);
+    if (!fresh || i >= FRESH_RETRY.tries || !agg.dropped.some((d) => d.kind === "rejected" && d.reason.startsWith("unknown_series"))) return agg;
+    await new Promise((r) => setTimeout(r, FRESH_RETRY.ms));
+  }
+}
+
+export async function indicativePricing(chain: Chain, policy: Policy, draft: DraftPolicy, holdings: Holdings, spot: number, now: number, listUntil = Infinity, seriesIn?: Awaited<ReturnType<Chain["series"]>>, freshSeries: number | null = null): Promise<Indicative> {
   const series = seriesIn ?? (await chain.series(policy.asset));
   const pl = plan({ policy, now, spot, series, positions: [], maxExpiry: policy.end, maxSizePerFill: policy.size, xlmFree: holdings.XLM, listUntil });
   const legs: Indicative["legs"] = [];
@@ -135,7 +145,7 @@ export async function indicativePricing(chain: Chain, policy: Policy, draft: Dra
     const offers: (Offer & { maker: string })[] = [];
     for (const s of leg.candidates) {
       try {
-        const agg = await chain.quote({ instrument: { type: leg.type, legs: [s.id] }, side: leg.side, size: leg.size.toFixed(7).replace(/\.?0+$/, "") });
+        const agg = await quoteSeries(chain, { instrument: { type: leg.type, legs: [s.id] }, side: leg.side, size: leg.size.toFixed(7).replace(/\.?0+$/, "") }, s.id === freshSeries);
         if (agg.winner) offers.push({ series: s, premium: Number(agg.winner.premium), maker: agg.winner.makerName });
       } catch {
         /* one series without a quote doesn't stop the others */
@@ -194,8 +204,8 @@ const n2 = (s: string | null) => (s === null ? "?" : Number(s).toLocaleString("e
  */
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
-export function describe(modelMessage: string, p: Indicative, asset = "XLM"): string {
-  if (p.budget_total_usdc != null) return describeFixed(modelMessage, p, asset);
+export function describe(modelMessage: string, p: Indicative, asset = "XLM", listing: Listing | null = null): string {
+  if (p.budget_total_usdc != null) return describeFixed(modelMessage, p, asset, listing);
   const b = n2(p.budget_per_week_usdc);
   const budgetPhrase = `a weekly premium budget of ${b} USDC`;
   let msg = modelMessage
@@ -217,7 +227,7 @@ export function describe(modelMessage: string, p: Indicative, asset = "XLM"): st
 }
 
 /** The message for a fixed floor: the floor in USD, the date it holds until, the one cost, the total budget, and the uncovered days. */
-function describeFixed(modelMessage: string, p: Indicative, asset: string): string {
+function describeFixed(modelMessage: string, p: Indicative, asset: string, listing: Listing | null): string {
   const total = n2(p.budget_total_usdc!);
   let msg = modelMessage
     .replace(/\b(?:with |and )?(?:no|without (?:a|any)) (?:weekly |total )?(?:premium )?(?:cap|limit|budget)\b/gi, (m) => `${/^and /i.test(m) ? "and " : /^with /i.test(m) ? "with " : ""}a total premium budget of ${total} USDC`)
@@ -226,11 +236,14 @@ function describeFixed(modelMessage: string, p: Indicative, asset: string): stri
   if (msg && !/[.!?]$/.test(msg)) msg += ".";
   const parts = [msg];
   const f = p.floor;
+  const px = (x: string) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 7 });
+  const fallback = listing?.status === "fallback" ? `I could not add an option at ${px(listing.strike_usd)} USD expiring on ${day(listing.expiry_iso)} just now (${listing.reason})` : null;
   if (!f) {
+    if (fallback) parts.push(`${fallback}.`);
     parts.push(`No put is listed yet at or below the protection level before the end date, so there is no floor to offer right now (budget ${total} USDC in total).`);
     return parts.join(" ");
   }
-  const px = (x: string) => Number(x).toLocaleString("en-US", { maximumFractionDigits: 7 });
+  if (fallback) parts.push(`${fallback}, so the floor uses the closest one already listed.`);
   parts.push(`Floor: ${px(f.floor_usd)} USD per ${asset} (${f.floor_pct_of_spot} % of today's price) on ${px(f.size)} ${asset}, ${n2(f.protected_value_usd)} USD in all, held until ${day(f.holds_until_iso)} 08:00 UTC by one put bought now. The floor never moves: the agent does not roll it to a lower strike.`);
   const db = p.default_budget;
   if (p.budget_source !== "default") parts.push(`Budget: ${total} USDC in total.`);
@@ -244,7 +257,7 @@ function describeFixed(modelMessage: string, p: Indicative, asset: string): stri
   else if (p.covers === false) parts.push(`At today's prices it costs ${n2(f.total_cost_usdc)} USDC, paid once: the budget does not cover it, so the agent would buy nothing until the price falls or you raise the budget.`);
   else parts.push("I could not get a price right now, so I can't tell yet whether the budget covers it.");
   if (f.uncovered?.rule === "not_covered")
-    parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) there is no floor: ${noLaterExpiry(f.holds_until, Date.parse(f.uncovered.to_iso) / 1000, Date.parse(f.uncovered.last_listable_iso) / 1000 < Date.parse(f.uncovered.to_iso) / 1000 ? 0 : Infinity)}.`);
+    parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) there is no floor: ${noLaterExpiry(f.holds_until)}.`);
   else if (f.uncovered?.rule === "tail_put")
     parts.push(`From ${day(f.uncovered.from_iso)} 08:00 UTC to the end date (${f.uncovered.days} days) the agent buys further puts at the same strike as later expiries are listed, up to ${day(f.uncovered.tail_until_iso!)}, while what is left of the budget covers them; otherwise those days have no floor.`);
   if (p.weekly_income_usdc !== null) parts.push(`Selling the covered call would earn about ${n2(p.weekly_income_usdc)} USDC a week at today's prices; it is rolled weekly.`);

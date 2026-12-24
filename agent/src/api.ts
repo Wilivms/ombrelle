@@ -5,6 +5,8 @@ import type { Chain, Rules } from "./chainio.ts";
 import { LIST_UNTIL, refloor, runPolicy, setTotal } from "./executor.ts";
 import { chooseFloor, floorHorizon, freeAt, periodBudget, premiumUsedAt } from "./planner.ts";
 import { restate } from "./restate.ts";
+import { strikeOnTick, type Listing, type OnDemand } from "./ondemand.ts";
+import { lastExpiryTime } from "../../shared/src/grid.ts";
 import type { IntentModel } from "./llm.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
 import { applyDefaultBudget, describe, indicativePricing, liveDefaultBudget, type Indicative } from "./pricing.ts";
@@ -33,6 +35,8 @@ export interface Ctx {
   onActivated?: () => void;
   startedAt: string;
   lastCycle: () => string | null;
+  /** lists the put of a date the grid doesn't have (DECISIONS E21); absent: only what is listed is used */
+  onDemand?: OnDemand;
   /** cancel waits this long for the owner's rule removal to show on RPC (default 8 × 2.5 s) */
   cancelWait?: { tries: number; ms: number };
 }
@@ -95,7 +99,7 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     const ok = ctx.store.errors === 0;
     return {
       status: ok ? 200 : 503,
-      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors },
+      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors, on_demand: ctx.onDemand ? { ...ctx.onDemand.usage(), limits: ctx.onDemand.limits } : null },
     };
   }
   // writes (and the LLM call behind /intent) only from the gateway when INTERNAL_TOKEN is set:
@@ -103,6 +107,9 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
   if (method !== "GET" && !internalOk(req)) throw new HttpError(403, { error: "forbidden", detail: "write endpoints are served through the gateway (/api/agent/...)" });
 
   if (method === "POST" && path === "/intent") {
+    const t0 = performance.now();
+    const ms: Record<string, number> = {};
+    const lap = (name: string) => void (ms[name] = Math.round(performance.now() - t0));
     const b = await readBody(req);
     if (typeof b.sentence !== "string" || !b.sentence.trim() || b.sentence.length > 500) throw new HttpError(400, { error: "sentence (1-500 chars) required" });
     const account: string = b.account ?? ctx.defaults.account;
@@ -112,7 +119,11 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     const now = ctx.chain.now();
     const [holdings, xlm, btc] = await Promise.all([ctx.chain.balances(account), ctx.chain.spot("XLM"), ctx.chain.spot("BTC")]);
     const today = new Date(now * 1000).toISOString().slice(0, 10);
+    // the listed options are read while the model answers
+    const listedP = Promise.all([ctx.chain.series("XLM"), ctx.chain.series("BTC")]).then(([XLM, BTC]) => ({ XLM, BTC }), () => null);
+    lap("account");
     const { intent, model } = await ctx.model.parse(b.sentence, { today, holdings, spot: { XLM: xlm, BTC: btc } });
+    lap("model");
     if (intent.decision !== "policy" || !intent.policy) return { status: 200, body: { decision: intent.decision, message: intent.message, model } };
     let policy;
     try {
@@ -121,16 +132,39 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       if (e instanceof PolicyRejected) return { status: 200, body: { decision: "invalid", message: intent.message, problems: e.problems, draft: intent.policy, model } };
       throw e;
     }
-    const installed = rules ? await ctx.chain.installed(account, rules.market) : null;
+    const installedP = rules ? ctx.chain.installed(account, rules.market) : Promise.resolve(null);
+    installedP.catch(() => {}); // awaited below; a failure while the option is being listed must not go unhandled
     const spot = intent.policy.asset === "XLM" ? xlm : btc;
-    // a fixed floor is chosen now and kept: the last listed expiry before the end, the highest put strike at or below the level
-    const series = await ctx.chain.series(policy.asset).catch(() => null);
-    if (isFixed(policy) && series) {
-      const f = chooseFloor(series, spot, policy.putStrikePct!, now, floorHorizon(policy.end, policy.end, LIST_UNTIL));
-      if (f) Object.assign(policy, { floorStrike: f.strike, floorExpiry: f.expiry });
+    const all = await listedP;
+    let series = all?.[policy.asset] ?? null;
+    let listing: Listing | null = null;
+    if (isFixed(policy)) {
+      // a fixed floor is chosen now and kept: the put expiring on the end date at 08:00 UTC, at the highest strike on
+      // the on-chain tick at or below the level, listed now if it isn't yet (DECISIONS E21)
+      const date = lastExpiryTime(policy.end);
+      if (ctx.onDemand && all && series && date <= LIST_UNTIL) {
+        const tick = await ctx.chain.strikeTick(policy.asset).catch(() => null);
+        const strike = tick === null ? 0 : strikeOnTick(spot, policy.putStrikePct!, tick);
+        if (strike > 0) {
+          const client = String(req.headers?.["x-ombrelle-client"] ?? "direct").slice(0, 40);
+          listing = await ctx.onDemand.put(policy.asset, strike, date, client, series, all.XLM.length + all.BTC.length);
+          if (listing.series !== null) {
+            const s = { id: listing.series, asset: policy.asset, kind: "put" as const, strike, expiry: date };
+            if (!series.some((x) => x.id === s.id)) series = [...series, s];
+            Object.assign(policy, { floorStrike: strike, floorExpiry: date, floorDate: date });
+          }
+        }
+      }
+      // ends after the last listable day, or the put could not be listed: the last listed expiry before the end
+      if (policy.floorDate == null && series) {
+        const f = chooseFloor(series, spot, policy.putStrikePct!, now, floorHorizon(policy.end, policy.end, LIST_UNTIL));
+        if (f) Object.assign(policy, { floorStrike: f.strike, floorExpiry: f.expiry });
+      }
+      lap("listing");
     }
+    const installed = await installedP;
     // price it now: the owner sees the cost and whether the budget covers it before signing anything
-    let pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now, LIST_UNTIL, series ?? undefined).catch((e) => ({
+    let pricing: Indicative = await indicativePricing(ctx.chain, policy, intent.policy, holdings, spot, now, LIST_UNTIL, series ?? undefined, listing?.tx ? listing.series : null).catch((e) => ({
       quoted_at: new Date(now * 1000).toISOString(), legs: [], weekly_cost_usdc: null, weekly_income_usdc: null, first_purchase_usdc: null,
       budget_per_week_usdc: policy.maxPremiumPerWeek.toFixed(7), budget_source: intent.policy!.max_premium_per_week_usdc == null && intent.policy!.max_total_premium_usdc == null ? ("default" as const) : ("stated" as const),
       covers: null, total_cost_usdc: null, budget_total_usdc: policy.maxPremiumTotal != null ? policy.maxPremiumTotal.toFixed(7) : null, floor: null,
@@ -142,7 +176,9 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
       if (d) pricing = applyDefaultBudget(pricing, policy, d.total, d.basis);
       else pricing.default_budget = { rule: "one_percent_week", quote_usdc: null, tail_estimate_usdc: null, margin_pct: null, wanted_usdc: null, balance_usdc: (Math.floor(holdings.USDC * 100) / 100).toFixed(7), capped_by_balance: false };
     }
-    const message = describe(intent.message, pricing, policy.asset);
+    lap("quotes");
+    const message = describe(intent.message, pricing, policy.asset, listing);
+    console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "intent", ms, listing: listing && { status: listing.status, expiry: listing.expiry_iso, strike: listing.strike_usd, series: listing.series, tx: listing.tx, reason: listing.reason } }));
     const rec = ctx.store.create({ account, rules: rules ?? NO_RULES, sentence: b.sentence, message, model, draft: intent.policy, policy });
     return {
       status: 200,
@@ -150,6 +186,9 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         decision: "policy", message, model, policy: view(rec), draft: intent.policy, pricing,
         // fixed floor: the floor in USD, the date it holds until and the total cost (null for covered calls)
         protection: pricing.floor ?? null,
+        // the put of the end date: already listed, listed for this request, or why neither (null: covered calls, ends
+        // after the last listable day)
+        listing,
         required_limits: requiredLimits(policy, now), installed_limits: installed,
         budget_enforcement: installed ? budgetEnforcement(policy, installed, now) : null, coverage_problems: installed ? coverageProblems(policy, installed) : ["the agent rules are not installed on this account yet"],
         agent_signer: ctx.agentSigner, rule_name: ruleNameFor(rec.id),

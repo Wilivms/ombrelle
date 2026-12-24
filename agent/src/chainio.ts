@@ -2,8 +2,8 @@
 // indexer (series, positions), oracle guard (spot), token + policy contracts
 // (balances, installed limits), the makers (multi-maker RFQ through the shared
 // aggregator), and the smart account (fill).
-import { Address, Keypair, nativeToScVal, scValToNative, xdr } from "@stellar/stellar-sdk";
-import { loadDeployment, rpcServer, signer, type Deployment } from "../../shared/src/chain.ts";
+import { Account, Address, Keypair, nativeToScVal, Operation, rpc, scValToNative, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { loadDeployment, PASSPHRASE, rpcServer, signer, type Deployment } from "../../shared/src/chain.ts";
 import { simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, RfqRejected, type Aggregate, type RfqRequest, type RfqResponse } from "../../shared/src/rfq.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
@@ -12,6 +12,7 @@ import {
 } from "../../shared/src/smartaccount.ts";
 import type { InstalledLimits } from "./policy.ts";
 import type { PositionInfo, SeriesInfo } from "./planner.ts";
+import type { Lister } from "./ondemand.ts";
 
 export const INDEXER_URL = process.env.INDEXER_URL ?? "http://localhost:8782";
 const UNDER = ["XLM", "BTC"] as const;
@@ -63,6 +64,8 @@ export interface Chain {
   /** whether a context rule is still on the account; throws when the chain can't be read (never guess "absent") */
   ruleState(account: string, rule: number): Promise<"present" | "absent">;
   series(asset: "XLM" | "BTC"): Promise<SeriesInfo[]>;
+  /** the market's strike tick, USD */
+  strikeTick(asset: "XLM" | "BTC"): Promise<number>;
   positions(account: string): Promise<(PositionInfo & { openTx: string })[]>;
   /** the reference maker's model value (mid, USDC per unit of the underlying) for a series; throws when unavailable */
   modelValue(asset: "XLM" | "BTC", series: number, expiry: number): Promise<number>;
@@ -79,7 +82,13 @@ async function getJson(url: string) {
   return r.json() as Promise<any>;
 }
 
-export class LiveChain implements Chain {
+/** On-demand listing: never more than this for one listing (about 0.03 XLM; rent on testnet has spiked 100x), nor below this balance. */
+export const LISTING_MAX_FEE_XLM = 5;
+export const LISTING_MIN_BALANCE_XLM = 200;
+/** a listing not confirmed by then falls back: /intent must answer */
+export const LISTING_TIMEOUT_MS = 9_000;
+
+export class LiveChain implements Chain, Lister {
   readonly d: Deployment & Record<string, any>;
   readonly agent: Keypair;
   readonly rfq: ReturnType<typeof liveAggregator>;
@@ -99,9 +108,12 @@ export class LiveChain implements Chain {
     return Number(scValToNative(v)) / 1e14;
   }
 
+  private async balance(token: string, account: string) {
+    return Number(scValToNative(await simulateRaw(token, "balance", [new Address(account).toScVal()], this.d.admin))) / S;
+  }
+
   async balances(account: string) {
-    const bal = async (token: string) => Number(scValToNative(await simulateRaw(token, "balance", [new Address(account).toScVal()], this.d.admin))) / S;
-    const [XLM, USDC] = await Promise.all([bal(this.d.xlm), bal(this.d.usdc)]);
+    const [XLM, USDC] = await Promise.all([this.balance(this.d.xlm, account), this.balance(this.d.usdc, account)]);
     return { XLM, USDC };
   }
 
@@ -142,6 +154,48 @@ export class LiveChain implements Chain {
   async series(asset: "XLM" | "BTC"): Promise<SeriesInfo[]> {
     const j = await getJson(`${INDEXER_URL}/series?asset=${asset}&status=live&limit=1000`);
     return j.series.map((s: any) => ({ id: s.id, asset: s.asset, kind: s.kind, strike: Number(s.strike), expiry: s.expiry }));
+  }
+
+  private ticks = new Map<string, number>();
+  async strikeTick(asset: "XLM" | "BTC") {
+    let t = this.ticks.get(asset);
+    if (t === undefined) {
+      const p = scValToNative(await simulateRaw(this.d.market, "params", [xdr.ScVal.scvU32(UNDER.indexOf(asset))], this.d.admin));
+      this.ticks.set(asset, (t = Number(p.strike_tick) / S));
+    }
+    return t;
+  }
+
+  /**
+   * `list_series` for one put, paid by the agent's own account (permissionless call). Callers go through OnDemand, which
+   * caps them and sends one at a time.
+   */
+  async listPut(asset: "XLM" | "BTC", strike: number, expiry: number) {
+    const deadline = Date.now() + LISTING_TIMEOUT_MS;
+    const server = rpcServer();
+    const me = this.agent.publicKey();
+    const args = [xdr.ScVal.scvU32(UNDER.indexOf(asset)), xdr.ScVal.scvU32(1), nativeToScVal(BigInt(Math.round(strike * S)), { type: "i128" }), nativeToScVal(BigInt(expiry), { type: "u64" })];
+    const [acct, xlm] = await Promise.all([server.getAccount(me), this.balance(this.d.xlm, me)]); // (this key has no USDC trustline)
+    const raw = new TransactionBuilder(new Account(acct.accountId(), acct.sequenceNumber()), { fee: "10000", networkPassphrase: PASSPHRASE })
+      .addOperation(Operation.invokeContractFunction({ contract: this.d.market, function: "list_series", args })).setTimeout(30).build();
+    const sim = await server.simulateTransaction(raw);
+    if (rpc.Api.isSimulationError(sim)) throw new Error(`list_series: ${sim.error.slice(0, 200)}`);
+    // listed by someone else since we looked: the contract returns the id and writes nothing
+    if (!sim.transactionData.getReadWrite().length) return { id: Number(scValToNative(sim.result!.retval)), tx: null };
+    const fee = Number(sim.minResourceFee) / S;
+    if (fee > LISTING_MAX_FEE_XLM) throw new Error(`list_series would cost ${fee} XLM, over the ${LISTING_MAX_FEE_XLM} XLM cap`);
+    if (xlm - fee < LISTING_MIN_BALANCE_XLM) throw new Error(`the listing account holds ${xlm} XLM, under its ${LISTING_MIN_BALANCE_XLM} XLM reserve`);
+    const tx = rpc.assembleTransaction(raw, sim).build();
+    tx.sign(this.agent);
+    const sent = await server.sendTransaction(tx);
+    if (sent.status !== "PENDING" && sent.status !== "DUPLICATE") throw new Error(`list_series not accepted: ${sent.status}`);
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 400));
+      const r = await server.getTransaction(sent.hash);
+      if (r.status === "SUCCESS") return { id: Number(scValToNative(r.returnValue!)), tx: sent.hash };
+      if (r.status === "FAILED") throw new Error(`list_series failed: ${sent.hash}`);
+    }
+    throw new Error(`list_series ${sent.hash} not confirmed in ${LISTING_TIMEOUT_MS} ms`);
   }
 
   async positions(account: string) {

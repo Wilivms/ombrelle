@@ -39,6 +39,9 @@ class SimChain implements Chain {
   ledger() {
     return Math.floor(this.t / LEDGER_SECS);
   }
+  async strikeTick() {
+    return 0.005;
+  }
   async spot(a: "XLM" | "BTC") {
     return SPOT[a];
   }

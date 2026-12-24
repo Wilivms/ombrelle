@@ -14,11 +14,9 @@ const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { day:
 const usd = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 7 });
 const usdc = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Why no expiry after `from` can cover the days to `end`: the service's last listing day, or expiries are at 08:00 UTC. */
-export function noLaterExpiry(from: number, end: number, listUntil: number): string {
-  if (listUntil < end) return `${day(from)} is the last expiry listed, because the service runs until ${day(Date.parse(TARGET_ISO) / 1000)} and lists nothing it could not settle and pay out by then`;
-  return `expiries are at 08:00 UTC and the next one, on ${day(from + 86_400)}, is after the end date`;
-}
+/** Why no expiry after `from` covers the days left: the service's last listing day. */
+export const noLaterExpiry = (from: number) =>
+  `${day(from)} is the last expiry listed, because the service runs until ${day(Date.parse(TARGET_ISO) / 1000)} and lists nothing it could not settle and pay out by then`;
 
 /** Room the account's on-chain market rule leaves for one more put of the policy's size after the floor's expiry. */
 export interface TailRoom {
@@ -57,13 +55,13 @@ export function restate(rec: PolicyRecord, decisions: Decision[], listUntil: num
     if (Math.abs(k - K) >= EPS) parts.push(`The put is struck at ${usd(k)} USD, above the floor: ${usd(K)} is not listed on that expiry, so the agent took the nearest listed strike above it, and the put pays as soon as ${A} is below ${usd(k)}.`);
     parts.push("The floor never moves: the agent does not roll it to a lower strike.");
   } else {
-    parts.push(`No put is held yet: the agent buys one at that strike to the last listed expiry on or before ${day(p.end)} once a maker quotes it within the budget. The floor never moves: the agent does not roll it to a lower strike.`);
+    parts.push(`No put is held yet: the agent buys one at that strike ${p.floorDate != null ? `expiring on ${day(p.floorDate)} at 08:00 UTC` : `to the last listed expiry on or before ${day(p.end)}`} once a maker quotes it within the budget. The floor never moves: the agent does not roll it to a lower strike.`);
   }
   parts.push(`Budget: ${usdc(total)} USDC in total for the puts; ${usdc(spent)} USDC paid, ${usdc(left)} USDC left.`);
   if (until != null && floorPuts.length) {
     const u = uncoveredDays(until, p.end, floorHorizon(p.end, p.end, listUntil));
     if (u?.rule === "not_covered")
-      parts.push(`From ${day(until)} 08:00 UTC to the end date (${u.days} days) there is no floor: ${noLaterExpiry(until, p.end, listUntil)}.`);
+      parts.push(`From ${day(until)} 08:00 UTC to the end date (${u.days} days) there is no floor: ${noLaterExpiry(until)}.`);
     else if (u?.rule === "tail_put") {
       const room = !tail ? null : !tail.sizeFits ? "the account's on-chain limits leave no room for another put of this size" : tail.premiumLeft < 0.01 ? "the account's on-chain premium limit is used up" : left < 0.01 ? "the budget is used up" : null;
       parts.push(room

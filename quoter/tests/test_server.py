@@ -1,6 +1,7 @@
 """HTTP API with an offline State (no network): shapes, signing, rejections."""
 import threading
 
+import pytest
 from fastapi.testclient import TestClient
 from stellar_sdk import Keypair
 
@@ -106,7 +107,7 @@ class SlowNetwork(server.State):
         self.reads, self.fail = [], set()
         self.maker = MAKER
         self.spot, self.params, self.errors, self.book, self.book_at = {}, {}, {}, Book(), 0.0
-        self.listed, self.listed_at = {}, 0.0
+        self.listed, self.listed_at, self.new_reads = {}, 0.0, []
         self.dep, self.src, self.market = {"oracle_guard": M}, MAKER, M
         self.hedger, self.hedge_wanted = Hedger([]), False
         self.http = self
@@ -171,3 +172,30 @@ def test_health_shows_how_old_each_input_is():
     c, st = client()
     j = c.get("/health").json()
     assert set(j["spot_age_s"]) == {"XLM"} and j["series"]["known"] == len(st.series_list) and j["series"]["age_s"] < 5
+
+
+def test_a_series_listed_seconds_ago_is_read_from_the_market_and_made_up_ids_are_not(monkeypatch):
+    st, clock, asked = SlowNetwork(), [1_800_000_000.0], []
+    monkeypatch.setattr(chain, "now", lambda: clock[0])
+    st.listed, st.status_code = {7: None}, 404  # the indexer knows ids up to 7 and answers 404 for the next one
+    expiry = 1_800_432_000
+
+    def read(contract, fn, args, src):
+        asked.append(args[0].u32.uint32)
+        if asked[-1] != 8:
+            raise chain.SimulationFailed("Error(Contract, #6)")
+        return {"id": 8, "underlying": 1, "kind": 1, "strike": 420_000_000_000, "expiry": expiry, "test": False}
+
+    monkeypatch.setattr(chain, "read", read)
+    s = st.series(8)
+    assert (s.id, s.asset, s.kind, s.strike, s.expiry, s.test) == (8, "BTC", "put", 42_000.0, expiry, False)
+    assert st.series(8) is s and asked == [8]  # kept
+    # ids that can't exist yet never reach the RPC, and plausible ones only NEW_READS times a minute
+    for sid in (5, 7 + server.NEW_IDS + 1, 999_999, *([9] * 50)):
+        with pytest.raises(server.QuoteRejected, match="unknown_series"):
+            st.series(sid)
+    assert asked == [8] + [9] * (server.NEW_READS - 1)
+    clock[0] += 61
+    with pytest.raises(server.QuoteRejected):
+        st.series(9)
+    assert len(asked) == server.NEW_READS + 1
