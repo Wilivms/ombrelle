@@ -610,3 +610,22 @@ Decisions taken alone during this run. Cite them as "E1"…
   - **No quote:** the old rule (1 % a week) stays, and the answer says no maker quoted.
   - **Unchanged:** a stated budget, total or weekly, is never changed, and `budget_source` stays `"default"`. The new `pricing.default_budget` says how the figure was set.
 - **Tests** (`agent/test/agent.test.ts`): at five volatilities (puts from ~5 to ~150 USDC), `covers` is true and the total is the quote + 25 %; above the balance it is capped and said; with no quote, the 1 % rule; the French sentence's stated 3 USDC a week is kept.
+
+### E21. The floor lasts until the date in the sentence (2026-12-24)
+- **The flaw:** a floor could only end on an expiry the keeper lists (5 days, 4 Fridays, month-end Fridays). "Until January 20" gave a put to 15 January and a promise to buy another one if the budget allowed; far BTC floors sat on 5,000 USD steps, so 42,000 became 45,000.
+- **Now:** for any end date up to the last listable day (`listUntil`, 26 Feb today), the floor is one put expiring at **08:00 UTC on that date**, at the highest strike on the on-chain tick at or below the level (XLM 0.005, BTC 500). If nobody has listed it, the agent does while answering `/intent` (`agent/src/ondemand.ts`), so makers quote it before the user signs. `list_series` is permissionless and returns the existing id when the option is already there: no contract change, no new privilege.
+- **08:00 to midnight on the end date is not a gap** (`protection.uncovered: null`): every option here expires at 08:00 UTC, and `holds_until` and the message say so.
+- **What a listing can cost, and its caps.** `/intent` is public, so:
+  - **at most one option per answer**, none when it already exists; two people asking for the same one share it;
+  - 10 a day per client (the gateway passes a hash of the IP, by /64 for IPv6, never the address), 60 a day in all, 300 live, one transaction at a time;
+  - none when 900 series are live in total: indexer lists stop at 1,000 rows, and the keeper needs room for its own;
+  - the fee is capped at 5 XLM (0.03 measured) and nothing is listed when the agent's key is under 200 XLM. At the daily cap and today's fees, that is about 2 XLM a day;
+  - an attempt is counted before it is sent and kept in Postgres: failures and restarts don't reset the count.
+- **Over a cap, or if the listing fails,** the answer is the one from before (closest listed expiry, then further puts at the same strike), and the message says why. `/intent` never fails because of a listing.
+- **The agent buys exactly that option** (`floorDate` in the policy): never a shorter one, never another strike. Policies signed earlier have no `floorDate` and behave as before.
+- **Everything downstream had to accept an option the keeper didn't list:**
+  - keeper: it follows on-chain ids, not its own list, so these are fixed, settled, paid and kept alive like the others. Reading that code showed a race: an option listed by someone else between two of the keeper's own was skipped for ever, so its expiry might never have been settled. Fixed, with a test that fails on the old code; ids missing from a saved state are read again at start;
+  - makers: a series the indexer doesn't have yet is read from the market contract (at most 30 reads a minute); the agent asks again up to 3 times.
+- **After the last listable day nothing changes:** a date past 26 Feb is held to 26 Feb on the listed ladder, and the message says the days after it have no floor. So a BTC floor "until March" still uses the 5,000 USD steps.
+- **Rejected:** listing every day and strike ahead (about 60 days × 2 assets × 2 kinds × strikes: far over the 1,000 rows, and rent for options nobody asked for); listing after the user signs (they would sign without a price).
+- **Tests:** `agent/test/ondemand.test.ts` asks for every end date from tomorrow to 1 March, for XLM and BTC, at four times of day; caps, restarts, failures and concurrent requests; `keeper/test/keeper.test.ts` settles and pays a date the keeper never listed. **Live:** `scripts/on-demand-check.ts`.

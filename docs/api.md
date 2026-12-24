@@ -399,7 +399,7 @@ The response depends on `decision`:
   - `draft` is the model's raw output.
   - `policy` is what the code validated and resolved, e.g. a fraction of holdings turned into a size.
   - `coverage_problems` is non-empty when the on-chain rule does not allow the policy. The owner must first install or extend the rules (a passkey signature in the front).
-- **Fixed floor (puts, since 2026-12-23, DECISIONS E19).** A `protective_put` or the put leg of a `collar` is one put bought once: strike fixed when drafted, expiring on the last listed expiry on or before `end`, never rolled to a lower strike. The premium is paid once, so the budget is a **total**. A `policy` answer for such a draft adds:
+- **Fixed floor (puts, since 2026-12-23, DECISIONS E19).** A `protective_put` or the put leg of a `collar` is one put bought once: strike fixed when drafted, never rolled to a lower strike. Since 2026-12-24 (DECISIONS E21) it expires at **08:00 UTC on the end date**, for any date up to the last listable one; after that, on the last listed expiry. The premium is paid once, so the budget is a **total**. A `policy` answer for such a draft adds:
   ```json
   { "protection": { "floor_usd": "0.1000000", "floor_pct_of_spot": "87.6", "size": "1250.0000000", "protected_value_usd": "125.00",
                     "holds_until": 1803571200, "holds_until_iso": "2027-02-26T08:00:00.000Z", "series": 512,
@@ -415,7 +415,15 @@ The response depends on `decision`:
       "xlm_transfer": null } }
   ```
   - `protection` (null for covered calls; null too when nothing is listed at or below the level before `end`): the floor in USD per unit (`floor_usd`, the put strike), the date it holds until (`holds_until`, an 08:00 UTC expiry), and the total cost at today's prices (`total_cost_usdc`, `null` if no maker quoted). `pricing.total_cost_usdc`, `pricing.budget_total_usdc` and `pricing.floor` carry the same.
-  - `uncovered`: the days between `holds_until` and `end`, when the end is later than any expiry that can be listed. `rule: "tail_put"`: once the put expires, the agent buys further puts **at the same strike** to the last expiry listed by then (up to `tail_until_iso`) while the remaining total budget covers them. `rule: "not_covered"`: no later expiry can be listed (nothing is listed that would settle after the services' end, `last_listable_iso`), so those days have no floor. The message says which.
+  - **`listing`** (top level, since 2026-12-24): what was done to have the option for the end date. `null` for covered calls and for ends after the last listable day.
+    ```json
+    { "listing": { "status": "listed", "expiry": 1800432000, "expiry_iso": "2027-01-20T08:00:00.000Z", "strike_usd": "0.1000000",
+                   "series": 546, "tx": "0bae323c...", "reason": null } }
+    ```
+    - `status`: `listed` (the agent just listed it, `tx`), `reused` (it was already there), or `fallback` (a cap was reached or the listing failed: `reason` says which, `series` is `null`, and the floor uses the closest listed expiry as before 2026-12-24). The message says it too.
+    - The strike is the highest one on the on-chain tick (XLM 0.005, BTC 500) at or below the level.
+    - Caps: at most one new option per answer; 10 a day per client, 60 a day in all, 300 live, none when 900 series are live.
+  - `uncovered` is **`null` when the floor lasts to 08:00 UTC on the end date**: the hours from 08:00 to midnight are not a gap. Otherwise, the days between `holds_until` and `end`: the end is after the last listable expiry, or `listing.status` is `fallback`. `rule: "tail_put"`: once the put expires, the agent buys further puts **at the same strike** to the last expiry listed by then (up to `tail_until_iso`) while the remaining total budget covers them. `rule: "not_covered"`: no later expiry can be listed (nothing is listed that would settle after the services' end, `last_listable_iso`), so those days have no floor. The message says which.
   - `required_limits.market_limits` / `usdc_transfer` / `xlm_transfer` are the exact rules to install (numbers in units, USDC; `period_ledgers` at 5 s). For a fixed floor the window covers the whole policy, so `max_premium_per_period` is the total budget, enforced on-chain; for covered calls it stays a 7-day window. `budget_enforcement` (when the account already has rules): `total` if the installed window covers the policy, `weekly` if it is a 7-day window (the agent still never spends more than the total).
   - **Kept for clients that have not switched:** `policy.max_premium_per_week` and `pricing.budget_per_week_usdc` equal the total for a fixed floor (so a 7-day rule built from them has a per-fill cap the single put fits in); `pricing.weekly_cost_usdc` and `first_purchase_usdc` are still filled. `required_limits.trades/asset/maxExpiry/premiumPerWeek` are unchanged.
   - `pricing.budget_source` can also be `stated_weekly`: the user gave a weekly figure for puts, counted for every week of the policy. The draft has a new field `max_total_premium_usdc` (a total the user stated, else null).
@@ -498,5 +506,7 @@ Every candidate series is quoted by every maker through the shared aggregator ([
 
 ### `GET /health`
 ```json
-{ "ok": true, "started_at": "...", "last_cycle": "...", "active_policies": 2, "default_account": "C..." }
+{ "ok": true, "started_at": "...", "last_cycle": "...", "active_policies": 2, "default_account": "C...",
+  "on_demand": { "today": 4, "live": 4, "clients": 2, "busiest_client": 3, "limits": { "perDay": 60, "perClientDay": 10, "live": 300, "liveTotal": 900, "queue": 1 } } }
 ```
+`on_demand` (DECISIONS E21): options listed for a user's end date in the last 24 h and still live, how many clients asked and the most by one of them, and the caps.

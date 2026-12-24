@@ -98,7 +98,15 @@ export class OnDemand {
 
   usage() {
     const now = this.now();
-    return { today: this.records.filter((r) => r.at > now - DAY).length, live: this.records.filter((r) => r.series !== null && r.expiry > now).length };
+    const per = new Map<string, number>();
+    for (const r of this.records) if (r.at > now - DAY) per.set(r.client, (per.get(r.client) ?? 0) + 1);
+    return {
+      today: this.records.filter((r) => r.at > now - DAY).length,
+      live: this.records.filter((r) => r.series !== null && r.expiry > now).length,
+      /** how many clients asked for them, and the most by one: shows that the per-client cap holds (no ids) */
+      clients: per.size,
+      busiest_client: Math.max(0, ...per.values()),
+    };
   }
 
   /** The put at `strike` on `expiry`, listed if needed. Never throws: a refusal or a failure is a `fallback`. */

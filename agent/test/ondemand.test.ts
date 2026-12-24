@@ -50,9 +50,13 @@ class Market implements Chain, Lister {
   }
   keeperLists(asset: Asset) {
     const spot7 = BigInt(Math.round(this.spots[asset] * 1e7));
-    for (const e of gridExpiries(this.t, { until: LIST_UNTIL }))
-      for (const kind of ["call", "put"] as const)
-        for (const k of strikeLadder(spot7, (e - this.t > LONG_TENOR_SECS ? LONG_LADDERS : DEFAULT_LADDERS)[asset])) this.add(asset, kind, Number(k) / 1e7, e);
+    for (const e of gridExpiries(this.t, { until: LIST_UNTIL })) {
+      const near = e - this.t <= LONG_TENOR_SECS;
+      // a Friday was first listed weeks ahead, on the long ladder, and those strikes stay when it comes near
+      const ladders = [...(near ? [DEFAULT_LADDERS] : []), ...(!near || new Date(e * 1000).getUTCDay() === 5 ? [LONG_LADDERS] : [])];
+      const strikes = new Set(ladders.flatMap((l) => strikeLadder(spot7, l[asset]).map((k) => Number(k) / 1e7)));
+      for (const kind of ["call", "put"] as const) for (const k of strikes) this.add(asset, kind, k, e);
+    }
   }
   add(asset: Asset, kind: "call" | "put", strike: number, expiry: number) {
     const s = { id: this.all.length + 1, asset, kind, strike, expiry };
@@ -265,7 +269,7 @@ test("caps survive a restart, count failed attempts, and nothing is sent when th
   assert.doesNotMatch(failed.reason!, /RPC/, "the internal error stays in the log");
   m.listFails = null;
   const b = await OnDemand.open(m, fileBook(path), m.now, { perDay: 2 });
-  assert.deepEqual(b.usage(), { today: 2, live: 1 });
+  assert.deepEqual(b.usage(), { today: 2, live: 1, clients: 1, busiest_client: 2 });
   assert.equal((await put(b, 2)).status, "fallback");
   assert.equal((await put(b, 0)).status, "reused");
   const calls = m.listCalls.length;
