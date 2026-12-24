@@ -1,6 +1,19 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-24 19:55 UTC (agent's lost write repaired, all back-end services current). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-24 23:58 UTC (hosted makers live; late-settlement guard written, not on testnet). Deadline: 2026-12-29 20:00 UTC._
+
+## Makers from one sentence, live; late settlement waiting for approval (2026-12-24, 23:38–23:58 UTC)
+**Deployed `e365c31`:** indexer, gateway, agent, the three makers and the new `ombrelle-mm-hosted` (startup-20-512, `https://huge-meet-dinosaur.eur-1.aiven.app`). Keeper stays at `24e6290`, mm-open at `162f699`. Contracts untouched.
+
+- **Hosted makers** (DECISIONS E24, `docs/api.md` → `/api/hosted`). Checked live with a new passkey account, `CBT45JGN…Q7PB`, listed in `test_hosted_makers` so stats leave it out:
+  - sentence → rules in 2.3 s; grant [`a0a8142d…`](https://stellar.expert/explorer/testnet/tx/a0a8142de0dd0c61a749149fb0a9c35a0c2a40a353eed6184d95b46329ac72db), deposit [`b7086da4…`](https://stellar.expert/explorer/testnet/tx/b7086da4e373778b96b4f467f9676f02934c3b89f41b0261df2f9cb28360c253), join [`8e5b2f33…`](https://stellar.expert/explorer/testnet/tx/8e5b2f331e1cf3b31378025f6f6768d548be3b18320cd193b9e47b3f0f652e65), new rules [`454337b1…`](https://stellar.expert/explorer/testnet/tx/454337b1623c846989ce3719db9bba354c99a47f285c1353c49c12dafc4365c5), fill [`f2878845…`](https://stellar.expert/explorer/testnet/tx/f28788450653c28bc5137a81a4d39f9ddeaa1ab6f6a2b3e49fb61915e264b1e4), pause [`1b33ebc0…`](https://stellar.expert/explorer/testnet/tx/1b33ebc0a2e051f25f508ddefa9e3705885a5f13e8bb43af08dd8f39a91463f2), leave [`c6939cde…`](https://stellar.expert/explorer/testnet/tx/c6939cde7d3d63dc8a6e0aa7324262624f68d196b4c1599b7e8667379baf695d), withdraw [`d2f78aaf…`](https://stellar.expert/explorer/testnet/tx/d2f78aaf9b39855129309d7257a4637e0a400d944eb9a4bd5d3fed5ea6d7602a);
+  - "withdraw every maker's vault to me" was refused by the LLM; a stranger's signature on new rules was refused by the account (`#3002`) and the rules stayed;
+  - redeployed mid-check: same rules, still quoting, no failed `/health` probe;
+  - final balance 288.5014295 USDC = 300 received − 11.50 locked until 25 Dec 08:00 + 0.0014295 premium. **The 11.50 is still to be claimed after that expiry.**
+- **`HOSTED_MASTER_SECRET`** is in `.env.aiven` on this Mac and on Aiven only. Losing it changes every hosted maker's quote key, so each owner would have to join again.
+- **Mistral** now prices XLM from real past returns (E25).
+- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. It needs Wiliams' approval, after the 25 December settlement is paid.
+- **Date sweep** 24 Dec → 28 Feb: passed. Two runs of 24 Dec failed at a time already past: `faketime` set to the past makes Python crawl on macOS. The script now skips past times, and one test freezes its clock.
 
 ## A write the agent lost, repaired before its restart (2026-12-24, 19:42–19:50 UTC)
 **Deployed `162f699`:** agent (serving 19:47 UTC), indexer, gateway and mm-open (19:49). Keeper stays at `24e6290`, makers at `6272cdf`. Contracts untouched.

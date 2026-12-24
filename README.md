@@ -235,6 +235,20 @@ Since then the keeper has settled, unattended, every expiry that had an open pos
 | Multi-maker, agent (old rolling agent): **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
 | Multi-maker, agent: **Sirocco** wins a BTC put | [`42f48a47…`](https://stellar.expert/explorer/testnet/tx/42f48a4791de8d5814743dfabf9841096ab8f89bbf3bd3447f92065de73ec2a4) |
 
+**A maker of your own, from one sentence (24 December 2026)**
+
+A new passkey account wrote "Sell XLM protection, carefully, with 200 USDC" and ran its own maker: **its vault and its rules, on our program** ([API](docs/api.md#a-maker-of-your-own-apihosted), DECISIONS E24). This account is our test, so our stats leave it out. Repeat it with `node scripts/hosted-maker-check.ts`.
+
+| What | Transaction |
+|---|---|
+| Deposit 300 USDC (100 for the bond) | [`b7086da4…`](https://stellar.expert/explorer/testnet/tx/b7086da4e373778b96b4f467f9676f02934c3b89f41b0261df2f9cb28360c253) |
+| Join, which puts the rules in force | [`8e5b2f33…`](https://stellar.expert/explorer/testnet/tx/8e5b2f331e1cf3b31378025f6f6768d548be3b18320cd193b9e47b3f0f652e65) |
+| New rules, signed again by the owner | [`454337b1…`](https://stellar.expert/explorer/testnet/tx/454337b1623c846989ce3719db9bba354c99a47f285c1353c49c12dafc4365c5) |
+| Its quote wins against four other makers and is filled: 100 XLM puts, strike 0.115 | [`f2878845…`](https://stellar.expert/explorer/testnet/tx/f28788450653c28bc5137a81a4d39f9ddeaa1ab6f6a2b3e49fb61915e264b1e4) |
+| Pause | [`1b33ebc0…`](https://stellar.expert/explorer/testnet/tx/1b33ebc0a2e051f25f508ddefa9e3705885a5f13e8bb43af08dd8f39a91463f2) |
+| Leave | [`c6939cde…`](https://stellar.expert/explorer/testnet/tx/c6939cde7d3d63dc8a6e0aa7324262624f68d196b4c1599b7e8667379baf695d) |
+| Withdraw everything not locked behind the option sold | [`d2f78aaf…`](https://stellar.expert/explorer/testnet/tx/d2f78aaf9b39855129309d7257a4637e0a400d944eb9a4bd5d3fed5ea6d7602a) |
+
 **Open maker registration (23 December 2026)**
 
 Anyone can join as a maker with a 100 USDC bond. The first self-registered maker is ours: `examples/maker-min`, first run from our Mac behind a temporary tunnel, now hosted on Aiven (`ombrelle-mm-open`) and quoting through 2027-02-28 ([MAKERS.md](docs/MAKERS.md#6-the-makers-we-run-testnet)).
