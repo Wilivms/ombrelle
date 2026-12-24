@@ -26,9 +26,9 @@ while [[ "$day" < "$END" || "$day" == "$END" ]]; do
       grep -E "^not ok|^# Subtest|✖|AssertionError|expected|actual" "$LOG" | grep -v '"svc"' | head -30
       exit 1
     fi
-    if [[ -n "$PY_SUITES" ]] && ! TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES >/dev/null 2>&1; then
-      echo "FAIL (quoter) at $day $hour"
-      TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES 2>&1 | tail -30
+    if [[ -n "$PY_SUITES" ]] && ! TZ=UTC faketime -f "@$day $hour" "$PY" -m pytest -q -p no:warnings -p no:cacheprovider $PY_SUITES >"$LOG" 2>&1; then
+      echo "FAIL (quoter) at $day $hour (full output: $LOG)"
+      grep -E "^E  |^FAILED|^[0-9]+ (passed|failed)" "$LOG" | head -30
       exit 1
     fi
   done
