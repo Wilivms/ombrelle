@@ -1,4 +1,4 @@
-// Per-IP rate limiting (token buckets) and CORS for the public gateway.
+// Rate limiting (token buckets) and CORS for the public gateway.
 
 export interface Bucket {
   capacity: number; // burst
@@ -38,13 +38,20 @@ export class RateLimiter {
   }
 }
 
+/**
+ * Per address, but the hosting proxy hides the visitor's: each of its 3 front addresses stands for a third of
+ * everyone (DECISIONS E22). So these are sized for a crowd, from what the site really uses: 22 reads to open it, then
+ * 12 a minute; about 6 relayed transactions for a new user who trades and installs the agent. What spends money keeps
+ * its own daily cap: `intentDay` here, FAUCET_DAILY_CAP for the faucet, OnDemand in the agent for listings.
+ */
 export const DEFAULT_LIMITS: Record<string, Bucket> = {
-  read: { capacity: 120, perMinute: 120 }, // GETs
-  rfq: { capacity: 20, perMinute: 20 }, // asks every maker
-  write: { capacity: 10, perMinute: 10 }, // agent policy actions, fill prepare
-  intent: { capacity: 5, perMinute: 3 }, // one LLM call each
-  relay: { capacity: 8, perMinute: 6 }, // spends the Channels fee budget (a new user: deploy the account, 3 agent rules, a trade)
-  faucet: { capacity: 12, perMinute: 12 / 60 }, // 12 per hour per IP: a wallet takes two calls, and judges may share an address (plus 1 grant per address per 24 h and a daily cap)
+  read: { capacity: 3000, perMinute: 3000 }, // GETs; the shared ones are served from memory (cache.ts)
+  rfq: { capacity: 90, perMinute: 90 }, // asks every maker
+  write: { capacity: 60, perMinute: 60 }, // agent policy actions, fill prepare
+  intent: { capacity: 20, perMinute: 20 }, // one LLM call each
+  intentDay: { capacity: 300, perMinute: 1000 / 1440 }, // everyone together: a burst of 300, then 1,000 a day
+  relay: { capacity: 60, perMinute: 20 }, // spends the Channels fee budget, then our own XLM
+  faucet: { capacity: 60, perMinute: 1 }, // plus 1 grant per address per 24 h and the daily cap
 };
 
 /** Origins the browser front may call from: Claude artifacts, localhost, and our own domains (ALLOWED_ORIGINS, comma separated, * wildcards). */

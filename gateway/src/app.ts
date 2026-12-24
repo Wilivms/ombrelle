@@ -19,7 +19,7 @@
 //
 // Keys never reach the browser: the Channels API key and the fallback fee
 // payer live here; the agent's write endpoints only accept this gateway
-// (INTERNAL_TOKEN). Every route is rate limited per IP, bodies are capped,
+// (INTERNAL_TOKEN). Every route is rate limited (limits.ts), bodies are capped,
 // and CORS only answers the allowed origins.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
@@ -27,6 +27,7 @@ import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
+import { SharedReads, sharedKey } from "./cache.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
@@ -39,6 +40,8 @@ export interface GatewayConfig {
   maxBody: number;
   trustProxy: boolean;
   limits?: Record<string, Bucket>;
+  /** how long a shared read is served from memory (default 4 s, 0 = never) */
+  sharedReadMs?: number;
   allowedOrigins?: string;
   /** smart-account functions the relay accepts (owner-signed rule management) */
   accountFns: string[];
@@ -202,6 +205,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
   const allowed = originMatcher(cfg.allowedOrigins);
   const internal: Record<string, string> = cfg.internalToken ? { "x-ombrelle-internal": cfg.internalToken } : {};
 
+  const shared = new SharedReads<{ status: number; body: unknown }>(cfg.sharedReadMs ?? 4000, () => deps.now());
+
   const limit = (cls: string, ip: string) => {
     const wait = limiter.take(cls, ip);
     if (wait !== null) throw new HttpError(429, { error: "rate_limited", retry_after_s: wait }, { "retry-after": String(wait) });
@@ -228,29 +233,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
 
     if (method === "GET") {
       limit("read", ip);
-      if (area === "status") return { status: 200, body: await status() };
-      if (area === "indexer" && INDEXER_PATHS.has(rest[0] ?? "")) return upstream(cfg.indexerUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search);
-      if (area === "calibration" && rest.length === 0) {
-        const c = deps.calibration?.();
-        if (!c) return { status: 200, body: { pending: true, note: "first computation running (every 6 h)" } };
-        return { status: 200, body: url.searchParams.get("full") === "1" ? c.full : c.compact };
-      }
-      if (area === "rfqs" && rest.length === 0) {
-        if (!deps.rfqLog) throw new HttpError(404, { error: "not_found" });
-        const since = Number(url.searchParams.get("since") ?? 0);
-        const lim = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit") ?? 1000)));
-        if (!Number.isFinite(since) || !Number.isFinite(lim)) throw new HttpError(400, { error: "bad_request", detail: "since (unix seconds), limit (≤ 5000)" });
-        return { status: 200, body: { rfqs: await deps.rfqLog.since(since, lim) } };
-      }
-      if (area === "makers" && rest.length === 0) return { status: 200, body: { makers: await makersStatus() } };
-      if (area === "makers" && rest.length === 2 && MAKER_PATHS.has(rest[1])) {
-        const base = cfg.makerUrls[rest[0]];
-        if (!base) throw new HttpError(404, { error: "unknown_maker" });
-        return upstream(base, `/${rest[1]}${url.search}`);
-      }
-      if (area === "agent" && rest[0] === "policies" && rest.length <= 3 && (rest.length < 3 || rest[2] === "decisions"))
-        return upstream(cfg.agentUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search, { headers: internal });
-      throw new HttpError(404, { error: "not_found" });
+      return shared.get(sharedKey(url), () => read(area, rest, url));
     }
 
     if (method === "POST") {
@@ -327,6 +310,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       if (area === "agent") {
         if (rest[0] === "intent" && rest.length === 1) {
           limit("intent", ip);
+          limit("intentDay", "all");
           const b = await readBody(req, cfg.maxBody);
           return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
         }
@@ -341,6 +325,32 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       throw new HttpError(404, { error: "not_found" });
     }
     throw new HttpError(405, { error: "method_not_allowed" });
+  }
+
+  async function read(area: string | undefined, rest: string[], url: URL): Promise<{ status: number; body: unknown }> {
+    if (area === "status") return { status: 200, body: await status() };
+    if (area === "indexer" && INDEXER_PATHS.has(rest[0] ?? "")) return upstream(cfg.indexerUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search);
+    if (area === "calibration" && rest.length === 0) {
+      const c = deps.calibration?.();
+      if (!c) return { status: 200, body: { pending: true, note: "first computation running (every 6 h)" } };
+      return { status: 200, body: url.searchParams.get("full") === "1" ? c.full : c.compact };
+    }
+    if (area === "rfqs" && rest.length === 0) {
+      if (!deps.rfqLog) throw new HttpError(404, { error: "not_found" });
+      const since = Number(url.searchParams.get("since") ?? 0);
+      const lim = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit") ?? 1000)));
+      if (!Number.isFinite(since) || !Number.isFinite(lim)) throw new HttpError(400, { error: "bad_request", detail: "since (unix seconds), limit (≤ 5000)" });
+      return { status: 200, body: { rfqs: await deps.rfqLog.since(since, lim) } };
+    }
+    if (area === "makers" && rest.length === 0) return { status: 200, body: { makers: await makersStatus() } };
+    if (area === "makers" && rest.length === 2 && MAKER_PATHS.has(rest[1])) {
+      const base = cfg.makerUrls[rest[0]];
+      if (!base) throw new HttpError(404, { error: "unknown_maker" });
+      return upstream(base, `/${rest[1]}${url.search}`);
+    }
+    if (area === "agent" && rest[0] === "policies" && rest.length <= 3 && (rest.length < 3 || rest[2] === "decisions"))
+      return upstream(cfg.agentUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search, { headers: internal });
+    throw new HttpError(404, { error: "not_found" });
   }
 
   // ----------------------------------------------------------- /api/status

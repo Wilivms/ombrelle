@@ -32,7 +32,8 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|cancel>` | protection-agent policies. `cancel` is accepted only once the owner removed the policy's rule on-chain; `pause`/`resume` are not public (below) |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits** (meant per IP, but the hosting proxy hides the visitor's address: in practice shared by everyone behind the same one of its 3 front addresses; token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 12/hour.
+- **Rate limits** (meant per IP, but the hosting proxy hides the visitor's address: in practice shared by everyone behind the same one of its 3 front addresses; token buckets; `429` + `Retry-After`): reads 3,000/min, RFQ 90/min, writes 60/min, relay and tx submit 20/min (burst 60), agent intent 20/min, faucet 60/hour. Agent intents also share one cap for everyone: a burst of 300, then 1,000 a day.
+- **Shared reads** (`/status`, `/makers`, surfaces, indexer `stats`, `series`, `expiries`, `settlements`) may be up to 4 s old. Anything about one account, position or token is read fresh.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
 
@@ -60,7 +61,7 @@ Run both steps end to end with a throwaway key: `node scripts/wallet-smoke.ts --
   "next_claim_at": "2026-12-19T15:03:00.000Z" }
 ```
 - One grant per address per 24 h. A grant whose USDC part is pending can be completed within those 24 h (call again after the trustline). After that: `429 {error: "already_claimed", next_claim_at}`.
-- Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. Per IP: 12 per hour.
+- Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. 60 calls per hour per front address.
 - Paid from the faucet treasury (`deployments/testnet-accounts.json` → `faucet_treasury`). Its XLM and USDC are rows of the runway in `/api/status` (kind `faucet_treasury`); XLM is refilled by friendbot and USDC by a swap XLM → USDC on the testnet DEX, both by the gateway, so the faucet needs no manual refill.
 
 ### `GET /api/status`

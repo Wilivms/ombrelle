@@ -6,7 +6,8 @@ import { test, after } from "node:test";
 import { createServer, type Server } from "node:http";
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
 import { checkRelay, createGateway, isAccountDeploy, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
-import { clientIp, originMatcher, RateLimiter } from "../src/limits.ts";
+import { sharedKey } from "../src/cache.ts";
+import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter } from "../src/limits.ts";
 import { seriesChecker } from "../src/series.ts";
 
 const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -101,6 +102,42 @@ test("rate limit: per IP and per class, 429 with Retry-After, refills over time"
   const rl = new RateLimiter({ x: { capacity: 1, perMinute: 1 } }, () => 0);
   assert.equal(rl.take("x", "a"), null);
   assert.equal(rl.take("x", "a"), 60);
+});
+
+test("a crowd behind one address: 60 people open the site in the same minute and nobody is refused", async () => {
+  const reads: string[] = [];
+  const gw = await gateway({ limits: DEFAULT_LIMITS }, { fetch: ((u: any, i: any) => (reads.push(String(u)), fetch(u, i))) as typeof fetch });
+  const ip = freshIp();
+  // what the site reads when it opens (measured): the three makers' surfaces for both assets, then the rest
+  const page = [...Array(3).keys()].flatMap(() => ["/api/makers/ref/surface?asset=XLM", "/api/makers/ref/surface?asset=BTC"])
+    .concat(["/api/indexer/stats", "/api/indexer/settlements?limit=50"], [...Array(14).keys()].map((n) => `/api/indexer/positions?holder=C${n}`));
+  for (let i = 0; i < 60; i++) {
+    const st = await Promise.all(page.map((p) => call(gw, p, {}, ip).then((r) => (r.arrayBuffer(), r.status))));
+    assert.deepEqual([...new Set(st)], [200], `visitor ${i + 1}`);
+  }
+  const n = (part: string) => reads.filter((u) => u.includes(part)).length;
+  assert.equal(n("/surface"), 2, "one maker request per asset serves everyone for a few seconds");
+  assert.equal(n("/positions"), 60 * 14, "an account's own data is never served from memory");
+  clock += 4001;
+  await call(gw, page[0], {}, ip);
+  assert.equal(n("/surface"), 3, "then the price is read again");
+});
+
+test("shared reads: only plain market questions, and a failure is not kept", async () => {
+  const key = (p: string) => sharedKey(new URL(p, "http://x"));
+  assert.equal(key("/api/indexer/series?status=live&asset=XLM"), key("/api/indexer/series?asset=XLM&status=live"));
+  for (const p of ["/api/indexer/positions", "/api/indexer/series?asset=XLM&holder=C1", "/api/agent/policies?account=C1", "/api/indexer/series/7", "/api/rfqs", "/api/makers/ref/health"]) assert.equal(key(p), null, p);
+  let up = false;
+  const gw = await gateway({}, { fetch: (async () => new Response("{}", { status: up ? 200 : 503 })) as typeof fetch });
+  assert.equal((await call(gw, "/api/indexer/stats")).status, 503);
+  up = true;
+  assert.equal((await call(gw, "/api/indexer/stats")).status, 200);
+});
+
+test("the sentence reader has a cap for everyone together, whatever the address", async () => {
+  const gw = await gateway({ limits: { intent: { capacity: 9, perMinute: 9 }, intentDay: { capacity: 2, perMinute: 1 } } });
+  const ask = () => call(gw, "/api/agent/intent", { method: "POST", body: JSON.stringify({ sentence: "hi" }) }).then((r) => r.status);
+  assert.deepEqual([await ask(), await ask(), await ask()], [200, 200, 429]);
 });
 
 test("a malformed RFQ stops at the gateway: no maker ever sees it", async () => {
