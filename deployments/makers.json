@@ -26,7 +26,8 @@
       "signer_identity": "ombrelle-mistral-signer",
       "rfq_url": "http://localhost:8785",
       "strategy": {
-        "summary": "Same model as the reference maker, 0.6x spread, 0.25x inventory caps, unhedged",
+        "summary": "XLM priced from the distribution of its real past returns since 2018, no volatility model; BTC from Deribit SVI. 0.6x spread, 0.25x inventory caps, unhedged",
+        "xlm_model": "empirical",
         "spread_mult": { "XLM": 0.6, "BTC": 0.6 },
         "cap_mult": { "XLM": 0.25, "BTC": 0.25 },
         "hedge": false

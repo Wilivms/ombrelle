@@ -8,6 +8,8 @@
 target
 **/logs
 **/data
+# Mistral prices XLM on this history
+!docs/data/replay-prices.json
 indexer/*.db*
 keeper/state.json
 agent/state

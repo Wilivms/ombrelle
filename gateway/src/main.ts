@@ -3,7 +3,7 @@
 //   node gateway/src/main.ts          # local: proxies the pm2 services on localhost
 //   Aiven: gateway/Containerfile, env INDEXER_URL, AGENT_URL, KEEPER_URL, MAKER_URLS, INTERNAL_TOKEN,
 //          CHANNELS_API_KEY (secret), GATEWAY_FEE_SECRET (secret), TREASURY_SECRET (secret, faucet), ALLOWED_ORIGINS, DATABASE_URL,
-//          FAUCET_DAILY_CAP (grants per UTC day, default 200)
+//          HOSTED_URL (hosted makers), MAKER_GRANTS_PER_DAY, FAUCET_DAILY_CAP (grants per UTC day, default 200)
 import { seriesChecker } from "./series.ts";
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
@@ -19,6 +19,7 @@ import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keepe
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
+import { createHosted, DEFAULT_GRANT, MakerGrant, MemoryGrantStore, PgGrantStore } from "./hosted.ts";
 import { compact as compactCalibration, computeCalibration, gatherCalibration, noetherHedge, type Asset, type Calibration, type Candle } from "../../shared/src/calibration.ts";
 import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { DEFAULT_FAUCET, Faucet, MemoryFaucetStore, PgFaucetStore, type FaucetConfig } from "./faucet.ts";
@@ -46,6 +47,7 @@ const agg = liveAggregator(d.market, feePayerAddress, {
   openList: process.env.OPEN_MAKERS === "0" ? undefined : indexerOpenList(indexerUrl),
   checkOpenQuote: vaultCheck(d.market, feePayerAddress, { usdc: d.usdc, xlm: d.xlm }),
   readVault: chainVaultReader(d.market, feePayerAddress, { usdc: d.usdc, xlm: d.xlm }),
+  hostedBase: process.env.HOSTED_URL,
 });
 
 // ------------------------------------------------------------------ runway (refreshed every 6 h, top-ups at most daily)
@@ -60,6 +62,42 @@ const faucetCfg: FaucetConfig = { ...DEFAULT_FAUCET, dailyCap: Number(process.en
 const faucetStore = db ? await PgFaucetStore.open(db) : new MemoryFaucetStore();
 const rfqLog = db ? await PgRfqLog.open(db) : new MemoryRfqLog();
 const faucet = treasury ? new Faucet(faucetCfg, faucetStore, treasuryChain(treasury, d.usdc, d.xlm), () => Math.floor(Date.now() / 1000)) : undefined;
+
+// ------------------------------------------------------------------ hosted makers (gateway/src/hosted.ts)
+const hostedUrl = process.env.HOSTED_URL?.replace(/\/+$/, "");
+const ours = new Set<string>([...(accounts.test_hosted_makers ?? []), ...(accounts.self_registered_makers ?? [])].map((m) => m.address));
+const readUsdc = async (contract: string, fn: string, args: xdr.ScVal[]) => BigInt(scValToNative(await simulateRaw(contract, fn, args, feePayerAddress)) ?? 0);
+const jsonCall = async (base: string, method: "GET" | "POST", path: string, body?: unknown) => {
+  const r = await fetch(base + path, {
+    method, headers: { "content-type": "application/json", ...(internalToken ? { "x-ombrelle-internal": internalToken } : {}) },
+    body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(method === "POST" ? 60_000 : 10_000),
+  });
+  return { status: r.status, body: await r.json().catch(() => null) as any };
+};
+const usdcOf = (a: string) => readUsdc(d.usdc, "balance", [new Address(a).toScVal()]).catch(() => 0n); // a wallet with no trustline has none
+const hosted = hostedUrl
+  ? createHosted({
+      market: d.market, usdc: d.usdc, ours, rfqLog, now: () => Math.floor(Date.now() / 1000),
+      service: (method, path, body) => jsonCall(hostedUrl, method, path, body),
+      agent: (path, body) => jsonCall(agentUrl, "POST", path, body),
+      async onChain(owner) {
+        const who = new Address(owner).toScVal();
+        const [key, url, bond, vault, balance] = await Promise.all([
+          simulateRaw(d.market, "maker_key", [who], feePayerAddress).then(scValToNative), simulateRaw(d.market, "maker_url", [who], feePayerAddress).then(scValToNative),
+          readUsdc(d.market, "maker_bond", [who]), readUsdc(d.market, "maker_balance", [who, new Address(d.usdc).toScVal()]), usdcOf(owner),
+        ]);
+        return { key: key ? Buffer.from(key).toString("hex") : null, url: url ? String(url) : null, bond, vault, balance };
+      },
+      async prepare(inv) {
+        const { auth, latest } = await prepareAuth(inv, feePayerAddress).catch((e) => { throw Object.assign(new Error(String(e?.message ?? e)), { status: 400 }); });
+        return { func: hostFn(inv).toXDR("base64"), auth: auth.map((a) => a.toXDR("base64")), latest_ledger: latest };
+      },
+      grant: treasury
+        ? new MakerGrant({ ...DEFAULT_GRANT, perDay: Number(process.env.MAKER_GRANTS_PER_DAY ?? DEFAULT_GRANT.perDay) }, db ? await PgGrantStore.open(db) : new MemoryGrantStore(),
+            treasuryChain(treasury, d.usdc, d.xlm).sendUsdc, async () => Number(await usdcOf(treasuryAddress!)) / 1e7, () => Math.floor(Date.now() / 1000))
+        : undefined,
+    })
+  : undefined;
 let runway: Runway | null = null;
 let memTopUps: Record<string, TopUpRecord> = {};
 async function refreshRunway() {
@@ -254,7 +292,7 @@ const handler = createGateway(
         // it answered an RFQ lately, or, when nobody asked for one, its /health answers
         const recent = !!h?.lastOkAt && now - h.lastOkAt < 15 * 60_000;
         return {
-          id: m.id, name: m.name, address: m.address, rfq_url: m.rfq_url,
+          id: m.id, name: m.name, address: m.address, rfq_url: m.rfq_url, hosted: m.hosted, ours: ours.has(m.address),
           online: !(h && h.downUntil > now) && (recent || (!!m.rfq_url && (await openHealth.up(m.rfq_url)))),
           last_ok_at: iso(h?.lastOkAt), failures: h?.failures ?? 0, cooling_down_until: h && h.downUntil > now ? iso(h.downUntil) : null, last_error: h?.lastError ?? null,
         };
@@ -262,6 +300,7 @@ const handler = createGateway(
     },
     runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState }),
     faucet,
+    hosted,
     rfqLog,
     calibration: () => calibration,
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),

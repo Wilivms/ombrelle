@@ -3,11 +3,13 @@
 // injected.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { Keypair } from "@stellar/stellar-sdk";
+import { Keypair, StrKey } from "@stellar/stellar-sdk";
+import { HOSTED_LABEL } from "../src/hosted.ts";
 import { signQuote, type Quote } from "../src/quote.ts";
 import { RfqAggregator, RfqRejected, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
 import type { Maker } from "../src/makers.ts";
 import {
+  indexerOpenList,
   checkMakerUrl, isPublicIp, loadOpenMakers, MAKER_MIN_USDC, openMakerId, openMakerName, HealthProbe, requestQuoteSafe, resolvePublic, safeFetchJson,
   UnsafeUrl, vaultShortfall, type SafeFetchOptions,
 } from "../src/openmakers.ts";
@@ -114,6 +116,17 @@ test("discovery: the indexer says who, the contract says which key and URL", asy
   const r = await loadOpenMakers({ list: async () => [a, b, c, d].map((address) => ({ address })), readKey: async (x) => keys[x], readUrl: async (x) => urls[x] });
   assert.deepEqual(r.makers.map((m) => [m.address, m.rfq_url, m.open, m.pubkey.equals(Buffer.alloc(32, 1))]), [[a, "https://a.example", true, true]]);
   assert.deepEqual(Object.fromEntries(r.skipped.map((s) => [s.address, s.reason])), { [b]: "no key on chain", [c]: "https only", [d]: "no URL on chain" });
+});
+
+test("discovery: passkey accounts (C...) can be makers, and the ones we host say so", async () => {
+  const c = StrKey.encodeContract(Buffer.alloc(32, 7)), g = Keypair.random().publicKey(), sly = Keypair.random().publicKey();
+  const list = await indexerOpenList("http://x", (async () => ({ ok: true, json: async () => ({ makers: [{ address: c }, { address: g }, { address: sly }, { address: "MNOPE" }, { address: "Cshort" }] }) })) as any)();
+  assert.deepEqual(list.map((x: { address: string }) => x.address), [c, g, sly]);
+  const urls: Record<string, string> = { [c]: "https://hosted.example/h/v1", [g]: "https://own.example", [sly]: "https://hosted.example.evil.net/h/v1" };
+  const r = await loadOpenMakers({ list: async () => list, readKey: async () => Buffer.alloc(32, 1), readUrl: async (a) => urls[a], hostedBase: "https://hosted.example/" });
+  assert.deepEqual(r.makers.map((m) => [m.address, !!m.hosted]), [[c, true], [g, false], [sly, false]]);
+  assert.equal(r.makers[0].operator, HOSTED_LABEL);
+  assert.match(r.makers[0].name, /^Hosted maker C/);
 });
 
 test("vault backing mirrors the contract: collateral or premium must be in the vault; the 100 USDC bond never blocks a fill", () => {

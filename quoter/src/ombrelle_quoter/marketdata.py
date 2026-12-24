@@ -4,6 +4,7 @@ Ombrelle oracle-guard spot."""
 
 from __future__ import annotations
 
+import json
 import math
 from datetime import datetime, timezone
 
@@ -12,6 +13,7 @@ import numpy as np
 
 from . import chain, garch, svi
 from .black76 import YEAR_SECS
+from .empirical import EmpiricalSurface
 from .vol import BtcSurface, XlmSurface
 
 REFLECTOR_CEX = "CCYOZJCOPG34LLQQ7N24YXBM7LL62R7ONMZ3G6WZAAYPB5OYKOMJRN63"
@@ -83,6 +85,27 @@ def build_xlm_surface(source: str) -> XlmSurface:
         chain.log("reflector_rv_failed", error=str(e)[:200])
         rv = None
     return XlmSurface(garch=g, rv_24h=rv, asof=chain.now(), source=f"{src} daily closes ({len(closes)}) + reflector 24h hourly")
+
+
+def xlm_long_history() -> tuple[list[float], str]:
+    """Daily closes since 2018 (docs/data/replay-prices.json, Binance), continued to yesterday with Kraken's."""
+    rows = json.loads((chain.ROOT / "docs/data/replay-prices.json").read_text())["rows"]
+    closes = {r[0]: float(r[2]) for r in rows if r[2]}
+    last, new = max(closes), 0
+    try:
+        r = HTTP.get("https://api.kraken.com/0/public/OHLC", params={"pair": "XLMUSD", "interval": 1440}).json()
+        for row in next(v for k, v in r["result"].items() if k != "last")[:-1]:  # without today's open candle
+            day = datetime.fromtimestamp(int(row[0]), timezone.utc).strftime("%Y-%m-%d")
+            if day > last:
+                closes[day], new = float(row[4]), new + 1
+    except Exception as e:  # noqa: BLE001 - a few missing days change little: returns are weighted over years
+        chain.log("xlm_history_not_extended", error=str(e)[:200], last=last)
+    return [closes[d] for d in sorted(closes)], f"binance daily closes to {last} + {new} from kraken"
+
+
+def build_xlm_empirical() -> EmpiricalSurface:
+    closes, src = xlm_long_history()
+    return EmpiricalSurface(closes, asof=chain.now(), source=src)
 
 
 def deribit_expiry(code: str) -> int:

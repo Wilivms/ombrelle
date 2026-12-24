@@ -2,6 +2,8 @@
 
 Ombrelle is an RFQ venue. A taker (a wallet, the app or the protection agent) asks every registered maker for a price. Each maker answers with a quote it signs off-chain, and the taker fills the best one on-chain with `fill_rfq`. The maker never sends a transaction to trade. It pre-funds a **vault** inside the market contract, and the contract moves premium and collateral from that vault when one of its quotes is filled.
 
+**No server?** From one sentence, the site can run a maker for you, with your vault and your rules ([`/api/hosted`](api.md#a-maker-of-your-own-apihosted), DECISIONS E24). This page is for makers that run their own program.
+
 This page is the whole contract between a maker and the venue. Registration is **open**: anyone who locks a 100 USDC bond can join, with no permission from us. A working maker that does everything in one command is in [`examples/maker-min/`](../examples/maker-min/maker.ts) (section 7). **The makers running today are all ours** (section 6), including the first one that registered itself.
 
 ## 1. Steps

@@ -20,6 +20,7 @@ import { simulateRaw } from "./quote.ts";
 import type { KeyReader, Maker } from "./makers.ts";
 import { RfqRejected, signedPrices, type RfqRequest, type RfqResponse } from "./rfq.ts";
 import { quoteFromJson } from "./quote.ts";
+import { HOSTED_LABEL } from "./hosted.ts";
 
 export const OPEN_MAKER_LIMITS = {
   timeoutMs: 1500,
@@ -251,6 +252,14 @@ export class HealthProbe {
   }
 }
 
+/** How a self-registered maker is shown. One whose program we host (its on-chain URL is under `hostedBase`) says so. */
+export function openMakerLabel(address: string, url: string, hostedBase?: string): { name: string; operator: string; hosted: boolean } {
+  const hosted = !!hostedBase && url.startsWith(`${hostedBase.replace(/\/+$/, "")}/h/`);
+  return hosted
+    ? { name: `Hosted maker ${address.slice(0, 5)}…${address.slice(-4)}`, operator: HOSTED_LABEL, hosted }
+    : { name: openMakerName(address, url), operator: "self-registered (join_as_maker)", hosted };
+}
+
 // ------------------------------------------------------------------ discovery
 
 export type UrlReader = (address: string) => Promise<string | null>;
@@ -280,6 +289,8 @@ export interface OpenMakerSourceOptions {
   maxReads?: number;
   /** never more than this many self-registered makers are tracked */
   maxTracked?: number;
+  /** base URL of the hosted-maker service: makers whose on-chain URL is under it are labelled as hosted */
+  hostedBase?: string;
 }
 
 export const chainVaultReader = (market: string, source: string, tokens: { usdc: string; xlm: string }): VaultReader => async (address) => {
@@ -339,8 +350,7 @@ export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ maker
         checkMakerUrl(url);
         makers.push({
           id: openMakerId(address),
-          name: openMakerName(address, url),
-          operator: "self-registered (join_as_maker)",
+          ...openMakerLabel(address, url, o.hostedBase),
           address,
           rfq_url: url.replace(/\/+$/, ""),
           enabled: true,
@@ -368,7 +378,7 @@ export const indexerOpenList = (indexerUrl: string, f: typeof fetch = fetch) => 
     return BigInt(int) * 10_000_000n + BigInt(frac.padEnd(7, "0"));
   };
   return (j.makers ?? [])
-    .filter((m: any) => typeof m?.address === "string" && /^G[A-Z2-7]{55}$/.test(m.address))
+    .filter((m: any) => typeof m?.address === "string" && /^[GC][A-Z2-7]{55}$/.test(m.address))
     .map((m: any) => ({ address: m.address, usdc: amount(m.vault_usdc), xlm: amount(m.vault_xlm) }));
 };
 

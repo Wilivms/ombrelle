@@ -52,5 +52,6 @@
       "name": "maker-min, self-registered (ours, Aiven ombrelle-mm-open)",
       "address": "GANRSEU6C2LXXAQTJ3A5JJJPTXICUMOGEKI2OIR3EXOMG7NCVMOV7QF5"
     }
-  ]
+  ],
+  "test_hosted_makers": []
 }

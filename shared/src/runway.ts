@@ -31,6 +31,8 @@ export interface AccountsFile {
   faucet_treasury?: { id: string; address: string; role: string };
   /** our makers that joined with join_as_maker (not in makers.json): their vaults are on the runway too */
   self_registered_makers?: { id: string; name: string; address: string }[];
+  /** accounts we used to test hosted makers (DECISIONS E24): shown as ours, never counted as someone's */
+  test_hosted_makers?: { id: string; address: string }[];
 }
 
 export interface Observations {

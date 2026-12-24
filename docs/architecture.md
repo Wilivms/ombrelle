@@ -130,7 +130,12 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
   - local check of every quote: request match, expiry, maker, market, and the signature against the on-chain key;
   - ranked best first; ties go to the longer validity, then the maker id;
   - 30 s cooldown for makers that time out, fail or forge.
-- **Makers we run:** one quoter process per maker (`MAKER_ID`). Each strategy is a spread and cap multiplier per asset over the same model. The Reference maker is hedged; Mistral (tight, small caps) and Sirocco (BTC-focused) are unhedged, with smaller caps. Third-party makers follow [MAKERS.md](MAKERS.md) and join with `node examples/maker-min/maker.ts <https URL>`. **The first self-registered maker was ours too** (the maker-min run of 2026-12-22).
+- **Makers we run:** one quoter process per maker (`MAKER_ID`). Each strategy is a spread and cap multiplier per asset over a pricing model: Reference and Sirocco use GARCH with a smile on XLM, Mistral the distribution of XLM's real past returns (DECISIONS E25); all three use Deribit SVI on BTC. The Reference maker is hedged; Mistral (tight, small caps) and Sirocco (BTC-focused) are unhedged, with smaller caps. Third-party makers follow [MAKERS.md](MAKERS.md) and join with `node examples/maker-min/maker.ts <https URL>`. **The first self-registered maker was ours too** (the maker-min run of 2026-12-22).
+
+- **Hosted makers** (DECISIONS E24): one more process ([`hosted.py`](../quoter/src/ombrelle_quoter/hosted.py)) runs any number of makers that belong to visitors.
+  - Rules → hash → quote key and URL → the owner's account signs `join_as_maker(key, URL)`. Which rules are in force is read back from the chain, never from our database.
+  - They are found, asked, checked and cooled down like any self-registered maker.
+  - The gateway's `/api/hosted/*` ([`gateway/src/hosted.ts`](../gateway/src/hosted.ts)) prepares the calls to sign and holds the limits.
 
 ### Agent
 > **As built (2026-12-17):** see `docs/DECISIONS.md` C1–C5. Claude Opus 5.5 returns `decision` (policy / clarify / refuse) plus a draft; code validates it; activation checks the on-chain rule A; the executor runs every 5 min.

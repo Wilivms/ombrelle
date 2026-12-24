@@ -8,6 +8,8 @@ import { restate } from "./restate.ts";
 import { strikeOnTick, VISITORS, type Listing, type OnDemand } from "./ondemand.ts";
 import { lastExpiryTime } from "../../shared/src/grid.ts";
 import type { IntentModel } from "./llm.ts";
+import { makerIntent, type MakerIntentModel } from "./makerintent.ts";
+import { RulesSchema } from "../../shared/src/hosted.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
 import { applyDefaultBudget, describe, indicativePricing, liveDefaultBudget, type Indicative } from "./pricing.ts";
 import type { PolicyRecord, Store } from "./store.ts";
@@ -29,6 +31,8 @@ export interface Ctx {
   chain: Chain;
   store: Store;
   model: IntentModel;
+  /** sentence -> hosted maker rules (makerintent.ts) */
+  makerModel?: MakerIntentModel;
   defaults: { account: string; rules: Rules };
   /** the agent's public key: the signer an owner puts in its rules */
   agentSigner?: string;
@@ -90,6 +94,12 @@ async function readBody(req: IncomingMessage): Promise<any> {
   }
 }
 
+function checkSentence(s: unknown): asserts s is string {
+  if (typeof s !== "string" || !s.trim() || s.length > 500) throw new HttpError(400, { error: "sentence (1-500 chars) required" });
+  // Postgres can't store these, and no sentence needs them
+  if (s.includes("\u0000") || !s.isWellFormed()) throw new HttpError(400, { error: "bad_characters", detail: "the sentence contains characters that are not text" });
+}
+
 export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMessage): Promise<{ status: number; body: unknown }> {
   const path = url.pathname.replace(/\/+$/, "") || "/";
   const parts = path.split("/").filter(Boolean);
@@ -107,14 +117,22 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
   // the gateway applies rate limits, request size limits and CORS for the public
   if (method !== "GET" && !internalOk(req)) throw new HttpError(403, { error: "forbidden", detail: "write endpoints are served through the gateway (/api/agent/...)" });
 
+  if (method === "POST" && path === "/maker-intent") {
+    if (!ctx.makerModel) throw new HttpError(404, { error: "not_found" });
+    const b = await readBody(req);
+    checkSentence(b.sentence);
+    const current = b.current == null ? null : RulesSchema.safeParse(b.current);
+    if (current && !current.success) throw new HttpError(400, { error: "bad_rules" });
+    const balance = Number(b.balance_usdc ?? 0);
+    return { status: 200, body: await makerIntent(ctx.makerModel, b.sentence, { balance_usdc: Number.isFinite(balance) ? balance : 0, current: current?.data ?? null }) };
+  }
+
   if (method === "POST" && path === "/intent") {
     const t0 = performance.now();
     const ms: Record<string, number> = {};
     const lap = (name: string) => void (ms[name] = Math.round(performance.now() - t0));
     const b = await readBody(req);
-    if (typeof b.sentence !== "string" || !b.sentence.trim() || b.sentence.length > 500) throw new HttpError(400, { error: "sentence (1-500 chars) required" });
-    // Postgres can't store these, and no sentence needs them
-    if (b.sentence.includes("\u0000") || !b.sentence.isWellFormed()) throw new HttpError(400, { error: "bad_characters", detail: "the sentence contains characters that are not text" });
+    checkSentence(b.sentence);
     const account: string = b.account ?? ctx.defaults.account;
     // only the demo account has standing rules; any other owner signs one per policy (activate { rules })
     const rules: Rules | undefined = (account === ctx.defaults.account ? ctx.defaults.rules : undefined);

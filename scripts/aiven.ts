@@ -39,7 +39,7 @@ const REPO = "Wilivms/ombrelle";
 const PG = "ombrelle-pg";
 const CLOUD = "google-europe-west1";
 
-type Secret = { cli: string } | { dotenv: string } | { generated: string } | { file: string };
+type Secret = { cli: string } | { dotenv: string } | { generated: string; bytes?: number } | { file: string };
 interface App {
   name: string;
   containerfile: string;
@@ -57,7 +57,7 @@ const makerUrls = (u: Record<string, string>) =>
     .join(",");
 
 export const APPS: App[] = [
-  { name: "ombrelle-indexer", containerfile: "containers/indexer.Containerfile", plan: "startup-10-256", pg: true, vars: () => ({ INDEXER_STORE: "postgres" }), secrets: {} },
+  { name: "ombrelle-indexer", containerfile: "containers/indexer.Containerfile", plan: "startup-10-256", pg: true, vars: (u) => ({ INDEXER_STORE: "postgres", HOSTED_URL: u["ombrelle-mm-hosted"] ?? "" }), secrets: {} },
   {
     name: "ombrelle-mm-reference", containerfile: "containers/maker-reference.Containerfile", plan: "startup-20-512", pg: true,
     vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], HEDGE_ENABLED: env.REFERENCE_HEDGE === "1" ? "1" : "0" }),
@@ -66,9 +66,16 @@ export const APPS: App[] = [
   { name: "ombrelle-mm-mistral", containerfile: "containers/maker-mistral.Containerfile", plan: "startup-20-512", pg: false, vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"] }), secrets: { MAKER_SIGNER_SECRET: { cli: "ombrelle-mistral-signer" } } },
   { name: "ombrelle-mm-sirocco", containerfile: "containers/maker-sirocco.Containerfile", plan: "startup-20-512", pg: false, vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"] }), secrets: { MAKER_SIGNER_SECRET: { cli: "ombrelle-sirocco-signer" } } },
   {
+    // makers that belong to visitors: their rules and funds, our program (DECISIONS E24). Losing HOSTED_MASTER_SECRET
+    // loses no money: every owner signs once more to go on
+    name: "ombrelle-mm-hosted", containerfile: "containers/maker-hosted.Containerfile", plan: "startup-20-512", pg: true,
+    vars: (u) => ({ INDEXER_URL: u["ombrelle-indexer"], PUBLIC_URL: u["ombrelle-mm-hosted"] ?? "" }),
+    secrets: { HOSTED_MASTER_SECRET: { generated: "HOSTED_MASTER_SECRET", bytes: 32 }, INTERNAL_TOKEN: { generated: "INTERNAL_TOKEN" } },
+  },
+  {
     name: "ombrelle-gateway", containerfile: "containers/gateway.Containerfile", plan: "startup-10-256", pg: true,
     vars: (u) => ({
-      INDEXER_URL: u["ombrelle-indexer"], KEEPER_URL: u["ombrelle-keeper"] ?? "", AGENT_URL: u["ombrelle-agent"] ?? "", MAKER_URLS: makerUrls(u),
+      INDEXER_URL: u["ombrelle-indexer"], KEEPER_URL: u["ombrelle-keeper"] ?? "", AGENT_URL: u["ombrelle-agent"] ?? "", MAKER_URLS: makerUrls(u), HOSTED_URL: u["ombrelle-mm-hosted"] ?? "",
       TRUST_PROXY: "1", ALLOWED_ORIGINS: env.ALLOWED_ORIGINS ?? "",
     }),
     secrets: { GATEWAY_FEE_SECRET: { cli: "ombrelle-gateway" }, TREASURY_SECRET: { cli: "ombrelle-treasury" }, CHANNELS_API_KEY: { dotenv: "CHANNELS_API_KEY" }, INTERNAL_TOKEN: { generated: "INTERNAL_TOKEN" } },
@@ -116,7 +123,7 @@ function secretValue(s: Secret): string {
     return env[s.dotenv];
   }
   if (!env[s.generated]) {
-    env[s.generated] = randomBytes(24).toString("hex");
+    env[s.generated] = randomBytes(s.bytes ?? 24).toString("hex");
     const f = join(ROOT, ".env.aiven");
     writeFileSync(f, (existsSync(f) ? readFileSync(f, "utf8") : "# Aiven deployment secrets (git-ignored). Never commit.\n") + `${s.generated}=${env[s.generated]}\n`, { mode: 0o600 });
   }

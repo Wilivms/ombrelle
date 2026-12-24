@@ -23,16 +23,17 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `GET /api/makers`, `GET /api/makers/:id/<health\|book\|model\|surface>` | maker registry + live health (the team's makers, then self-registered ones with `self_registered: true`), and the read endpoints of **the team's** makers (a self-registered maker's paths are never proxied: `404`) |
 | `POST /api/rfq` | `{instrument, side, size, taker?}` (§ RFQ): asks every team maker plus up to 4 self-registered ones, verifies each signed quote against the maker's on-chain key, drops a self-registered maker's quote its vault can't back, returns `winner`, `quotes`, `dropped`, `why`. `400 bad_request` (wrong shape, more than 7 decimals, bad address) and `400 unknown_series` (not listed or expired) are answered by the gateway: no maker sees the request |
 | `POST /api/fill/prepare` | `{taker, quote, signature}` → `{func, auth[], latest_ledger}`: a `fill_rfq` host function and the auth entries the taker must sign |
-| `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to` and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed, plus the deployment of a passkey smart account (`createContractV2` of the Smart Account Kit WASM only) |
+| `POST /api/relay` | `{func, auth[]}` signed by the user → submitted gasless through OpenZeppelin Channels (fallback: the gateway's fee payer). Only `market.fill_rfq/claim/claim_to`, the option-token redemptions, `maker_deposit/maker_withdraw/leave_as_maker`, `join_as_maker` **for makers we host only** (key and URL of rules registered for that account, else `403`) and smart-account rule management (`add/remove_context_rule`, `add/remove_policy`, `add/remove_signer`, `update_context_rule_*`) are relayed, plus the deployment of a passkey smart account (`createContractV2` of the Smart Account Kit WASM only) |
 | `POST /api/tx/prepare` | classic wallets: `{source: G..., func}` (the `func` from `/api/fill/prepare`, or any relayable market call) → `{xdr, fee_stroops, network_passphrase}`: the full transaction, simulated and assembled, with the wallet as source and a fee of 0 |
 | `POST /api/tx/submit` | classic wallets: `{xdr}` signed → `{kind, hash, status}`. Accepts exactly one operation: a relayable market call (same allow-list as `/api/relay`) or a trustline to Circle testnet USDC for the transaction's own source. Fee bumps and anything else: `403` |
 | `POST /api/faucet` | `{address: G... or C...}` → 20 XLM + 100 test USDC (below) |
 | `POST /api/faucet/trustline` | `{address: G...}` → `{xdr}`: the unsigned USDC `changeTrust` for the wallet to sign |
 | `POST /api/agent/intent` | `{sentence}` → structured policy (LLM), priced at today's quotes |
+| `/api/hosted/*` | a maker of the visitor's own, from one sentence ([below](#a-maker-of-your-own-apihosted)) |
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|cancel>` | protection-agent policies. `cancel` is accepted only once the owner removed the policy's rule on-chain; `pause`/`resume` are not public (below) |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits** (meant per IP, but the hosting proxy hides the visitor's address: in practice shared by everyone behind the same one of its 3 front addresses; token buckets; `429` + `Retry-After`): reads 3,000/min, RFQ 90/min, writes 60/min, relay and tx submit 20/min (burst 60), agent intent 20/min, faucet 60/hour. Agent intents also share one cap for everyone: a burst of 300, then 1,000 a day.
+- **Rate limits** (meant per IP, but the hosting proxy hides the visitor's address: in practice shared by everyone behind the same one of its 3 front addresses; token buckets; `429` + `Retry-After`): reads 3,000/min, RFQ 90/min, writes 60/min, relay and tx submit 20/min (burst 60), agent intent 20/min, faucet 60/hour, hosted-maker calls 60/min, working-capital grants burst 10 then 1/min. Agent and hosted-maker sentences also share one cap for everyone: a burst of 300, then 1,000 a day.
 - **Shared reads** (`/status`, `/makers`, surfaces, indexer `stats`, `series`, `expiries`, `settlements`) may be up to 4 s old. Anything about one account, position or token is read fresh.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
@@ -64,6 +65,47 @@ Run both steps end to end with a throwaway key: `node scripts/wallet-smoke.ts --
 - Global cap: `FAUCET_DAILY_CAP` grants per UTC day (default 200): `429 {error: "daily_cap", retry_at}`. 60 calls per hour per front address.
 - Paid from the faucet treasury (`deployments/testnet-accounts.json` → `faucet_treasury`). Its XLM and USDC are rows of the runway in `/api/status` (kind `faucet_treasury`); XLM is refilled by friendbot and USDC by a swap XLM → USDC on the testnet DEX, both by the gateway, so the faucet needs no manual refill.
 
+### A maker of your own: `/api/hosted`
+A visitor's account becomes a market maker: **their vault, their rules, our program** (DECISIONS E24). Always show the label `owner's rules and funds, hosted by Ombrelle`. `owner` is a `C…` (passkey) or `G…` account.
+
+The page, step by step:
+
+| Step | Call | Show |
+|---|---|---|
+| 1. Sentence | `POST /intent {sentence, owner?}` | `summary` (written by code), the rules, `preview`. One LLM call, 5–10 s |
+| 1b. Edit by hand | `POST /preview {rules, working_capital_usdc}` | the same `preview`, no LLM |
+| 2. Confirm | `POST /makers {owner, rules}` → `{version, quote_key, rfq_url, …}` | nothing is in force yet |
+| 3. Funds | `POST /api/faucet`, then `POST /grant {owner}` → `{usdc: 200, tx}` | 300 USDC: 100 bond + 200 working capital |
+| 4. Deposit | `POST /prepare {owner, action: "deposit", amount: "300"}` | bond + working capital, in one deposit |
+| 5. Join | `POST /prepare {owner, action: "join", version}` | **before signing: the maximum loss and `hosted_key_note`** |
+| 6. Follow | `GET /makers/:owner`, every 5–10 s | state, vault, samples, last answers |
+| Change or pause | steps 1, 2, 5 again (`sentence: "pause it"`, or `rules.paused: true`) | no second bond |
+| Leave | `POST /prepare {owner, action: "leave"}`, then `{action: "withdraw", amount: "all"}` | the bond returns to the vault, then everything to the account |
+
+- **`prepare`** answers `{action, fn, func, auth[], latest_ledger}`: the same shape as `/api/fill/prepare`. A passkey account signs `auth` and sends `{func, auth}` to `/api/relay`; a classic wallet sends `func` to `/api/tx/prepare`. Errors: `409 bond_missing` (join with under 100 USDC in the vault), `409 vault_empty`, `404 unknown_version`, `400` on a bad amount (USDC, 7 decimals at most, no exponent).
+- **`intent`** answers one of:
+  - `decision: "rules"` with `message`, `summary`, `rules`, `working_capital_usdc`, `bond_usdc`, `preview`. With `owner`, its current rules are sent to the model, so "bigger margin" keeps the rest;
+  - `"clarify"` or `"refuse"` with `message`;
+  - `"invalid"` with `problems[]`: the sentence asked for something out of range.
+- **`rules`** (whole numbers; anything else is `422 bad_rules` with reasons):
+
+  | Field | Values | Meaning |
+  |---|---|---|
+  | `assets` | `XLM`, `BTC` | |
+  | `instruments` | `Put`, `PutSpread`, `CallSpread`, `CoveredCall` | the vault holds USDC only: covered calls can be bought, not written |
+  | `sides` | `sell`, `buy` | the maker's side |
+  | `vol_markup_pct` | −30 to 200 | volatility over the reference model when selling, under it when buying |
+  | `half_spread_pct` | 1 to 50 | margin on the price |
+  | `max_quote_usdc` | 1 to 100,000 | locked or paid by one quote |
+  | `max_in_use_usdc` | 1 to 1,000,000 | locked by all its open options |
+  | `max_tenor_days` | 1 to 70 | longest option |
+  | `paused` | boolean | |
+- **`preview`**: `samples[]` (`asset`, `instrument`, `side`, `legs`, `strikes`, `expiry`, `your_price`, `reference_price`, `model_value`, `vs_reference_pct`, on options listed now), `warnings[]` (`{code, detail}`: `loses_on_average`, `below_reference`, `nothing_listed`, `quote_over_capital`), `max_loss_usdc`, `max_loss_note`, `hosted_key_note`. **Show the warnings next to the signature.**
+- **`GET /makers/:owner`**: `state` is `none`, `not_joined`, `starting` (signed, in force within about 15 s), `live`, `paused` or `elsewhere` (the account joined with a program that isn't ours). Also `in_force` and `versions[]`, `vault_usdc`, `in_use_usdc`, `bond_usdc`, `balance_usdc`, `max_loss_usdc`, `samples[]` (today's prices), `recent_quotes[]` (its last 20 answers: price or `refused` with the reason; lost at a restart) and `last_24h {asked, quoted, won}`.
+- **`POST /quote {owner, instrument, side, size}`** asks this maker alone and returns its signed quote, or `422` with the reason. An RFQ asks at most 4 self-registered makers, picked at random among 20, so this is how an owner sees it price at any time. `409 not_live` before it is in force.
+- **`POST /grant`**: 200 USDC, once per account ever, 10 a day, and never when it would leave the faucet under 10,000 USDC. `409 no_rules` before step 2; `429 already_granted`, `daily_cap` or `treasury_low`.
+- Try it: `node scripts/hosted-maker-check.ts`.
+
 ### `GET /api/status`
 Cached 15 s.
 ```json
@@ -73,9 +115,10 @@ Cached 15 s.
                 "keeper": {"ok": true, "last_tick_age_s": 14}, "agent": {"ok": true, "active_policies": 4, "last_cycle": "..."} },
   "makers_online": "3/3",
   "open_makers": { "listed": 1, "online": 1 },
+  "hosted_makers": { "listed": 0, "online": 0 },
   "makers": [ {"id": "reference", "name": "Ombrelle Reference", "address": "G...", "enabled": true, "online": true, "degraded": true, "latency_ms": 90, "error": null, "self_registered": false},
               {"id": "open-gcqzxm4ab", "name": "abc.trycloudflare.com (self-registered)", "address": "G...", "enabled": true, "online": true, "degraded": null, "latency_ms": null,
-               "error": null, "self_registered": true, "rfq_url": "https://abc.trycloudflare.com", "last_ok_at": "...", "failures": 0, "cooling_down_until": null} ],
+               "error": null, "self_registered": true, "hosted": false, "ours": false, "label": null, "rfq_url": "https://abc.trycloudflare.com", "last_ok_at": "...", "failures": 0, "cooling_down_until": null} ],
   "last_settlement": { "asset": "XLM", "expiry": 1797580800, "price": "0.11730903000000", "rule": "median", "used": [ {"source": "reflector_cex", "price": "...", "ts": 1797580800} ], "rejected": [], "tx_hash": "..." },
   "next_expiry": { "asset": "XLM", "expiry": 1797667200, "expiry_iso": "2026-12-19T08:00:00.000Z", "series": 16 },
   "runway": { "computed_at": "...", "target": "2027-02-28T23:59:59Z", "days_to_target": 44.6, "ok": true, "manual_refills": [], "unknown": [],
@@ -103,7 +146,7 @@ Cached 15 s.
 - `services_ok` is true when indexer, keeper and agent all answer. The keeper and agent don't block trading, so they don't make `ok` false.
 - `runway` is reported apart and never makes `ok` false.
 - Data that couldn't be read is the string `"unknown"`, never an empty list or `null`: `last_settlement` and `next_expiry` are an object, `null` (there is none) or `"unknown"`.
-- `makers_online` counts the team's makers only. Self-registered makers (`join_as_maker`, DECISIONS E18) are in `makers` with `self_registered: true` and counted in `open_makers`, and they never make `ok` false. Their `online` means: not cooling down, and either answered an RFQ within the last 15 min or answers `{"ok": true}` on `GET {rfq_url}/health` now. That call goes through the same guarded fetch as quotes (public addresses only, size and time limits), at most once a minute per maker. `last_ok_at` is the last RFQ answered, `null` if none yet.
+- `makers_online` counts the team's makers only. Self-registered makers (`join_as_maker`, DECISIONS E18) are in `makers` with `self_registered: true` and counted in `open_makers`. Those whose program we host have `hosted: true` and `label: "owner's rules and funds, hosted by Ombrelle"`; they are counted in `hosted_makers`, never in `open_makers`. `ours: true` marks accounts we run or used for tests; our hosted test accounts are in no count. None of them makes `ok` false. Their `online` means: not cooling down, and either answered an RFQ within the last 15 min or answers `{"ok": true}` on `GET {rfq_url}/health` now. That call goes through the same guarded fetch as quotes (public addresses only, size and time limits), at most once a minute per maker. `last_ok_at` is the last RFQ answered, `null` if none yet.
 - Runway rows cover the fee payers (keeper, gateway, agent, hedge, admin), each maker vault (USDC, XLM, self-registered makers of ours included), the agent's smart accounts (weekly premium caps of active policies), the Noether hedge collateral and the faucet treasury (XLM and USDC, refilled automatically). `days: null` = no burn.
   - Fee payers short of the target or under 1000 XLM are topped up by friendbot daily. Each attempt is recorded in `top_ups` (time, tx or error).
   - `state`: `ok` (reaches the target), `auto` (short, refilled automatically), `short` (needs a human: also listed in `manual_refills`; an automatic top-up that failed lands here), `unknown` (couldn't be read: `balance` and `reaches_target` are `null`, `basis` starts with `unknown:`, also listed in `unknown`).
@@ -242,10 +285,11 @@ For the public dashboard. Test mode is always excluded.
   "locked_collateral": { "USDC": "120.0000000" },
   "fills": 2, "premium_volume_usdc": "5.0000000", "traders": 1,
   "self_registered_makers": { "makers": 1, "fills": 1, "premium_volume_usdc": "0.5000000", "traders": 1 },
+  "hosted_makers": { "makers": 0, "fills": 0, "premium_volume_usdc": "0.0000000", "traders": 0 },
   "settled_expiries": 0, "live_series": 76, "excludes_test_mode": true }
 ```
 `open_interest` is the sum of open position sizes per underlying. A spread counts once at its size.
-`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
+`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. Makers whose program we host (DECISIONS E24) are in `hosted_makers`, in neither of the others; our own hosted test accounts are in no count of makers, fills, volume or traders. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
 
 ### `GET /quoter/inventory`
 Query parameters: `maker=G...` (default: the deployment's maker) and `include_test=1`.
@@ -279,7 +323,7 @@ Every maker, from the off-chain registry ([`deployments/makers.json`](../deploym
   "rfq_url": "https://abc.trycloudflare.com", "enabled": true, "strategy": null,
   "self_registered": true, "banned": false, "joined_at": "2026-12-22T...", "verified": true }
 ```
-- `id` is `open-` + the first 5 and last 4 characters of the address, lower case. `name` is the URL's host. Nothing a maker writes besides its URL is shown.
+- `id` is `open-` + the first 5 and last 4 characters of the address, lower case. `name` is the URL's host. `hosted: true` means we run the program: `name` is then `Hosted maker CABCD…WXYZ` and `operator` is `owner's rules and funds, hosted by Ombrelle`. Nothing a maker writes besides its URL is shown.
 - `rfq_url` is `null` once the maker has left or been removed. `banned: true` means the admin removed it.
 - `GET /makers?open=1` is the gateway's discovery list: active self-registered makers only, as `{ "makers": [ { "id", "name", "address", "pubkey", "rfq_url", "joined_at", "updated_at", "vault_usdc", "vault_xlm" } ] }`, largest `vault_usdc` first. The vault amounts come from `maker_funds` events and only order the gateway's on-chain reads: it re-reads the vault, key and URL from the contract before using a maker.
 

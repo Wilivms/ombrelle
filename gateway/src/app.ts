@@ -13,6 +13,7 @@
 //   POST /api/tx/submit                  classic wallets: submit that transaction (or the USDC trustline) once signed
 //   POST /api/faucet                     20 XLM + 100 test USDC per address per 24 h (daily cap)
 //   POST /api/faucet/trustline           the unsigned USDC changeTrust transaction for a G... wallet
+//   /api/hosted/*                        a maker of your own in one sentence (hosted.ts)
 //   POST /api/agent/intent               sentence → policy (LLM), via the agent
 //   GET  /api/agent/policies[/:id[/decisions]]
 //   POST /api/agent/policies/:id/<activate|cancel>   (cancel: only once the owner removed the rule on-chain)
@@ -27,6 +28,8 @@ import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
+import { HOSTED_LABEL } from "../../shared/src/hosted.ts";
+import type { HostedApi } from "./hosted.ts";
 import { SharedReads, sharedKey } from "./cache.ts";
 import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
@@ -54,8 +57,8 @@ export interface GatewayConfig {
 
 export const DEFAULT_ACCOUNT_FNS = ["add_context_rule", "remove_context_rule", "update_context_rule_valid_until", "update_context_rule_name", "add_policy", "remove_policy", "add_signer", "remove_signer"];
 // option tokens: the holder redeems its own LONG/SHORT (redeem_for is the keeper's, it pays its own fees);
-// tokenize_position is permissionless and turns a claimable position into tokens before expiry
-export const DEFAULT_MARKET_FNS = ["fill_rfq", "claim", "claim_to", "redeem_long", "redeem_short", "redeem_pair", "tokenize_position"];
+// join_as_maker only for makers we host (checkJoin). tokenize_position is permissionless and turns a claimable position into tokens before expiry
+export const DEFAULT_MARKET_FNS = ["fill_rfq", "claim", "claim_to", "redeem_long", "redeem_short", "redeem_pair", "tokenize_position", "maker_deposit", "maker_withdraw", "join_as_maker", "leave_as_maker"];
 
 /** Chain and maker I/O, injected so tests can run without a network. */
 export interface Deps {
@@ -69,7 +72,8 @@ export interface Deps {
   relayDeploy?(func: string, auth: string[]): Promise<any>;
   makers(): Promise<{ id: string; name: string; address: string; rfq_url: string; enabled?: boolean }[]>;
   /** self-registered makers (join_as_maker) with the aggregator's view of their health; main.ts asks their /health through the guarded fetch */
-  openMakers?(): Promise<{ id: string; name: string; address: string; rfq_url: string; online: boolean; last_ok_at: string | null; failures: number; cooling_down_until: string | null; last_error: string | null }[]>;
+  hosted?: HostedApi;
+  openMakers?(): Promise<{ id: string; name: string; address: string; rfq_url: string; hosted?: boolean; ours?: boolean; online: boolean; last_ok_at: string | null; failures: number; cooling_down_until: string | null; last_error: string | null }[]>;
   runway(): Promise<any> | any;
   /** classic wallets: simulate + assemble a market call with the wallet as transaction source */
   prepareTx?(source: string, func: string): Promise<any>;
@@ -212,6 +216,13 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
     if (wait !== null) throw new HttpError(429, { error: "rate_limited", retry_after_s: wait }, { "retry-after": String(wait) });
   };
 
+  /** We pay for a join only when it names a maker we host: anyone else's program registers with its own account. */
+  async function checkJoin(funcB64: string, fn?: string) {
+    if (fn !== "join_as_maker") return;
+    if (!deps.hosted || !(await deps.hosted.joinIsHosted(decodeInvocation(funcB64).args)))
+      throw new HttpError(403, { error: "not_allowed", detail: "join_as_maker is relayed only for makers hosted by Ombrelle (POST /api/hosted/makers). To join with your own program, send it from your account: docs/MAKERS.md" });
+  }
+
   async function upstream(base: string, path: string, init: RequestInit & { headers?: Record<string, string> } = {}) {
     const r = await deps.fetch(base.replace(/\/+$/, "") + path, { ...init, signal: AbortSignal.timeout(init.method === "POST" ? 60_000 : 10_000) });
     const text = await r.text();
@@ -264,6 +275,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
           return { status: 200, body: { success: true, ...(await deps.relayDeploy(b.func, b.auth)) } };
         }
         const inv = checkRelay(b.func, cfg);
+        await checkJoin(b.func, inv.fn);
         deps.log("relay", { ip, contract: inv.contract, fn: inv.fn });
         return { status: 200, body: { success: true, ...(await deps.relay(b.func, b.auth, inv)) } }; // `success` = the Smart Account Kit relayer shape
       }
@@ -273,6 +285,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         if (typeof b.source !== "string" || !StrKey.isValidEd25519PublicKey(b.source) || typeof b.func !== "string")
           throw new HttpError(400, { error: "bad_request", detail: "{ source: G... wallet address, func: base64 HostFunction (from /api/fill/prepare) }" });
         const inv = checkRelay(b.func, { market: cfg.market, marketFns: cfg.marketFns, accountFns: [] });
+        await checkJoin(b.func, inv.fn);
         if (!deps.prepareTx) throw new HttpError(404, { error: "not_found" });
         deps.log("tx_prepare", { ip, fn: inv.fn });
         return { status: 200, body: await deps.prepareTx(b.source, b.func) };
@@ -282,6 +295,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         const b = await readBody(req, cfg.maxBody);
         if (typeof b.xdr !== "string") throw new HttpError(400, { error: "bad_request", detail: "{ xdr: signed base64 TransactionEnvelope }" });
         const c = checkSubmit(b.xdr, cfg);
+        if (c.fn === "join_as_maker") await checkJoin((c.tx.operations[0] as any).func.toXDR("base64"), c.fn);
         if (!deps.submitTx) throw new HttpError(404, { error: "not_found" });
         deps.log("tx_submit", { ip, kind: c.kind, fn: c.fn });
         return { status: 200, body: { kind: c.kind, ...(await deps.submitTx(c.tx)) } };
@@ -306,6 +320,17 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
           if (e instanceof FaucetError) throw new HttpError(e.status, e.body);
           throw e;
         }
+      }
+      if (area === "hosted" && rest.length === 1 && deps.hosted) {
+        const action = rest[0];
+        if (!["intent", "preview", "makers", "prepare", "quote", "grant"].includes(action)) throw new HttpError(404, { error: "not_found" });
+        limit(action === "intent" ? "intent" : action === "grant" ? "grant" : "hosted", ip);
+        if (action === "intent") limit("intentDay", "all");
+        const b = await readBody(req, cfg.maxBody);
+        if (action === "intent") return deps.hosted.intent(b);
+        const out = await (action === "preview" ? deps.hosted.preview(b) : action === "makers" ? deps.hosted.create(b) : action === "prepare" ? deps.hosted.prepare(b) : action === "quote" ? deps.hosted.quote(b) : deps.hosted.grant(b));
+        deps.log("hosted", { ip, action, owner: b.owner });
+        return { status: 200, body: out };
       }
       if (area === "agent") {
         if (rest[0] === "intent" && rest.length === 1) {
@@ -342,6 +367,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       if (!Number.isFinite(since) || !Number.isFinite(lim)) throw new HttpError(400, { error: "bad_request", detail: "since (unix seconds), limit (≤ 5000)" });
       return { status: 200, body: { rfqs: await deps.rfqLog.since(since, lim) } };
     }
+    if (area === "hosted" && rest[0] === "makers" && rest.length === 2 && deps.hosted) return { status: 200, body: await deps.hosted.status(rest[1]) };
     if (area === "makers" && rest.length === 0) return { status: 200, body: { makers: await makersStatus() } };
     if (area === "makers" && rest.length === 2 && MAKER_PATHS.has(rest[1])) {
       const base = cfg.makerUrls[rest[0]];
@@ -380,7 +406,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         ...team,
         ...open.map((m) => ({
           id: m.id, name: m.name, address: m.address, enabled: true, online: m.online, degraded: null, latency_ms: null, error: m.last_error,
-          self_registered: true, rfq_url: m.rfq_url, last_ok_at: m.last_ok_at, failures: m.failures, cooling_down_until: m.cooling_down_until,
+          self_registered: true, hosted: !!m.hosted, ours: !!m.ours, label: m.hosted ? HOSTED_LABEL : null, rfq_url: m.rfq_url, last_ok_at: m.last_ok_at, failures: m.failures, cooling_down_until: m.cooling_down_until,
         })),
       ];
     });
@@ -418,7 +444,9 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
     const strip = (h: any) => ({ ok: h.ok, http: h.http, latency_ms: h.latency_ms, error: h.error });
     // makers_online counts the team's makers; self-registered ones are reported apart and never make status fail
     const enabled = makers.filter((m) => m.enabled && !m.self_registered);
-    const open = makers.filter((m) => m.self_registered);
+    const open = makers.filter((m) => m.self_registered && !(m as any).hosted);
+    // owners' makers that run on our server: neither ours nor independent. Our own test accounts are left out
+    const hosted = makers.filter((m) => (m as any).hosted && !(m as any).ours);
     // `ok` answers one question: can a judge trade right now? Runway and the keeper/agent are reported apart.
     // Data that could not be read is "unknown", never an empty list or null.
     const read = (r: { status: number; body: any } | null, key: string): any[] | "unknown" =>
@@ -447,6 +475,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       },
       makers_online: `${enabled.filter((m) => m.online).length}/${enabled.length}`,
       open_makers: { listed: open.length, online: open.filter((m) => m.online).length },
+      hosted_makers: { listed: hosted.length, online: hosted.filter((m) => m.online).length },
       makers,
       last_settlement: settlements === "unknown" ? "unknown" : (settlements[0] ?? null),
       next_expiry: expiries === "unknown" ? "unknown" : (expiries[0] ?? null),

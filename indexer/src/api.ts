@@ -7,7 +7,7 @@
 // attached to them are excluded unless ?include_test=1.
 import type { Store } from "./store.ts";
 import { muxedStrkey } from "../../shared/src/muxed.ts";
-import { openMakerId, openMakerName } from "../../shared/src/openmakers.ts";
+import { openMakerId, openMakerLabel } from "../../shared/src/openmakers.ts";
 
 export const ASSET = ["XLM", "BTC"] as const;
 const KIND = ["call", "put"] as const;
@@ -33,6 +33,8 @@ export interface Ctx {
   maker: string;
   /** deployments/makers.json entries (off-chain names, endpoints, strategies) */
   makersConfig?: () => { id: string; name: string; operator: string; address: string; rfq_url: string; enabled?: boolean; strategy: unknown }[];
+  /** hosted makers (DECISIONS E24): the service's base URL, and our own test accounts, which count nowhere */
+  hosted?: { base: string; tests: ReadonlySet<string> };
   explorer: string;
   status: () => Record<string, unknown>;
 }
@@ -362,12 +364,18 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       // headline fills, volume and traders count our makers only: a self-registered maker
       // trading with its own second account must not inflate them (reported apart below)
       const cfgAddrs = new Set((ctx.makersConfig?.() ?? []).map((c) => c.address));
-      const selfReg = (await store.all<any>("SELECT maker FROM open_makers")).map((r) => r.maker as string).filter((a) => !cfgAddrs.has(a));
-      const inSelf = selfReg.length ? `maker IN (${selfReg.map(() => "?").join(",")})` : "1 = 0";
-      const agg = (where: string) => store.get<any>(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions WHERE test = 0 AND ${where}`, ...selfReg);
-      const all = (await agg(`NOT (${inSelf})`))!;
-      const self = (await agg(inSelf))!;
+      const outside = (await store.all<any>("SELECT maker, rfq_url FROM open_makers")).filter((r) => !cfgAddrs.has(r.maker))
+        .map((r) => ({ maker: r.maker as string, hosted: openMakerLabel(r.maker, r.rfq_url, ctx.hosted?.base).hosted }));
+      const selfReg = outside.filter((r) => !r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
+      const hosted = outside.filter((r) => r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
+      const agg = async (of: string[], not = "") => (await store.get<any>(
+        `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions
+         WHERE test = 0 AND ${not} (${of.length ? `maker IN (${of.map(() => "?").join(",")})` : "1 = 0"})`, ...of))!;
+      const all = await agg(outside.map((r) => r.maker), "NOT");
+      const apart = async (of: string[]) => {
+        const r = await agg(of);
+        return { makers: of.length, fills: num(r.n), premium_volume_usdc: dec(BigInt(r.prem)), traders: num(r.traders) };
+      };
       const settled = await store.all<any>("SELECT underlying, expiry FROM settlements");
       const tests = await testExpiries(store);
       const traders = { n: all.traders };
@@ -381,7 +389,8 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           fills: num(all.n),
           premium_volume_usdc: dec(BigInt(all.prem)),
           traders: num(traders.n),
-          self_registered_makers: { makers: selfReg.length, fills: num(self.n), premium_volume_usdc: dec(BigInt(self.prem)), traders: num(self.traders) },
+          self_registered_makers: await apart(selfReg),
+          hosted_makers: await apart(hosted),
           settled_expiries: settled.filter((s) => !tests.has(`${s.underlying}:${s.expiry}`)).length,
           live_series: num(live.n),
           excludes_test_mode: true,
@@ -450,6 +459,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         const onchain = chainRows.get(addr);
         const op = openRows.get(addr);
         const selfRegistered = !c && !!op;
+        const label = selfRegistered ? openMakerLabel(addr, op.rfq_url, ctx.hosted?.base) : null;
         const vault = await store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
         const f = (await store.get<any>(
           `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr))!;
@@ -470,13 +480,14 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         for (const r of locked) lockedBy[r.collateral_token] = (lockedBy[r.collateral_token] ?? 0n) + BigInt(r.c);
         return {
           id: c?.id ?? (selfRegistered ? openMakerId(addr) : null),
-          name: c?.name ?? (selfRegistered ? openMakerName(addr, op.rfq_url) : null),
-          operator: c?.operator ?? (selfRegistered ? "self-registered (join_as_maker)" : null),
+          name: c?.name ?? label?.name ?? null,
+          operator: c?.operator ?? label?.operator ?? null,
           address: addr,
           rfq_url: c?.rfq_url ?? (selfRegistered && num(op.active) ? op.rfq_url : null),
           enabled: c ? c.enabled !== false : selfRegistered && !!num(op.active),
           strategy: c?.strategy ?? null,
           self_registered: selfRegistered,
+          hosted: !!label?.hosted,
           banned: !!op && !!num(op.banned),
           joined_at: op?.joined_at ?? null,
           on_chain: onchain ? { registered: true, active: !!num(onchain.active), pubkey: onchain.pubkey, updated_at: onchain.updated_at } : { registered: false },
@@ -505,7 +516,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         for (const b of await store.all<any>("SELECT maker, token, balance FROM maker_balances WHERE token IN (?, ?)", ctx.usdc, ctx.xlm)) bal.set(`${b.maker}:${b.token}`, BigInt(b.balance));
         const v = (m: string, t: string) => bal.get(`${m}:${t}`) ?? 0n;
         open.sort((a, b) => (v(b.maker, ctx.usdc) > v(a.maker, ctx.usdc) ? 1 : v(b.maker, ctx.usdc) < v(a.maker, ctx.usdc) ? -1 : a.maker < b.maker ? -1 : 1));
-        return { status: 200, body: { makers: open.map((r) => ({ id: openMakerId(r.maker), name: openMakerName(r.maker, r.rfq_url), address: r.maker, pubkey: r.pubkey, rfq_url: r.rfq_url, joined_at: r.joined_at, updated_at: r.updated_at, vault_usdc: dec(v(r.maker, ctx.usdc)), vault_xlm: dec(v(r.maker, ctx.xlm)) })) } };
+        return { status: 200, body: { makers: open.map((r) => ({ id: openMakerId(r.maker), name: openMakerLabel(r.maker, r.rfq_url, ctx.hosted?.base).name, address: r.maker, pubkey: r.pubkey, rfq_url: r.rfq_url, joined_at: r.joined_at, updated_at: r.updated_at, vault_usdc: dec(v(r.maker, ctx.usdc)), vault_xlm: dec(v(r.maker, ctx.xlm)) })) } };
       }
       const makers = [];
       for (const a of addrs.sort((x, y) => order(x) - order(y))) makers.push(await one(a));

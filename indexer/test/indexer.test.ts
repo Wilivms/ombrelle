@@ -269,6 +269,18 @@ both("self-trading can't inflate the headline: self-registered makers' fills and
   assert.equal(after.premium_volume_usdc, before.premium_volume_usdc);
   assert.equal(after.traders, before.traders);
   assert.deepEqual(after.self_registered_makers, { makers: 2, fills: 3, premium_volume_usdc: "150.0000000", traders: 1 });
+  // a maker we host is counted apart from the independent ones, and our own test account nowhere
+  assert.deepEqual(after.hosted_makers, { makers: 0, fills: 0, premium_volume_usdc: "0.0000000", traders: 0 });
+  const hosted = { base: "https://m21.example", tests: new Set<string>() };
+  const rejoin = ev(MARKET, [sym("maker_joined"), addr(OPEN)], map({ pubkey: xdr.ScVal.scvBytes(Buffer.alloc(32, 23)), rfq_url: xdr.ScVal.scvString("https://m21.example/h/v1") }));
+  await store.apply(rejoin, decode(rejoin));
+  const view = async (c: Ctx, path: string) => (await handle(c, new URL(path, "http://x"))).body as any;
+  const h = await view({ ...ctx, hosted }, "/stats");
+  assert.deepEqual([h.fills, h.self_registered_makers.makers, h.self_registered_makers.fills, h.hosted_makers.makers, h.hosted_makers.fills], [before.fills, 1, 0, 1, 3]);
+  const m = await view({ ...ctx, hosted }, `/makers/${OPEN}`);
+  assert.deepEqual([m.hosted, m.operator, m.self_registered], [true, "owner's rules and funds, hosted by Ombrelle", true]);
+  const t = await view({ ...ctx, hosted: { ...hosted, tests: new Set([OPEN]) } }, "/stats");
+  assert.deepEqual([t.fills, t.self_registered_makers.makers, t.hosted_makers.makers, t.hosted_makers.fills], [before.fills, 1, 0, 0]);
   // discovery list: richest free vault first, balances included for the gateway's read order
   const list: any = (await handle(ctx, new URL("/makers?open=1", "http://x"))).body;
   assert.deepEqual(list.makers.map((m: any) => [m.address, m.vault_usdc]), [[RICH, "900.0000000"], [OPEN, "200.0000000"]]);

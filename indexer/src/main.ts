@@ -4,9 +4,10 @@
 //
 //   node indexer/src/main.ts        # pm2: ecosystem.config.cjs; Aiven: indexer/Containerfile
 import { createServer } from "node:http";
-import { mkdirSync } from "node:fs";
+import { mkdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EXPLORER, loadDeployment, loadEnv, log, ROOT, rpcServer } from "../../shared/src/chain.ts";
+import type { AccountsFile } from "../../shared/src/runway.ts";
 import { handle, type Ctx } from "./api.ts";
 import { loadMakerConfig } from "../../shared/src/makers.ts";
 import { ingestOnce, ingestTokens } from "./ingest.ts";
@@ -59,6 +60,7 @@ async function poll() {
   setTimeout(poll, POLL_MS);
 }
 
+const accounts: AccountsFile = JSON.parse(readFileSync(join(ROOT, "deployments", "testnet-accounts.json"), "utf8"));
 const ctx: Ctx = {
   get store() {
     return store;
@@ -81,6 +83,7 @@ const ctx: Ctx = {
       return cache.v;
     };
   })(),
+  hosted: process.env.HOSTED_URL ? { base: process.env.HOSTED_URL, tests: new Set((accounts.test_hosted_makers ?? []).map((m) => m.address)) } : undefined,
   explorer: EXPLORER,
   status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, store: store.kind, market: d.market, oracle_guard: d.oracle_guard, ...status }),
 };

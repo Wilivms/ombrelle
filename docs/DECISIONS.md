@@ -648,3 +648,46 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Flag:** `settled_late` event and `late(underlying, expiry)`, which returns the expiry whose data gave the price. The stored rule stays `Degraded`: the live market decodes five rules, and a sixth would make it refuse the settlement. No market, keeper or indexer change is needed; the indexer shows these as `degraded`.
 - **Measured** on the real testnet feeds (read-only): 14 reads for a 2-day-old expiry, 24 for a 60-day-old one, about 2 M instructions each. Every round since the feeds started is still readable.
 - **Rejected:** a price given by the admin (breaks "no price override"), refunding both sides (the losing side would wait for it), a round id given by the caller (more to check, nothing gained), and using today's price (the caller chooses the moment).
+
+### E24. A maker of your own in one sentence (approved by Wiliams, 2026-12-24)
+- **What:** "Sell XLM protection, carefully, with 200 USDC" becomes a live maker that belongs to the visitor: their vault, their rules, their right to withdraw. We host the program (`quoter/src/ombrelle_quoter/hosted.py`). One owner, one vault, signed RFQ quotes: not a pool, not an AMM. No contract change.
+- **The LLM reads the sentence once** (`agent/src/makerintent.ts`). It never prices a quote. Code checks every value against fixed ranges, refuses what is outside instead of bending it, and writes the summary the owner confirms. Prices are the reference model's, moved by the rules, inside the 1.5 s limit.
+- **The owner's approval is on-chain, not a login.** The rules are hashed with the owner's address. The quote key and the URL both come from that hash, and the owner's account signs `join_as_maker(key, URL)`. So:
+  - only the owner can put rules in force, change them or pause them: each is one more signature, with no second bond;
+  - the contract accepts one key per maker, so quotes under the old rules die with the change;
+  - anyone can write a draft for any address; without the signature it does nothing. Drafts never block the owner: past the limit the oldest goes.
+- **What we hold:** one master secret, from which quote keys are recomputed after a restart. A quote key can only sign quotes, so a stolen key or a bug costs at most the vault. That is the maximum loss shown before signing. `max_in_use_usdc` and the other rules are applied by our program, not by the contract; only the vault's balance is.
+- **USDC only:** a hosted maker can buy covered calls, not write them. Writing needs XLM in the vault, a second deposit and a second kind of loss to explain.
+- **The relay pays** for deposits, withdrawals and leaving, and for a join only when its key and URL are rules registered for that account. Someone else's program registers at its own cost, as before.
+- **Working capital:** the faucet's 100 USDC is the bond. A grant of 200 USDC, once per account ever, 10 a day, never leaving the treasury under 10,000 USDC, and only after rules are registered. Worst case: 2,000 USDC a day until the reserve.
+- **Seen quoting:** an RFQ asks 4 self-registered makers at random among 20, so a new one may not be asked for a while. Its owner sees today's prices on real options, its last 20 answers, and can ask it directly.
+- **Named for what it is:** "owner's rules and funds, hosted by Ombrelle". Counted in `hosted_makers`, never with ours nor with the independent ones; our test accounts are in no count.
+- **Rejected:** a login or signed message for changing rules (a second authority beside the chain); storing a key per maker (more secrets, nothing gained); one shared vault (a pool); on-chain rules (a contract change, five days before the deadline).
+- **Tests:** `quoter/tests/test_hosted.py`, `gateway/test/hosted.test.ts`, `agent/test/makerintent.test.ts` (real recorded answers). **Live:** `scripts/hosted-maker-check.ts`.
+
+### E25. Mistral prices XLM from its real past, not from a volatility model (2026-12-24)
+- **The problem:** our three makers used one model with different spreads. That is one opinion quoted three times.
+- **Now:** Mistral's XLM prices come from the distribution of XLM's actual returns since 2018 (`quoter/src/ombrelle_quoter/empirical.py`): for each horizon, the past moves of that length, recent ones weighing more (half-life one year), centred so the forward is fair, plus 10 % for the risk and a floor of 35 % volatility. No GARCH, no smile. BTC stays on Deribit's SVI. Spreads and caps are unchanged.
+- **Compared before switching:** implied volatility at the money, today:
+
+  | Horizon | Mistral | Reference |
+  |---|---|---|
+  | 1 day | 0.78 | 0.75 to 0.86, whatever the horizon |
+  | 7 days | 0.85 | same |
+  | 30 days | 1.01 | same |
+  | 65 days | 1.05 | same |
+
+  Backtest since 2020 (405 dates), average put price against the average payout, in % of spot:
+
+  | Put | Paid out | Reference | Mistral |
+  |---|---|---|---|
+  | 1 day, strike 90 % | 0.077 | 0.193 | 0.113 |
+  | 5 days, 90 % | 0.543 | 1.453 | 0.933 |
+  | 5 days, 100 % | 3.563 | 4.689 | 4.344 |
+  | 14 days, 90 % | 1.632 | 3.939 | 3.305 |
+  | 60 days, 90 % | 6.349 | 11.971 | 12.221 |
+  | 60 days, 100 % | 11.085 | 17.161 | 18.278 |
+
+  Cheaper than the reference on short far puts, dearer on long options, above the average payout everywhere. The two now disagree for a reason a trader can read.
+- **What the backtest doesn't show:** averages over a period that includes 2021 and one asset. It says the prices aren't giving money away, not that the maker is profitable.
+- **Same tests** as the reference model: put-call parity, no arbitrage across strikes and expiries, bounds, Greeks (`quoter/tests/test_empirical.py`).
