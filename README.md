@@ -340,18 +340,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-429 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+499 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
-| `market`, `oracle_guard`, shared types | `cargo test` | 116 |
+| `market`, `oracle_guard`, shared types | `cargo test` | 125 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 204 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 215 |
 | Front: option logic, positions | `cd app && npm install && npm test` | 18 |
-| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 72 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 122 |
 
-- 3 of the 204 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 215, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 
@@ -370,7 +370,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 
 ## Known limits
 - **Testnet only, not audited.** The USDC and the options have no value.
-- **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min we host on Aiven. They have separate keys and vaults, but one operator, and Mistral and Sirocco use the reference model with other spreads and caps: today the competition shows the mechanism, not independent opinions. No outside maker has joined yet.
+- **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min we host on Aiven. They have separate keys and vaults, but one operator. On XLM, Mistral prices from the distribution of real past returns and Reference and Sirocco from a volatility model; on BTC all three use the same Deribit curve. No outside maker has joined yet. A maker a visitor creates from a sentence uses their rules and funds but **our program and our reference model**: we label it that way, count it apart, and don't call it independent.
 - **The 100 USDC bond isn't slashable.** It sits outside the maker's tradable vault, so one bond backs one maker and fills never touch it; a maker needs 100 USDC plus working capital. Self-registered makers can open at most half of each series' cap (10 % each), and our headline stats count them apart. Takers are protected by full collateral, not by the bond.
 - **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.

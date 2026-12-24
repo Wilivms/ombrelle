@@ -15,7 +15,7 @@ import { BOND_USDC, HOSTED_LABEL, type Rules } from "../../shared/src/hosted.ts"
 import { openMakerId } from "../../shared/src/openmakers.ts";
 import type { Invocation } from "../../shared/src/smartaccount.ts";
 import { migrate, type Db } from "../../shared/src/db.ts";
-import type { RfqLog } from "./rfqlog.ts";
+import type { RfqLog, RfqRecord } from "./rfqlog.ts";
 import { HttpError } from "./app.ts";
 
 export const isAccount = (a: unknown): a is string => typeof a === "string" && (StrKey.isValidContract(a) || StrKey.isValidEd25519PublicKey(a));
@@ -146,6 +146,17 @@ export function createHosted(d: HostedDeps) {
     return { status: 200, body: { ...r.body, preview: await preview(r.body.rules, r.body.working_capital_usdc), bond_usdc: BOND_USDC } };
   }
 
+  // every owner's page polls: the day's RFQs are read once for all of them, every 15 s
+  let day: { at: number; rows: Promise<RfqRecord[]> } | null = null;
+  function lastDay(): Promise<RfqRecord[]> {
+    const now = d.now();
+    if (!day || now - day.at >= 15) {
+      day = { at: now, rows: d.rfqLog?.since(now - 86_400, 5000) ?? Promise.resolve([]) };
+      day.rows.catch(() => (day = null));
+    }
+    return day.rows;
+  }
+
   /** The market call for one step, ready to sign. Amounts are decimal USDC; withdraw takes "all". */
   async function prepare(b: any) {
     const owner = ownerOf(b);
@@ -194,7 +205,7 @@ export function createHosted(d: HostedDeps) {
 
   async function status(owner: string) {
     if (!isAccount(owner)) throw bad("a G... or C... account");
-    const [chain, mine, log] = await Promise.all([d.onChain(owner), d.service("GET", `/owners/${owner}`).then(ok), d.rfqLog?.since(d.now() - 86_400, 5000) ?? []]);
+    const [chain, mine, log] = await Promise.all([d.onChain(owner), d.service("GET", `/owners/${owner}`).then(ok), lastDay()]);
     const id = openMakerId(owner);
     // the chain says which rules are in force; the service follows within seconds
     const inForce = mine.versions.find((v: any) => v.rfq_url === chain.url && v.quote_key === chain.key) ?? null;
