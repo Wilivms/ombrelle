@@ -1,7 +1,7 @@
 // On-demand listing (DECISIONS E21): a floor to the date the user asked for needs a put expiring that day, and the
 // keeper's grid only has the next days, Fridays and month-ends. `list_series` is permissionless, so the agent lists
 // the one missing put. /intent is public, so this is bounded: an option that exists is reused, one strike at most per
-// request, and caps per client, per day, on what is live and on the fee. Over a cap or on a failure the caller falls
+// request, and caps per account, per day, on what is live and on the fee. Over a cap or on a failure the caller falls
 // back to what is already listed and says why.
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import type { Kv } from "../../shared/src/db.ts";
@@ -13,7 +13,7 @@ export interface ListingRecord {
   expiry: number;
   /** unix time of the attempt: failed ones count too, a transaction may have been paid for */
   at: number;
-  /** pseudonym of the client (set by the gateway) */
+  /** the smart account the option was listed for */
   client: string;
   series: number | null;
   tx: string | null;
@@ -38,7 +38,7 @@ export const fileBook = (path: string): ListingBook => ({
 export const ON_DEMAND_LIMITS = {
   /** listings per 24 h, everyone together */
   perDay: 60,
-  /** listings per 24 h for one client IP */
+  /** listings per 24 h for one account (fairness: accounts are free, the other caps are what bounds abuse) */
   perClientDay: 10,
   /** on-demand series live at once */
   live: 300,
@@ -103,7 +103,7 @@ export class OnDemand {
     return {
       today: this.records.filter((r) => r.at > now - DAY).length,
       live: this.records.filter((r) => r.series !== null && r.expiry > now).length,
-      /** how many clients asked for them, and the most by one: shows that the per-client cap holds (no ids) */
+      /** how many accounts asked for them, and the most by one (no ids) */
       clients: per.size,
       busiest_client: Math.max(0, ...per.values()),
     };

@@ -32,7 +32,7 @@ The front end and Claude artifacts call **only the gateway** (`gateway/`, hosted
 | `GET /api/agent/policies[/:id[/decisions]]`, `POST /api/agent/policies/:id/<activate\|cancel>` | protection-agent policies. `cancel` is accepted only once the owner removed the policy's rule on-chain; `pause`/`resume` are not public (below) |
 
 - **CORS**: `https://claude.ai`, `https://*.claude.ai`, `https://*.claudeusercontent.com`, `http(s)://localhost:*`, `127.0.0.1`, the front on Vercel (`https://ombrelle.vercel.app` and this project's previews), plus `ALLOWED_ORIGINS`. A `POST` from another origin gets `403`.
-- **Rate limits per IP** (token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 12/hour.
+- **Rate limits** (meant per IP, but the hosting proxy hides the visitor's address: in practice shared by everyone behind the same one of its 3 front addresses; token buckets; `429` + `Retry-After`): reads 120/min, RFQ 20/min, writes 10/min, relay and tx submit 6/min (burst 8), agent intent 3/min (burst 5), faucet 12/hour.
 - **Bodies** are capped at 32 KB (`413`). Errors are `{error, detail}`: `400 bad_request|quote_invalid|bad_func`, `403 not_allowed|origin`, `404`, `405`, `429 rate_limited`, `502 upstream_error`.
 - Try it: `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app [--fill <cli identity>]`.
 
