@@ -172,7 +172,9 @@ def test_the_preview_says_when_the_price_is_below_the_reference(h):
     assert bid["warnings"][0]["code"] == "loses_on_average", "buying dearer than the model's value loses too"
 
 
-def test_the_preview_is_the_price_it_then_quotes(h):
+def test_the_preview_is_the_price_it_then_quotes(h, monkeypatch):
+    now = chain.now()
+    monkeypatch.setattr(chain, "now", lambda: now)  # a second of time value is already a tick near expiry
     r = rules(sides=["buy", "sell"], max_tenor_days=3)
     v, c = h.join(OWNER, r), client(h)
     for x in h.preview(r, 200)["samples"]:
