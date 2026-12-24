@@ -248,7 +248,7 @@ const ON_CHAIN: [string, string, string][] = [
     "Reads the oracles at expiry, drops any source more than 1.5 % away, stores the fixing for good.",
     CONTRACTS.oracleGuard,
   ],
-  ["Agent limits", "Caps what the agent may trade: which options, how much per fill, how much per week.", CONTRACTS.marketLimits],
+  ["Agent limits", "Caps what the agent may trade: which options, how much per fill, how much in total.", CONTRACTS.marketLimits],
   ["Transfer limits", "Lets the agent send funds to the market contract and nowhere else.", CONTRACTS.transferTo],
 ];
 

@@ -113,6 +113,7 @@ for (const kind of ["sqlite", "postgres"] as const) {
     const stats = await get("/stats");
     assert.equal(stats.open_interest.XLM, "800.0000000", "LONG supply until settlement");
     assert.equal(stats.locked_collateral.USDC, "88.0000000");
+    assert.equal(stats.open_positions, 2, "ALICE and CAROL each hold LONG");
     const inv = await get(`/quoter/inventory?maker=${MAKER}`);
     assert.deepEqual(inv.net.map((n: any) => [n.series.id, n.net_size]), [[1, "-800.0000000"]], "maker is short its SHORT balance");
 
@@ -128,6 +129,7 @@ for (const kind of ["sqlite", "postgres"] as const) {
     assert.deepEqual(cust.clients.map((c: any) => [c.muxed_id, c.totals.USDC, c.positions]), [["5", "3.0000000", ["redeem:Put:1"]]]);
     assert.ok(cust.clients[0].payout_to.startsWith("M"));
     assert.equal((await get("/stats")).open_interest.XLM, "0.0000000");
+    assert.equal((await get("/stats")).open_positions, 0);
     assert.equal((await get("/exits")).early_exits.length, 1);
   });
 }

@@ -72,8 +72,8 @@
           <div class="head">
             <h2>The last fixings</h2>
             <p>
-              Each expiry at 08:00 UTC reads several oracles on-chain. XLM takes their median. BTC takes Pyth Pro when the others
-              agree with it.
+              Each expiry at 08:00 UTC reads several oracles on-chain. The price is their median, after dropping any source that
+              strays more than 1.5 %.
             </p>
           </div>
           <div class="fix">
@@ -85,7 +85,13 @@
           <div class="head">
             <div>
               <h2>The shorter the towel, the tighter the price</h2>
-              <p style="margin-top: 12px">Each towel is one maker's gap between buying and selling, as a share of the price.</p>
+              <p style="margin-top: 12px">
+                Each towel is one maker's gap between buying and selling, as a share of the price. We run these three on testnet;
+                anyone can
+                <a href="https://github.com/Wilivms/ombrelle/blob/main/docs/MAKERS.md" target="_blank" rel="noopener"
+                  >join as a maker</a
+                >.
+              </p>
             </div>
           </div>
           <div class="pick">

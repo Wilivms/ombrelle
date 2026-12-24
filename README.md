@@ -58,7 +58,7 @@ We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, wi
 
 **It isn't free.** The put costs 1.4 % of the XLM covered per 5 days on average and gave back 39 % of that. So it is made for a period you worry about, not for ever; rolled for seven years, it would have eaten almost everything. Selling a 5 % covered call paid 2.4 % per 5 days for 2.5 % of gains given up: about the same return as holding, with half the swings. Every result, the worst cases and the method: [docs/replay.md](docs/replay.md).
 
-**Why Protect buys one put to the date.** Over 70 days, fourteen rolled 5-day puts kept the first day's floor in 23 % of the falls beyond 10 %; one put to the date always keeps it, premium aside, and cost 13.7 % on average against 24.3 % ([replay](docs/replay.md#why-protect-buys-one-put-to-the-date-not-a-new-one-every-week)).
+**Why Protect buys one put to the date.** Over 70 days, fourteen rolled 5-day puts kept the first day's floor in 23 % of the falls beyond 10 %; one put to the date always keeps it, premium aside, and cost 13.7 % on average against 24.3 %. It is cover against a crash, not a way to earn: in those falls the median result was −24.0 % with the put against −26.2 % without, and the worst −46.4 % against −68.5 % ([replay](docs/replay.md#why-protect-buys-one-put-to-the-date-not-a-new-one-every-week)).
 
 ## What is different here
 Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 22 December 2026:
@@ -163,6 +163,22 @@ Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
+**The ones to open first**
+
+| What | Transaction |
+|---|---|
+| Passkey account buys a 1,000 XLM put at 0.105 on the site, no fee | [`92668bf5…`](https://stellar.expert/explorer/testnet/tx/92668bf532ff69c1a4a71dbb4c8b4e173448383086933d0aa19257b4a9e70745) |
+| The same put sold back to a maker 30 seconds later, before expiry | [`fbbfc7c0…`](https://stellar.expert/explorer/testnet/tx/fbbfc7c0101ab79dee59deff155ca404ebc9039a2d5669df7bd25d3a08995d92) |
+| **A floor to the exact date**: "protect 300 XLM until January 20". Nothing expired that day, so the agent listed the put (strike 0.100, 20 Jan 2027 08:00 UTC) while answering | [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619) |
+| …three makers quoted it, the owner signed the limits, and the agent bought it: 1.46 USDC paid once (Mistral won) | [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3) |
+| **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | [`ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) |
+| Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
+| Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
+| The same maker wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
+
+<details>
+<summary><b>All the others, by subject</b>: trades from the site, competing makers, settlement, the agent, open makers, option tokens</summary>
+
 **From the live site (22 December 2026)**
 
 | What | Transaction |
@@ -197,7 +213,7 @@ Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs
 | First daily expiry settled unattended: XLM (rule `median`) | [`139bf49a…`](https://stellar.expert/explorer/testnet/tx/139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931) |
 | First daily expiry settled unattended: BTC (rule `pyth_preferred`) | [`a9b64790…`](https://stellar.expert/explorer/testnet/tx/a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60) |
 
-The keeper has settled every daily expiry since then, unattended. [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
+Since then the keeper has settled, unattended, every expiry that had an open position; the others need no price. Two were late: XLM on 18 December by 38 minutes, and BTC on 24 December by two hours, because a refusal from Pyth blocked it. That cause is fixed ([E22](docs/DECISIONS.md)). [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
 
 **The protection agent**
 
@@ -246,6 +262,8 @@ Anyone can join as a maker with a 100 USDC bond. The first self-registered maker
 | Market upgraded in place with `claim_to` (CAP-84 muxed payouts) | [`cf88ca78…`](https://stellar.expert/explorer/testnet/tx/cf88ca7838dbf286eef3d64b06321355ab7ca2de7e8f02517c4c010266c95f7d) |
 | Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | [`3a812c05…`](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) |
 | Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | [`956c3662…`](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) |
+
+</details>
 
 Options are listed for the next five days, the next four Fridays and the last Friday of each month, all at 08:00 UTC, up to 26 February 2027 (computed from the clock, never written as dates; [DECISIONS E19](docs/DECISIONS.md)). For any other end date up to then, the agent lists the put for that day when someone asks, within daily caps ([E21](docs/DECISIONS.md)). The services are meant to run through 28 February 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12, E17](docs/DECISIONS.md)). Contract code and instances are paid until 15 March 2027.
 
@@ -322,7 +340,7 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-425 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+426 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -330,7 +348,7 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 201 |
-| Front: option logic, positions | `cd app && npm install && npm test` | 17 |
+| Front: option logic, positions | `cd app && npm install && npm test` | 18 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 72 |
 
 - 3 of the 201 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
@@ -352,7 +370,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 
 ## Known limits
 - **Testnet only, not audited.** The USDC and the options have no value.
-- **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min we host on Aiven. They compete on price with separate keys and vaults, but they share an operator. No outside maker has joined yet.
+- **We run all the makers so far.** Registration is open, but every maker live today is ours: Reference, Mistral and Sirocco (admin-registered), and the first self-registered one, a maker-min we host on Aiven. They have separate keys and vaults, but one operator, and Mistral and Sirocco use the reference model with other spreads and caps: today the competition shows the mechanism, not independent opinions. No outside maker has joined yet.
 - **The 100 USDC bond isn't slashable.** It sits outside the maker's tradable vault, so one bond backs one maker and fills never touch it; a maker needs 100 USDC plus working capital. Self-registered makers can open at most half of each series' cap (10 % each), and our headline stats count them apart. Takers are protected by full collateral, not by the bond.
 - **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.

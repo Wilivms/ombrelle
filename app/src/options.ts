@@ -38,10 +38,14 @@ export const LABEL: Record<Strategy, { name: string; option: string }> = {
 
 /** Makers stop quoting 10 minutes before expiry. */
 export const TRADING_STOPS = 15 * 60;
+/** The dates to browse: those with a full ladder. The agent also lists single puts on the dates people ask it for;
+ *  only the ladders have calls, which tells them apart. */
 export const expiries = (series: Series[], asset: Asset, now: number) =>
-  [...new Set(series.filter((s) => s.asset === asset && s.expiry - now > TRADING_STOPS).map((s) => s.expiry))].sort(
-    (a, b) => a - b,
-  );
+  [
+    ...new Set(
+      series.filter((s) => s.asset === asset && s.kind === "call" && s.expiry - now > TRADING_STOPS).map((s) => s.expiry),
+    ),
+  ].sort((a, b) => a - b);
 
 export const strikesFor = (series: Series[], asset: Asset, strategy: Strategy, expiry: number) =>
   series

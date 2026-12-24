@@ -336,6 +336,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       const open = await store.all<any>("SELECT * FROM positions WHERE status = 'open' AND test = 0");
       const oi: Record<string, bigint> = { XLM: 0n, BTC: 0n };
       const locked: Record<string, bigint> = {};
+      let held = 0; // tokenised options still running: one per account holding LONG
       for (const p of open) {
         if (p.underlying !== null) oi[ASSET[p.underlying]] += BigInt(p.size);
         const t = tokenName(ctx, p.collateral_token);
@@ -352,7 +353,9 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           locked[name] = (locked[name] ?? 0n) + BigInt(t.collateral);
         }
         if (!settledKeys.has(`${t.underlying}:${t.expiry}`)) {
-          const sup = (await store.all<any>("SELECT balance FROM token_balances WHERE token = ?", t.long_token)).reduce((s2, r) => s2 + BigInt(r.balance), 0n);
+          const holders = (await store.all<any>("SELECT balance FROM token_balances WHERE token = ?", t.long_token)).map((r) => BigInt(r.balance)).filter((b) => b > 0n);
+          const sup = holders.reduce((s2, b) => s2 + b, 0n);
+          held += holders.length;
           oi[ASSET[t.underlying]] += sup;
         }
       }
@@ -373,7 +376,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         status: 200,
         body: {
           open_interest: Object.fromEntries(Object.entries(oi).map(([k, v]) => [k, dec(v)])),
-          open_positions: open.length,
+          open_positions: open.length + held,
           locked_collateral: Object.fromEntries(Object.entries(locked).map(([k, v]) => [k, dec(v)])),
           fills: num(all.n),
           premium_volume_usdc: dec(BigInt(all.prem)),

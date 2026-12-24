@@ -6,7 +6,7 @@ _Generated 2026-12-22T18:39:41.000Z by `node scripts/calibration.ts` from public
 
 - Few days of data: the venue went live on testnet on 2026-12-16, with daily expiries. Every number here has a wide error bar; none is statistically significant yet.
 - Testnet: USDC and the options are test assets, and nobody trades to make money. Fills come from the protection agent, our demos, smoke tests and judges, not from an organic market.
-- Our own makers: the Reference, Mistral and Sirocco makers are all operated by the Ombrelle team (different models and spreads, same operator). Their competition is real, their independence is not.
+- Our own makers: the Reference, Mistral and Sirocco makers are all operated by the Ombrelle team (Mistral and Sirocco use the reference model with other spreads and caps). Their competition is real, their independence is not.
 - Implied vols are flat vols backed out of the filled premium (Black-76, forward = spot, r = 0, spot = the Kraken close before the fill); for spreads one vol prices both legs, and fills whose premium is outside the vol range are left out of the vol averages.
 - Realised vol uses Kraken 15-minute closes over the option's life; payouts use the on-chain settlement price (median of the oracle sources).
 

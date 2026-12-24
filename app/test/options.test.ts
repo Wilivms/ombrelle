@@ -159,7 +159,9 @@ test("every day through 2027-01-31: with daily expiries listed there is always s
   for (let now = T0; now < Date.UTC(2027, 1, 1) / 1000; now += 6 * 3600 + 137) {
     const first = Math.ceil((now - 8 * 3600) / DAY) * DAY + 8 * 3600;
     const series = Array.from({ length: 5 }, (_, d) =>
-      [0.1, 0.105, 0.11].map((k) => listed("put", k, first + d * DAY, [[0.001, 0.002]])),
+      (["put", "call"] as const).flatMap((kind) =>
+        [0.1, 0.105, 0.11].map((k) => listed(kind, k, first + d * DAY, [[0.001, 0.002]])),
+      ),
     ).flat();
     const dates = expiries(series, "XLM", now);
     assert.ok(dates.length >= 4 && dates[0] > now, new Date(now * 1000).toISOString());
@@ -248,4 +250,11 @@ test("raising the budget rewrites the sentence instead of piling up limits", () 
 test("spread keeps the first and last dates", () => {
   assert.deepEqual(spread([1, 2, 3, 4, 5, 6, 7, 8, 9, 10], 5), [1, 3, 6, 8, 10]);
   assert.deepEqual(spread([1, 2], 5), [1, 2]);
+});
+
+test("a date the agent listed for one person is not offered to browse", () => {
+  const at = 1_800_000_000;
+  const row = (id: number, kind: "put" | "call", expiry: number) => ({ id, asset: "XLM", kind, strike: 0.1, expiry }) as Series;
+  const list = [row(1, "put", at + 90_000), row(2, "call", at + 90_000), row(3, "put", at + 180_000)];
+  assert.deepEqual(expiries(list, "XLM", at), [at + 90_000]);
 });

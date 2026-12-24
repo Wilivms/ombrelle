@@ -233,6 +233,20 @@ header {
     color 0.3s,
     box-shadow 0.3s;
 }
+/* the menu is white on moving foam: a shade behind it keeps it readable */
+header::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -30px;
+  background: linear-gradient(rgba(6, 46, 82, 0.62), rgba(6, 46, 82, 0));
+  -webkit-mask: linear-gradient(90deg, #000 38%, transparent 62%);
+  mask: linear-gradient(90deg, #000 38%, transparent 62%);
+  pointer-events: none;
+}
+.past header::before {
+  display: none;
+}
 .past header {
   background: #fff;
   color: var(--ink);
