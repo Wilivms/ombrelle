@@ -1,6 +1,30 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-23 23:00 UTC (default budget from today's price, all demo floors held, date sweep to 28 Feb). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-24 00:45 UTC (RFQ fix deployed and measured, policy messages rebuilt, rent of a long fill measured). Deadline: 2026-12-29 20:00 UTC._
+
+## RFQ timeouts fixed and measured; messages rebuilt; long-fill rent (2026-12-24, 00:00–00:45 UTC)
+- **Deployed:** `a0c1a79` (1585fa7: makers read spot and book in a background thread; the aggregator asks the team makers again when all of them are cooling down) to mm-reference, mm-mistral, mm-sirocco and gateway at 00:00 UTC; agent at `3925c56` (a0c1a79 + the message rebuild below) at 00:14 UTC. Keeper stays at `314d63f`, mm-open at `2249f00`, indexer at `e428271`.
+- **Live RFQ check (00:06–00:19 UTC):** 82 RFQs through `/api/rfq` at ≤ 6.6/min (limit 20/min), puts, covered calls, put spreads and call spreads, XLM and BTC, expiries from 8 h to 64 days. All HTTP 200. **No `timeout`, no `cooling_down`, no error from a team maker** (216 team quotes). Team-maker latency (gateway-measured): median 207 ms, p95 775 ms, slowest 1,400 ms. Gateway round trip: median 846 ms, slowest 2,738 ms; the round trip waits for the self-registered maker, which is slower (median 665 ms, max 1,926 ms). A second 4-minute probe (40 BTC RFQs, `/health` every second) had no quote over 300 ms, including through a BTC model reload.
+- **Not pinned down:** 3 moments with team quotes at 1.1–1.4 s (twice all three makers at once, 00:11:11 and 00:12:50, on the near BTC call spread; once Sirocco alone). Not the BTC model reload (one ran during the second probe without effect), not the agent (it sent no RFQ then), and the makers' input loops did not stall (book age ≤ 12 s throughout). Remaining suspect, unconfirmed: a slow moment of the shared public RPC making the cached spot pass its 20 s age, so that quote reads the oracle itself. `/health` does not show spot age, which is what would confirm it.
+- **Maker `/health`:** `ok`, `errors: {}`, not degraded at all three; no `spot_*`, `book` or `params_*` error since the deploy, and no 429 or rate-limit line in the logs. Extra reads: about 10–12 oracle simulations a minute per maker (2 assets every 10–12 s), ~35/min for the three on the public RPC, plus ~6 indexer reads a minute each.
+- **Policy messages:** new operator `POST /policies/:id/message` (`3925c56`, docs/api.md) rebuilds a message from the policy as it is: floor, put held, date, budget paid and left, days with no floor and why; the owner's sentence is kept. Applied to the three demo floors and to the three other policies whose text was wrong (`c68704b7` said "no premium cap", `93ccfa39` "rolled daily", `f4da729e` "rolled each week"):
+  - `777e5853`: floor 0.1 USD on 1,250 XLM, held until 26 Feb 08:00 by one put (12.85 USDC), 0.53 of 13.38 left, 3.7 days without floor (the service's last expiry).
+  - `a91109df`: floor 0.1 on 1,500 XLM until 15 Jan 08:00 (6.09 USDC); the 0.7 days after it have no floor because the next 08:00 expiry is after the end date. The `/intent` message used to blame the runway for this case too; fixed.
+  - `ceea31d0`: floor 42,000 on 0.002 BTC, held until 8 Jan by a put **struck at 45,000** (42,000 isn't listed on that expiry), 2.89 of 3.14 USDC paid; 8–10 Jan without floor because the on-chain limits leave no room.
+  - Rolling policies say "at 90 % of the price, each at least 3.5 days out, the floor moves with the price, budget 1.00 USDC a week"; the covered call says "a new one each time the last expires (each at least 3.5 days out)".
+  - Check: no active policy's message contradicts its floor, date, budget or end.
+- **Rent of a fill** (RPC `getTransaction`, fee split; inclusion 100 stroops each):
+
+  | fill | tenor | first on its expiry | total fee | of which rent |
+  |---|---|---|---|---|
+  | [`792903d8…`](https://stellar.expert/explorer/testnet/tx/792903d8528ec7ea47cd20835c538b3df74e13bccc31b93194400b543cd0defe) 1250 XLM put to 26 Feb | 64.7 d | yes | 0.4264 XLM | 0.4217 |
+  | [`46be878b…`](https://stellar.expert/explorer/testnet/tx/46be878bcb8bcdb1017ee6be2a3e2c6e009467b8f6776aae78c6fed9bf64b7f1) 10 XLM put to 26 Feb | 64.7 d | no | 0.3150 | 0.3107 |
+  | [`4f385b1c…`](https://stellar.expert/explorer/testnet/tx/4f385b1c50dbcad16f4b95e1ad067cd182f5d14138a04aea989d8ceb258acb3d) 1250 XLM put to 28 Dec | 4.8 d | no | 0.1186 | 0.1143 |
+  | [`c19c359c…`](https://stellar.expert/explorer/testnet/tx/c19c359c3dfd6fe38031b12c64a8b8ce64b55f88752b40e21aceac548f840b73) 1500 XLM put to 28 Dec | 4.8 d | yes | 0.1644 | 0.1596 |
+
+  Rent is ~99 % of a fill's fee. A 65-day fill costs ~2.7× a 5-day one (positions are kept to expiry + retention), not 13×: the 30-day balance and nonce TTLs are paid by every fill. No code change: fees come from simulation with no cap of ours, Channels or the gateway pays (the gateway sponsors up to 4,000 XLM per transaction and refills below 12,000), so 0.43 XLM can't make a fill fail or drain it.
+- **Date sweep:** full sweep 23 Dec → 28 Feb (68 days × 4 times of day, all TypeScript suites and the quoter's date, server and engine tests) passed on `27eb046`, the code before `a0c1a79`. Then one day (24 Dec, 4 times) on `3925c56`, which contains `a0c1a79`: passed.
+- **Tests:** 406 (npm 184 of which 3 need Postgres, quoter 70, cargo 116 + 13 + 6, app 17).
 
 ## Default budget from today's price; demo floors covered (2026-12-23, 22:20–23:00 UTC)
 Commits `1482dfa` … `d192076`. Agent deployed at `e08ff7d` (22:34 UTC). Contracts and on-chain rules untouched.
