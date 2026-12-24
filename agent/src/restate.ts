@@ -14,13 +14,13 @@ const day = (t: number) => new Date(t * 1000).toLocaleDateString("en-GB", { day:
 const usd = (x: number) => x.toLocaleString("en-US", { maximumFractionDigits: 7 });
 const usdc = (x: number) => x.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
-/** Room the account's on-chain market rule leaves for one more put of the policy's size after the floor's expiry. */
 /** Why no expiry after `from` can cover the days to `end`: the service's last listing day, or expiries are at 08:00 UTC. */
 export function noLaterExpiry(from: number, end: number, listUntil: number): string {
   if (listUntil < end) return `${day(from)} is the last expiry listed, because the service runs until ${day(Date.parse(TARGET_ISO) / 1000)} and lists nothing it could not settle and pay out by then`;
   return `expiries are at 08:00 UTC and the next one, on ${day(from + 86_400)}, is after the end date`;
 }
 
+/** Room the account's on-chain market rule leaves for one more put of the policy's size after the floor's expiry. */
 export interface TailRoom {
   /** a fill of the policy's size fits the rule's size window then */
   sizeFits: boolean;
