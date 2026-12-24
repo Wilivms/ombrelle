@@ -23,7 +23,7 @@ Nothing to install, no XLM needed: the network fees are paid for you.
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
-To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
+To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). The oracle guard in this repo is one step ahead of testnet (the late settlement rule, not deployed yet), so the script rebuilds the commit testnet runs. To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
 
 | Criterion | Where to look |
 |---|---|
