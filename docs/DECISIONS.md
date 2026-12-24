@@ -617,7 +617,7 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **08:00 to midnight on the end date is not a gap** (`protection.uncovered: null`): every option here expires at 08:00 UTC, and `holds_until` and the message say so.
 - **What a listing can cost, and its caps.** `/intent` is public, so:
   - **at most one option per answer**, none when it already exists; two people asking for the same one share it;
-  - 10 a day per client (the gateway passes a hash of the IP, by /64 for IPv6, never the address), 60 a day in all, 300 live, one transaction at a time;
+  - 60 a day in all, 300 live, one transaction at a time: these are what stops abuse. 10 a day per account keeps one user from taking them all; accounts are free, so it is fairness, not security. First built per IP, then measured live: Aiven's proxy replaces the visitor's address with its own (one per front address, 3 in all), so no service of ours ever sees it;
   - none when 900 series are live in total: indexer lists stop at 1,000 rows, and the keeper needs room for its own;
   - the fee is capped at 5 XLM (0.03 measured) and nothing is listed when the agent's key is under 200 XLM. At the daily cap and today's fees, that is about 2 XLM a day;
   - an attempt is counted before it is sent and kept in Postgres: failures and restarts don't reset the count.

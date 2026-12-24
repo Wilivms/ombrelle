@@ -207,6 +207,11 @@ The keeper has settled every daily expiry since then, unattended. [Full list wit
 | **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | [`ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) |
 | "protect half my XLM until March" (old rolling agent, before 2026-12-23): the agent buys a 750 XLM put | [`6b518c79…`](https://stellar.expert/explorer/testnet/tx/6b518c797601790da083f4e1c52deec398f9b73c909ebad25bade3d745de355e) |
 | **Fixed floor**: "protect half my XLM until March" is one put, 1250 XLM, strike 0.100 USD, to 26 Feb 2027, 12.85 USDC paid once (Mistral won among 3 quotes) | [`792903d8…`](https://stellar.expert/explorer/testnet/tx/792903d8528ec7ea47cd20835c538b3df74e13bccc31b93194400b543cd0defe) |
+| **A floor to the exact date**: "protect 300 XLM until January 20". Nothing expired that day, so the agent listed the put (strike 0.100, 20 Jan 2027 08:00 UTC) while answering | [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619) |
+| …three makers quoted it, the owner signed the limits, and the agent bought it: 1.46 USDC paid once (Mistral won) | [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3) |
+| An option the keeper didn't list, bought at 01:41 UTC on 24 December (BTC put 47,500 for 08:00) | [`44d6bb99…`](https://stellar.expert/explorer/testnet/tx/44d6bb999445d70118641f97c074be1ecfc69d56bd878a146659f5316ea07b35) |
+| …settled by the keeper at 10:00 UTC at 47,775 (median of 3 sources): out of the money, so it paid 0 | [`91112b94…`](https://stellar.expert/explorer/testnet/tx/91112b943dfc9688d22fc047e0f456e5aaf45a4ea1f907cb6e5db660887c21da) |
+| …and the 95 USDC of collateral went back to the maker | [`deccda8e…`](https://stellar.expert/explorer/testnet/tx/deccda8eefec9518cf00b3e2725109a3ed266063b98e5d9f810206bd4ea0bfaf) |
 | Market horizon raised to 70 days for the long expiries (`set_config`, no WASM change) | [`4f366020…`](https://stellar.expert/explorer/testnet/tx/4f366020a01e312b1e0033e0e397ae2d4e3bec07abacd4d9e985231b6b1fabb8) |
 | "sell a covered call every week…": the agent sells a 1000 XLM covered call | [`e9f349af…`](https://stellar.expert/explorer/testnet/tx/e9f349af0f7c663024bb6569c4616586e0a13c59a45dcc920cd9a08b6c9468a9) |
 | Multi-maker, agent (old rolling agent): **Mistral** wins the XLM put roll | [`9e5bb65a…`](https://stellar.expert/explorer/testnet/tx/9e5bb65a904df5585bea405004e66e6a90dd9597c2a7c03ec5f4dfc01697bf3e) |
@@ -240,7 +245,7 @@ Anyone can join as a maker with a 100 USDC bond. The first self-registered maker
 | Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | [`3a812c05…`](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) |
 | Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | [`956c3662…`](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) |
 
-Options are listed for the next five days, the next four Fridays and the last Friday of each month, all at 08:00 UTC, up to 26 February 2027 (computed from the clock, never written as dates; [DECISIONS E19](docs/DECISIONS.md)). The services are meant to run through 28 February 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12, E17](docs/DECISIONS.md)). Contract code and instances are paid until 15 March 2027.
+Options are listed for the next five days, the next four Fridays and the last Friday of each month, all at 08:00 UTC, up to 26 February 2027 (computed from the clock, never written as dates; [DECISIONS E19](docs/DECISIONS.md)). For any other end date up to then, the agent lists the put for that day when someone asks, within daily caps ([E21](docs/DECISIONS.md)). The services are meant to run through 28 February 2027: their testnet XLM is topped up automatically, and `/api/status` shows how long each contract stays alive ([DECISIONS E12, E17](docs/DECISIONS.md)). Contract code and instances are paid until 15 March 2027.
 
 ## Built on Bell (Protocol 30): payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.
@@ -315,18 +320,18 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-407 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+419 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
 | `market`, `oracle_guard`, shared types | `cargo test` | 116 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 184 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 195 |
 | Front: option logic, positions | `cd app && npm install && npm test` | 17 |
-| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 70 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 72 |
 
-- 3 of the 184 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 195 need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 
@@ -350,7 +355,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **Most trades so far are ours**: the agent on its demo account, tests and demos. There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
-- **Protection ends with the last listed expiry.** "Until March" is held by one put to 26 February, the last Friday we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
+- **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
 
 ## Repo layout

@@ -1,6 +1,34 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-24 00:45 UTC (RFQ fix deployed and measured, policy messages rebuilt, rent of a long fill measured). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-24 11:45 UTC (floor to the exact date live; two open decisions: Pyth 429 delays BTC settlement, rate limits shared by all visitors). Deadline: 2026-12-29 20:00 UTC._
+
+## A floor to the exact date; first-request latency; two problems found (2026-12-24, 00:56–11:45 UTC)
+**Deployed:** makers, mm-open and keeper on `6272cdf` (01:27 UTC); gateway and agent on the commit that adds this section. Indexer stays at `e428271`. Contracts untouched.
+
+- **The floor lasts until the date in the sentence** (DECISIONS E21, `docs/api.md` → `listing`). Live `/intent`:
+
+  | Sentence | Floor | Held until | Gap |
+  |---|---|---|---|
+  | half my XLM until January 20 | 0.100 | 20 Jan 08:00 UTC, series 546 | none |
+  | half my XLM until February 10 | 0.100 | 10 Feb 08:00 UTC, series 549 | none |
+  | half my XLM until March | 0.100 | 26 Feb 08:00 UTC, series 484 (as before) | 3.7 days, said |
+  | 0.002 BTC on an exchange until January 10 | 42,000 | 10 Jan 08:00 UTC, series 550 | none |
+- **`/intent` time**, 17 answers: median 7.0 s, p95 and slowest 13.6 s (target 15). A new option (11): median 8.6 s, slowest 13.6. An existing one (6): median 3.7 s, slowest 5.3.
+- **Bought by the agent on new accounts** (`node scripts/on-demand-check.ts "<sentence>"`), Mistral won both:
+  - 300 XLM to 20 Jan: listed [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619), bought [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3), 1.46 USDC;
+  - 200 XLM to 29 Dec: listed [`12d0d220…`](https://stellar.expert/explorer/testnet/tx/12d0d220536242e1998b7578d3dfd00958bbfe706fddb71a1065255242e2286d) before the grid reached that day, bought [`1c3d1525…`](https://stellar.expert/explorer/testnet/tx/1c3d15253ed66655a78d72653b7d0761a52c518953237a0cc0216882b73c2d1b), 0.13 USDC. **To check: it settles on 29 Dec at 08:00 UTC.**
+- **Settled end to end, an option the keeper didn't list.** `/intent` refuses an end date of today, so this one was listed by hand with the same permissionless call: BTC put 47,500 for 24 Dec 08:00, listed [`eecc2624…`](https://stellar.expert/explorer/testnet/tx/eecc2624c23f500dbf35264475057edb838989fe4f3e049d39ed59cfc8afb150), bought [`44d6bb99…`](https://stellar.expert/explorer/testnet/tx/44d6bb999445d70118641f97c074be1ecfc69d56bd878a146659f5316ea07b35), settled [`91112b94…`](https://stellar.expert/explorer/testnet/tx/91112b943dfc9688d22fc047e0f456e5aaf45a4ea1f907cb6e5db660887c21da) at 47,775, holder paid 0 (out of the money) [`ad685fe0…`](https://stellar.expert/explorer/testnet/tx/ad685fe077f2b18a6853174c09790c470492bb534cdd8ba2678df0140d5b73c0), 95 USDC back to the maker [`deccda8e…`](https://stellar.expert/explorer/testnet/tx/deccda8eefec9518cf00b3e2725109a3ed266063b98e5d9f810206bd4ea0bfaf). A payout above 0 on such an option is covered by a keeper test, not live yet.
+- **First requests, apart from repeats** (44 options never asked since the restart, through the gateway): team makers median 104 ms, **p95 258 ms**, slowest 1,140 (goal: p95 under 500); no timeout, nothing dropped. Repeats: median 108, p95 284, slowest 1,213. Self-registered maker: first median 580, p95 1,074; repeats 422 and 755.
+- **The self-registered maker's 500** (24 Dec 00:47 UTC): most likely a failed read of the public RPC for the spot price, the only network call left in that request. Not proven: the error wasn't logged. It now retries once and logs the reason.
+- **Keeper race fixed:** an option listed by someone else between two of the keeper's own was never followed, so its expiry might not have been settled.
+
+**OPEN, needs a decision:**
+1. **BTC settles 2 h late while Pyth refuses us.** On 24 Dec, BTC settled at 10:00:29 UTC. The guard had Reflector, Chainlink and RedStone, within 0.4 % of each other, at 08:04. Pyth answers `429 /v1/price is rate limited` to our key (seen at 11:17 UTC); `keeper/src/core.ts` `submitPyth` lets that error skip the settlement step until it stops asking, at T + 2 h. Fix: catch it and settle on the median, as when Pyth has no price yet. The price is not affected, only the delay. Not changed.
+2. **Rate limits are shared by all visitors.** Aiven's proxy replaces the visitor's IP with its own address (3 fronts, one address each), so every "per IP" limit of the gateway is per front: 3 `/intent` a minute, 20 RFQs a minute and 12 faucet calls an hour for everyone on that front. Measured by calling each front from one Mac: a fresh quota on each. Several judges at once could hit it.
+
+**Also:**
+- **Tests:** 419 (npm 195 of which 3 need Postgres, quoter 72, cargo 116 + 13 + 6, app 17). Date sweep 24 Dec → 28 Feb, 4 times a day, on agent, keeper, grid, gateway and quoter: all 67 days pass. Three days first failed because the Mac slept mid-test and passed when re-run; 18 Feb failed on the test's own fake market, fixed.
+- **This Mac:** 7,706 files of `node_modules` in the Desktop repo have been moved to iCloud (disk 93 % full), so Node hangs when importing them. Tests ran in a plain clone outside iCloud, which replaces the old scratch clone with a linked `.git`.
 
 ## RFQ timeouts fixed and measured; messages rebuilt; long-fill rent (2026-12-24, 00:00–00:45 UTC)
 - **Deployed:** `a0c1a79` (1585fa7: makers read spot and book in a background thread; the aggregator asks the team makers again when all of them are cooling down) to mm-reference, mm-mistral, mm-sirocco and gateway at 00:00 UTC; agent at `3925c56` (a0c1a79 + the message rebuild below) at 00:14 UTC. Keeper stays at `314d63f`, mm-open at `2249f00`, indexer at `e428271`.

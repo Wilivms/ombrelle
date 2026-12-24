@@ -146,8 +146,8 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         const tick = await ctx.chain.strikeTick(policy.asset).catch(() => null);
         const strike = tick === null ? 0 : strikeOnTick(spot, policy.putStrikePct!, tick);
         if (strike > 0) {
-          const client = String(req.headers?.["x-ombrelle-client"] ?? "direct").slice(0, 40);
-          listing = await ctx.onDemand.put(policy.asset, strike, date, client, series, all.XLM.length + all.BTC.length);
+          // counted per account: the platform's proxy hides the visitor's IP (DECISIONS E21)
+          listing = await ctx.onDemand.put(policy.asset, strike, date, account, series, all.XLM.length + all.BTC.length);
           if (listing.series !== null) {
             const s = { id: listing.series, asset: policy.asset, kind: "put" as const, strike, expiry: date };
             if (!series.some((x) => x.id === s.id)) series = [...series, s];

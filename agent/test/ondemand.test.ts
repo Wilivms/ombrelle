@@ -139,9 +139,9 @@ async function setup(m = new Market(), limits: Partial<typeof ON_DEMAND_LIMITS> 
   const store = await Store.open(mkdtempSync(join(tmpdir(), "agent-od-")));
   const onDemand = await OnDemand.open(m, book, m.now, limits);
   const ctx: Ctx = { chain: m, store, model: modelFor("XLM", ""), onDemand, defaults: { account: "CACCOUNT", rules: { market: 1, usdc: 2, xlm: 3 } }, startedAt: "", lastCycle: () => null };
-  const intent = async (asset: Asset, end: string, over: object = {}, client?: string): Promise<any> => {
+  const intent = async (asset: Asset, end: string, over: object = {}, account?: string): Promise<any> => {
     ctx.model = modelFor(asset, end, over);
-    const req = Object.assign(Readable.from([JSON.stringify({ sentence: "x" })]), { headers: client ? { "x-ombrelle-client": client } : {} }) as unknown as IncomingMessage;
+    const req = Object.assign(Readable.from([JSON.stringify({ sentence: "x", account })]), { headers: {} }) as unknown as IncomingMessage;
     return (await handle(ctx, "POST", new URL("/intent", "http://x"), req)).body;
   };
   return { m, store, ctx, intent };
@@ -218,7 +218,7 @@ test("reuse: the same date asked again lists nothing, before and after the index
   assert.equal(m.listCalls.length, 1);
 });
 
-test("caps: per client, per day, live, total and queue; over one, the floor falls back to what is listed and the message says so", async () => {
+test("caps: per account, per day, live, total and queue; over one, the floor falls back to what is listed and the message says so", async () => {
   const fallback = (r: any, why: RegExp) => {
     assert.equal(r.listing.status, "fallback");
     assert.match(r.listing.reason, why);
@@ -228,16 +228,16 @@ test("caps: per client, per day, live, total and queue; over one, the floor fall
   };
   const end = (i: number) => dayOf(offGrid(MID, i));
   const one = await setup(new Market(MID), { perClientDay: 2 });
-  for (const i of [0, 1]) assert.equal((await one.intent("XLM", end(i), {}, "ip_a")).listing.status, "listed");
-  fallback(await one.intent("XLM", end(2), {}, "ip_a"), /limit of 2 new options a day per user/);
-  assert.equal((await one.intent("XLM", end(0), {}, "ip_a")).listing.status, "reused", "what exists is still used over the cap");
-  assert.equal((await one.intent("XLM", end(2), {}, "ip_b")).listing.status, "listed", "someone else is not affected");
+  for (const i of [0, 1]) assert.equal((await one.intent("XLM", end(i), {}, "CALICE")).listing.status, "listed");
+  fallback(await one.intent("XLM", end(2), {}, "CALICE"), /limit of 2 new options a day per account/);
+  assert.equal((await one.intent("XLM", end(0), {}, "CALICE")).listing.status, "reused", "what exists is still used over the cap");
+  assert.equal((await one.intent("XLM", end(2), {}, "CBOB")).listing.status, "listed", "someone else is not affected");
   one.m.t += DAY + 60; // a day later the count starts again
-  assert.equal((await one.intent("XLM", end(3), {}, "ip_a")).listing.status, "listed");
+  assert.equal((await one.intent("XLM", end(3), {}, "CALICE")).listing.status, "listed");
 
   const day = await setup(new Market(MID), { perDay: 1 });
-  await day.intent("XLM", end(0), {}, "ip_a");
-  fallback(await day.intent("XLM", end(1), {}, "ip_b"), /limit of 1 new options a day/);
+  await day.intent("XLM", end(0), {}, "CALICE");
+  fallback(await day.intent("XLM", end(1), {}, "CBOB"), /limit of 1 new options a day/);
 
   const live = await setup(new Market(MID), { live: 1 });
   await live.intent("XLM", end(0));

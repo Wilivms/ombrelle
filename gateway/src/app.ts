@@ -21,14 +21,13 @@
 // payer live here; the agent's write endpoints only accept this gateway
 // (INTERNAL_TOKEN). Every route is rate limited per IP, bodies are capped,
 // and CORS only answers the allowed origins.
-import { createHash } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
 import { parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
-import { clientIp, clientKey, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
+import { clientIp, DEFAULT_LIMITS, originMatcher, RateLimiter, type Bucket } from "./limits.ts";
 
 export interface GatewayConfig {
   indexerUrl: string;
@@ -329,8 +328,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         if (rest[0] === "intent" && rest.length === 1) {
           limit("intent", ip);
           const b = await readBody(req, cfg.maxBody);
-          // the agent caps new listings per client: it gets a pseudonym of the IP, set here and never taken from the request
-          return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal, "x-ombrelle-client": clientKey(ip) }, body: json(b) });
+          return upstream(cfg.agentUrl, "/intent", { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
         }
         // pause/resume are the operator's (agent API with the internal token): a policy id is public, so anyone
         // could switch someone else's policy off. cancel is accepted by the agent only once the owner removed the rule.
@@ -450,7 +448,6 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
     return body;
   }
 
-  let chainLogs = 30;
   return async function handler(req: IncomingMessage, res: ServerResponse) {
     const url = new URL(req.url ?? "/", "http://gateway");
     const origin = req.headers.origin;
@@ -465,15 +462,6 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
     if (req.method === "OPTIONS") {
       res.writeHead(allowed(origin) ? 204 : 403, headers).end();
       return;
-    }
-    // TEMPORARY (2026-12-24): what the platform's proxy sends, to pick the right entry; no address is logged
-    if (chainLogs > 0 && req.headers["user-agent"] === "ombrelle-ip-check") {
-      chainLogs--;
-      const shape = (v: string) => `${/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|127\.|f[cd]|::1)/i.test(v) ? "private" : "public"}:${createHash("sha1").update(v + "\n").digest("hex").slice(0, 6)}`;
-      deps.log("client_ip_chain", {
-        xff: String(req.headers["x-forwarded-for"] ?? "").split(",").map((x) => shape(x.trim())),
-        socket: shape(req.socket?.remoteAddress ?? ""), others: Object.entries(req.headers).filter(([k]) => /real|client|forwarded|via|proxy/i.test(k) && k !== "x-forwarded-for").map(([k, v]) => `${k}=${/^[0-9a-f.:]+$/i.test(String(v)) ? shape(String(v)) : "text"}`),
-      });
     }
     const ip = clientIp(req.headers["x-forwarded-for"], req.socket?.remoteAddress, cfg.trustProxy);
     let out: { status: number; body: unknown; headers?: Record<string, string> };

@@ -128,7 +128,7 @@ export class OnDemand {
     const recent = this.records.filter((r) => r.at > now - DAY);
     const reason =
       this.waiting > L.queue ? "other options are being listed right now, ask again in a few seconds"
-      : recent.filter((r) => r.client === client).length >= L.perClientDay ? `the limit of ${L.perClientDay} new options a day per user is reached`
+      : recent.filter((r) => r.client === client).length >= L.perClientDay ? `the limit of ${L.perClientDay} new options a day per account is reached`
       : recent.length >= L.perDay ? `the limit of ${L.perDay} new options a day is reached`
       : this.usage().live >= L.live || liveTotal >= L.liveTotal ? "too many options are listed at the moment"
       : null;

@@ -6,7 +6,7 @@ import { test, after } from "node:test";
 import { createServer, type Server } from "node:http";
 import { Address, Keypair, nativeToScVal, StrKey, xdr } from "@stellar/stellar-sdk";
 import { checkRelay, createGateway, isAccountDeploy, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, type Deps, type GatewayConfig } from "../src/app.ts";
-import { clientIp, clientKey, originMatcher, RateLimiter } from "../src/limits.ts";
+import { clientIp, originMatcher, RateLimiter } from "../src/limits.ts";
 import { seriesChecker } from "../src/series.ts";
 
 const MARKET = StrKey.encodeContract(Buffer.alloc(32, 1));
@@ -156,12 +156,6 @@ test("proxying: indexer paths + query, maker read paths, agent with the internal
   const fwd = seen.find((s) => s.path === "agent/intent")!;
   assert.equal(fwd.headers["x-ombrelle-internal"], "tok");
   // the agent's daily listing caps are per client: a pseudonym of the IP, never what the caller sends
-  assert.match(fwd.headers["x-ombrelle-client"], /^ip_[0-9a-f]{12}$/);
-  await call(gw, "/api/agent/intent", { method: "POST", headers: { "x-ombrelle-client": "ip_forged" }, body: JSON.stringify({ sentence: "x" }) }, "203.0.113.200");
-  assert.equal(seen.filter((s) => s.path === "agent/intent").at(-1)!.headers["x-ombrelle-client"], clientKey("203.0.113.200"));
-  assert.notEqual(clientKey("203.0.113.7"), clientKey("203.0.113.8"));
-  assert.equal(clientKey("2001:db8:1:2:aaaa::1"), clientKey("2001:db8:1:2::9"), "one IPv6 /64 is one client");
-  assert.notEqual(clientKey("2001:db8:1:2::1"), clientKey("2001:db8:1:3::1"));
   assert.deepEqual(JSON.parse(fwd.body), { sentence: "protect half my XLM" });
   assert.equal((await call(gw, "/api/agent/policies/p1/cancel", { method: "POST" })).status, 200);
   // a policy id is public: pausing or resuming someone else's policy is not offered to the public
