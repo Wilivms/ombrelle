@@ -68,7 +68,7 @@ export interface Deps {
   /** deploy a passkey smart account (createContractV2 of the Smart Account Kit WASM), gasless */
   relayDeploy?(func: string, auth: string[]): Promise<any>;
   makers(): Promise<{ id: string; name: string; address: string; rfq_url: string; enabled?: boolean }[]>;
-  /** self-registered makers (join_as_maker) with the aggregator's view of their health: never probed by URL here */
+  /** self-registered makers (join_as_maker) with the aggregator's view of their health; main.ts asks their /health through the guarded fetch */
   openMakers?(): Promise<{ id: string; name: string; address: string; rfq_url: string; online: boolean; last_ok_at: string | null; failures: number; cooling_down_until: string | null; last_error: string | null }[]>;
   runway(): Promise<any> | any;
   /** classic wallets: simulate + assemble a market call with the wallet as transaction source */

@@ -8,7 +8,7 @@ import { signQuote, type Quote } from "../src/quote.ts";
 import { RfqAggregator, RfqRejected, type FetchQuote, type RfqRequest, type RfqResponse } from "../src/rfq.ts";
 import type { Maker } from "../src/makers.ts";
 import {
-  checkMakerUrl, isPublicIp, loadOpenMakers, MAKER_MIN_USDC, openMakerId, openMakerName, requestQuoteSafe, resolvePublic, safeFetchJson,
+  checkMakerUrl, isPublicIp, loadOpenMakers, MAKER_MIN_USDC, openMakerId, openMakerName, HealthProbe, requestQuoteSafe, resolvePublic, safeFetchJson,
   UnsafeUrl, vaultShortfall, type SafeFetchOptions,
 } from "../src/openmakers.ts";
 
@@ -270,4 +270,23 @@ test("requestQuoteSafe: a self-registered maker's 400/422 is a rejection, not an
   // a crash is still an outage
   const e = await requestQuoteSafe(rq, "https://maker.example", undefined, { resolve, transport: reply(500, {}) }).catch((x) => x);
   assert.ok(!(e instanceof RfqRejected));
+});
+
+test("a self-registered maker nobody asked lately is up when its /health says so, asked once a minute through the guarded fetch", async () => {
+  const seen: string[] = [];
+  let answer = { status: 200, body: '{"ok":true}' }, t = 0;
+  const transport = async (u: URL, _a: unknown, body: string | null) => {
+    seen.push(`${body === null ? "GET" : "POST"} ${u.pathname}`);
+    return { ...answer, headers: { "content-type": "application/json" } };
+  };
+  const p = new HealthProbe({ transport, resolve: async () => [{ address: "93.184.216.34", family: 4 }] }, () => t);
+  assert.equal(await p.up("https://maker.example/"), true);
+  assert.equal(await p.up("https://maker.example/"), true);
+  assert.deepEqual(seen, ["GET /health"]);
+  t = 60_001;
+  answer = { status: 200, body: '{"ok":false}' };
+  assert.equal(await p.up("https://maker.example/"), false);
+  const inside = new HealthProbe({ transport, resolve: async () => [{ address: "10.0.0.1", family: 4 }] }, () => t);
+  assert.equal(await inside.up("https://maker.example/"), false);
+  assert.equal(seen.length, 2, "a private address is never contacted");
 });

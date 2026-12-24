@@ -122,11 +122,11 @@ export interface SafeFetchOptions {
   maxRedirects?: number;
   signal?: AbortSignal;
   resolve?: Resolver;
-  /** test hook: perform one HTTPS POST to an already-checked address */
-  transport?: (u: URL, address: { address: string; family: number }, body: string, opts: { maxBytes: number; signal: AbortSignal }) => Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>;
+  /** test hook: perform one HTTPS request to an already-checked address (GET when the body is null) */
+  transport?: (u: URL, address: { address: string; family: number }, body: string | null, opts: { maxBytes: number; signal: AbortSignal }) => Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>;
 }
 
-function httpsPost(u: URL, a: { address: string; family: number }, body: string, o: { maxBytes: number; signal: AbortSignal }) {
+function httpsRequest(u: URL, a: { address: string; family: number }, body: string | null, o: { maxBytes: number; signal: AbortSignal }) {
   return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
     const host = u.hostname.replace(/^\[|\]$/g, "");
     const req = request(
@@ -136,9 +136,12 @@ function httpsPost(u: URL, a: { address: string; family: number }, body: string,
         family: a.family,
         port: 443,
         path: `${u.pathname}${u.search}`,
-        method: "POST",
+        method: body === null ? "GET" : "POST",
         servername: isIP(host) ? undefined : host, // SNI + certificate checked against the real host name
-        headers: { host: u.host, "content-type": "application/json", accept: "application/json", "user-agent": "ombrelle-gateway", "content-length": Buffer.byteLength(body) },
+        headers: {
+          host: u.host, accept: "application/json", "user-agent": "ombrelle-gateway",
+          ...(body === null ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(body) }),
+        },
         signal: o.signal,
         agent: false,
       },
@@ -158,7 +161,7 @@ function httpsPost(u: URL, a: { address: string; family: number }, body: string,
       },
     );
     req.on("error", reject);
-    req.end(body);
+    req.end(body ?? undefined);
   });
 }
 
@@ -171,13 +174,13 @@ export async function safeFetchJson(raw: string, body: unknown, o: SafeFetchOpti
   const timer = setTimeout(() => ac.abort(new UnsafeUrl(`no answer within ${timeoutMs} ms`)), timeoutMs);
   const onAbort = () => ac.abort(o.signal?.reason);
   o.signal?.addEventListener("abort", onAbort, { once: true });
-  const payload = JSON.stringify(body);
+  const payload = body === null ? null : JSON.stringify(body);
   try {
     let u = checkMakerUrl(raw);
     for (let hop = 0; ; hop++) {
       const a = await resolvePublic(u.hostname, o.resolve);
       if (ac.signal.aborted) throw ac.signal.reason;
-      const r = await (o.transport ?? httpsPost)(u, a, payload, { maxBytes, signal: ac.signal });
+      const r = await (o.transport ?? httpsRequest)(u, a, payload, { maxBytes, signal: ac.signal });
       if (r.status === 307 || r.status === 308) {
         if (hop >= maxRedirects) throw new UnsafeUrl("too many redirects");
         const loc = r.headers.location;
@@ -226,6 +229,26 @@ export async function requestQuoteSafe(req: RfqRequest, url: string, signal?: Ab
     pricing: {}, // a stranger's model details are not relayed
     degraded: !!j.degraded,
   };
+}
+
+/** Is a self-registered maker up? Its optional `GET /health`, through the same guarded fetch as its quotes, asked at
+ *  most once a minute per URL. Only whether it answered `ok: true` is kept. */
+export class HealthProbe {
+  private seen = new Map<string, { at: number; up: Promise<boolean> }>();
+  private o: SafeFetchOptions;
+  private now: () => number;
+  constructor(o: SafeFetchOptions = {}, now: () => number = Date.now) {
+    this.o = o;
+    this.now = now;
+  }
+  up(url: string): Promise<boolean> {
+    const hit = this.seen.get(url);
+    if (hit && this.now() - hit.at < 60_000) return hit.up;
+    if (this.seen.size > 200) this.seen.clear();
+    const up = safeFetchJson(`${url.replace(/\/+$/, "")}/health`, null, this.o).then((r) => r.status === 200 && r.json?.ok === true, () => false);
+    this.seen.set(url, { at: this.now(), up });
+    return up;
+  }
 }
 
 // ------------------------------------------------------------------ discovery

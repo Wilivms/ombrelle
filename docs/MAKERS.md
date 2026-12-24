@@ -94,7 +94,7 @@ Test vector: a `Put(25)` quote with taker `null` against market `CCQV33…RT2P` 
 
 A 422 counts as a healthy answer.
 
-`GET {rfq_url}/health` should return `{"ok": true, ...}` (optional, for monitoring).
+`GET {rfq_url}/health` should return `{"ok": true, ...}` (optional): it keeps you shown as online in `/api/status` when nobody has asked you for a quote lately.
 
 **What the aggregator does** ([`shared/src/rfq.ts`](../shared/src/rfq.ts), used by the agent and `scripts/rfq-fill.ts`):
 

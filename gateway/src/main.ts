@@ -12,7 +12,7 @@ import { Address, Keypair, xdr } from "@stellar/stellar-sdk";
 import { loadDeployment, loadEnv, log, ROOT } from "../../shared/src/chain.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
-import { chainVaultReader, indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
+import { chainVaultReader, HealthProbe, indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
 import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type TopUpRecord, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
@@ -230,6 +230,8 @@ const seriesLive = seriesChecker(async () => {
   return ((await r.json()) as { series: { id: number; expiry: number }[] }).series;
 });
 
+const openHealth = new HealthProbe();
+
 const toInvocation = (funcB64: string): Invocation => decodeInvocation(funcB64);
 
 const handler = createGateway(
@@ -247,14 +249,16 @@ const handler = createGateway(
       const reg = await agg.registry();
       const now = Date.now();
       const iso = (t: number | null | undefined) => (t ? new Date(t).toISOString() : null);
-      return reg.makers.filter((m) => m.open).map((m) => {
+      return Promise.all(reg.makers.filter((m) => m.open).map(async (m) => {
         const h = agg.health.get(m.id);
+        // it answered an RFQ lately, or, when nobody asked for one, its /health answers
+        const recent = !!h?.lastOkAt && now - h.lastOkAt < 15 * 60_000;
         return {
           id: m.id, name: m.name, address: m.address, rfq_url: m.rfq_url,
-          online: !!h?.lastOkAt && now - h.lastOkAt < 15 * 60_000 && !(h.downUntil > now),
+          online: !(h && h.downUntil > now) && (recent || (!!m.rfq_url && (await openHealth.up(m.rfq_url)))),
           last_ok_at: iso(h?.lastOkAt), failures: h?.failures ?? 0, cooling_down_until: h && h.downUntil > now ? iso(h.downUntil) : null, last_error: h?.lastError ?? null,
         };
-      });
+      }));
     },
     runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState }),
     faucet,
