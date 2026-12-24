@@ -1,6 +1,14 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-24 18:10 UTC (crowd-sized limits, median settlement when Pyth refuses, exact strikes past the last listable day). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-24 19:55 UTC (agent's lost write repaired, all back-end services current). Deadline: 2026-12-29 20:00 UTC._
+
+## A write the agent lost, repaired before its restart (2026-12-24, 19:42–19:50 UTC)
+**Deployed `162f699`:** agent (serving 19:47 UTC), indexer, gateway and mm-open (19:49). Keeper stays at `24e6290`, makers at `6272cdf`. Contracts untouched.
+
+- **Cause:** one DNS lookup of the database host failed (`getaddrinfo EAI_AGAIN`, 17:58:44 UTC) and the old code dropped the write behind it. `162f699` retries such writes in order.
+- **What was lost:** one "nothing to do" decision of 17:58:38 on policy `ad191d55`. Before the restart, live memory and Postgres were compared in full: 10,076 decisions against 10,075, 35 fills on both sides, 91 policies with no difference. The missing row was added with the agent's own insert (a second run added nothing), then both sides were identical.
+- **After the restart:** the same 35 fills, no status changed, and the first cycle bought nothing (every floor "held"). `/api/status` → `services_ok: true`.
+- **Indexer:** `open_positions` 33 (it said 0, because it did not count tokenised options). **RFQ:** three live requests (XLM put, BTC put, covered call) each got four quotes: our three makers and the self-registered one, none dropped.
 
 ## Limits for a crowd, Pyth no longer blocks BTC, "until March" on the exact strike (2026-12-24, from 13:07 UTC)
 **Deployed:** keeper `24e6290` (13:11 UTC); agent `0c9df15` (13:18 UTC); gateway `4b71bee` (17:28 UTC: a self-registered maker nobody asked lately counts as online when its `/health` answers; checked at 18:09 UTC, 20.3 min after the last RFQ: `open_makers` 1 listed, 1 online). Makers and mm-open stay at `6272cdf`, indexer at `e428271`. Contracts untouched.
