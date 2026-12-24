@@ -121,6 +121,8 @@ echo "$LT" | jq -e '[.targets[] | select(.days_left < 8)] | length == 0' >/dev/n
 
 log "11/14 an expiry nobody recorded: stuck on the old guard (scripts/late-settlement-drill.mjs)"
 late() { node "$ROOT/scripts/late-settlement-drill.mjs" "$1" 2>&1 | sed 's/^/   /'; }
+EMPTY_ORACLE=$(stellar contract deploy --wasm "$ROOT/target/wasm32v1-none/release/local_oracles.wasm" --source ombrelle-admin "${N[@]}" | tail -1)
+export EMPTY_ORACLE
 late stuck
 
 log "12/14 in-place upgrade of both contracts to this source: chain state before/after must match"

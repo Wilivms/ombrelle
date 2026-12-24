@@ -1,6 +1,6 @@
 // Local network only (scripts/drill-local.sh): an expiry nobody recorded is stuck on the old guard, then settles late
-// and pays on the new one. The guard's periods are shortened (24 h → 60 s) so that the late rule opens at T + 2 min;
-// `settle` puts the deployed values back.
+// and pays on the new one. The guard's periods are shortened (24 h → 60 s) so that the late rule opens at T + 2 min, and
+// its Reflector is one with no history (EMPTY_ORACLE), as the real one is 24 h after T. `settle` puts all of it back.
 //   node scripts/late-settlement-drill.mjs stuck | settle | rolled-back
 import { readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -19,8 +19,8 @@ const refused = (id, fn, args, code) => { try { invoke("ombrelle-keeper", id, fn
 
 if (phase === "stuck") {
   const config = read(d.oracle_guard, "config");
-  invoke("ombrelle-admin", d.oracle_guard, "set_config", { config: { ...config, extend_secs: 60, degraded_after_secs: 60 } });
   const spot = BigInt(read(d.oracle_guard, "spot", { underlying: 0 }));
+  invoke("ombrelle-admin", d.oracle_guard, "set_config", { config: { ...config, extend_secs: 60, degraded_after_secs: 60, reflector: process.env.EMPTY_ORACLE } });
   const strike = ((spot / 10_000_000n) * 110n / 100n / 1000n) * 1000n;
   const expiry = Math.ceil((now() + 120) / 60) * 60;
   const series = invoke("ombrelle-admin", d.market, "list_test_series", { underlying: 0, kind: KIND.Put, strike: strike.toString(), expiry }).result;
