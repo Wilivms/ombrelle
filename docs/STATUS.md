@@ -1,6 +1,15 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-25 02:25 UTC (room for a crowd of makers; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 03:50 UTC (outside makers no longer dropped for our slowness; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+
+## Outside makers dropped for our own slowness; treasury alert (2026-12-25, 02:50–03:50 UTC)
+**Deployed:** gateway and mm-open on `45f26c7` (03:37 UTC). Contracts untouched.
+
+- **Cause:** the gateway's tenth of a core froze for up to 1.8 s and the maker took the blame. The example maker was also slow on its first quote and on series it hadn't seen. Both fixed (DECISIONS E27).
+- **200 live RFQs, self-registered maker:** 199 → 200 answered, p50 238 → 101 ms, p95 555 → 265 ms, max 1,538 → 1,197 ms.
+- **Timeout rule:** an isolated timeout is forgiven; any other costs 60 s, doubling. The other services with an aggregator (agent) get it at their next deploy.
+- **Faucet treasury alert** under 10,000 USDC, checked every 10 min: `runway.faucet_treasury` in `/api/status` and an `alert` line in the gateway's log. Nobody is notified: no webhook is set.
+- **Tests:** 516; CI green on the code (`verify-build` included); date sweep of the shared and gateway suites 25 Dec → 28 Feb: 66 of 66 days.
 
 ## Room for a crowd of makers (2026-12-25, 01:20–02:25 UTC)
 **Deployed:** mm-mistral and indexer on `a7d8f33` (01:23 UTC), gateway on `99dff9e` (02:21 UTC). Contracts untouched.

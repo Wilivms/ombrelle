@@ -716,6 +716,13 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Found.** Outside makers were dropped for answers that were on time. The gateway has a tenth of a core. Each RFQ cost it 28 ms of CPU (62 at p95), so it was frozen for up to 1.8 s and blamed the maker. A new TLS connection to the maker was 11 ms, each vault read through the SDK 11 ms, each signature check 1 ms. Once a minute, reading the makers' list again froze everything. The example maker had two smaller problems: a first quote of 2 s after a start, and a chain read for each series it hadn't seen.
 - **Fixed.** Connections to makers are kept a minute, still only to an address that was just checked. Contract reads call the RPC directly. Signatures go through node's own ed25519. The makers' list is read slowly in the background. When the time limit is reached, what has already arrived is read before giving up. The example maker reads nothing while a taker waits.
 - **Measured** in the production image at 0.1 CPU, 100 RFQs: CPU per RFQ 28 → 15 ms, self-registered maker's p95 1,195 → 508 ms.
+- **Live**, 200 RFQs through the public gateway, XLM puts, one every 1.6 s, 55 series, for the self-registered maker (a `premium_too_small` is an answer):
+
+  | | answered | quotes | p50 | p95 | max |
+  |---|---:|---:|---:|---:|---:|
+  | before (`99dff9e`, 02:50 UTC) | 199 of 200 | 187 | 238 ms | 555 ms | 1,538 ms |
+  | after (`45f26c7`, 03:40 UTC) | 200 of 200 | 188 | 101 ms | 265 ms | 1,197 ms |
+
 - **The rule for timeouts.** Before: 30 s without requests, doubling while in a row, and one good answer cleared it. So an honest maker lost about 20 RFQs to one slow moment, and a maker that was slow on purpose could delay a visitor every 30 s by answering once in between.
   Now an isolated timeout is forgiven (20 good answers and 60 s since the last one). Any other costs 60 s, doubling up to 15 min, until 20 good answers in a row. Requests caught by the same slow moment count once.
 - **Simulated**, one RFQ every 1.6 s, 40 h:
