@@ -34,7 +34,7 @@ Nothing to install and nothing to pay: test money is given to you and network fe
 2. **Buy protection.** Open *Trade* and press *Get quotes*. The makers answer side by side. Press *Buy for … USDC* within 30 seconds and sign.
 3. **See it.** *Positions* opens with what your option is worth now and a link to the transaction.
 
-You have now used the core of Ombrelle. Each other feature takes under a minute, in any order:
+You have now used the core of Ombrelle. The other features take about a minute each:
 
 | Feature | Where | What to do | What you should see |
 |---|---|---|---|
