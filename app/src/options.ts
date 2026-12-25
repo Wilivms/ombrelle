@@ -1,8 +1,8 @@
 /** Pure option logic: which instrument a strategy trades, what makers show for it, what a position is worth. No DOM, no network. */
 import type { Asset } from "./format.ts";
 
-export type Strategy = "protect" | "earn" | "bet";
-export type InstrumentType = "Put" | "CoveredCall" | "CallSpread";
+export type Strategy = "protect" | "earn" | "bet" | "fall";
+export type InstrumentType = "Put" | "CoveredCall" | "CallSpread" | "PutSpread";
 export type TakerSide = "buy" | "sell" | "sell_long" | "buy_back";
 
 export const MAKERS = [
@@ -28,16 +28,31 @@ export interface Series {
   quotes: Quote[];
 }
 
-export const INSTRUMENT: Record<Strategy, InstrumentType> = { protect: "Put", earn: "CoveredCall", bet: "CallSpread" };
-export const STRATEGY: Record<string, Strategy | undefined> = { Put: "protect", CoveredCall: "earn", CallSpread: "bet" };
+export const INSTRUMENT: Record<Strategy, InstrumentType> = {
+  protect: "Put",
+  earn: "CoveredCall",
+  bet: "CallSpread",
+  fall: "PutSpread",
+};
+export const STRATEGY: Record<string, Strategy | undefined> = {
+  Put: "protect",
+  CoveredCall: "earn",
+  CallSpread: "bet",
+  PutSpread: "fall",
+};
 export const LABEL: Record<Strategy, { name: string; option: string }> = {
   protect: { name: "Protect", option: "put" },
   earn: { name: "Earn", option: "covered call" },
   bet: { name: "Bet up", option: "call spread" },
+  fall: { name: "Bet down", option: "put spread" },
 };
 
-/** What each asset can be traded for. A call locks the coin itself, and there is no BTC to lock: puts only. */
-export const STRATEGIES: Record<Asset, Strategy[]> = { XLM: ["protect", "earn", "bet"], BTC: ["protect"] };
+/** What each asset can be traded for. The makers publish no prices for BTC calls: puts only. */
+export const STRATEGIES: Record<Asset, Strategy[]> = { XLM: ["protect", "earn", "bet", "fall"], BTC: ["protect", "fall"] };
+const usesPuts = (s: Strategy) => s === "protect" || s === "fall";
+export const isSpread = (s: Strategy) => s === "bet" || s === "fall";
+/** The page puts a spread's own strike first, the contract wants the lower strike first. */
+export const contractLegs = (s: Strategy, legs: number[]) => (s === "fall" ? [...legs].reverse() : legs);
 
 /** The makers' price lists (GET /api/makers/:id/surface), as one board. `surface` is null for a maker that didn't answer. */
 export function readSurfaces(answers: { i: number; asset: Asset; surface: any }[]) {
@@ -82,23 +97,24 @@ export const expiries = (series: Series[], asset: Asset, now: number) => {
 
 export const strikesFor = (series: Series[], asset: Asset, strategy: Strategy, expiry: number) =>
   series
-    .filter((s) => s.asset === asset && s.kind === (strategy === "protect" ? "put" : "call") && s.expiry === expiry)
+    .filter((s) => s.asset === asset && s.kind === (usesPuts(strategy) ? "put" : "call") && s.expiry === expiry)
     .sort((a, b) => a.strike - b.strike);
 
-/** The upper leg of a call spread: two strikes up when listed. */
-export const upperLeg = (chain: Series[], strike: number): Series | undefined => {
+/** The other leg of a spread, where its gain stops: two strikes further when listed, up for Bet up, down for Bet down. */
+export const farLeg = (chain: Series[], strike: number, strategy: Strategy): Series | undefined => {
   const i = chain.findIndex((s) => s.strike === strike);
-  const up = chain[Math.min(i + 2, chain.length - 1)];
-  return i >= 0 && up && up.strike > strike ? up : undefined;
+  if (i < 0 || !isSpread(strategy)) return;
+  const far = chain[strategy === "bet" ? Math.min(i + 2, chain.length - 1) : Math.max(i - 2, 0)];
+  return far.strike === strike ? undefined : far;
 };
 
 /** Each maker's indicative unit price for opening the strategy at this strike (null = no price). */
 export function unitPrices(chain: Series[], s: Series, strategy: Strategy): (number | null)[] {
-  const up = strategy === "bet" ? upperLeg(chain, s.strike) : undefined;
+  const far = farLeg(chain, s.strike, strategy);
   return s.quotes.map((q, i) => {
     if (strategy === "protect") return q.ask || null;
     if (strategy === "earn") return q.bid || null;
-    return up && q.ask ? q.ask - up.quotes[i].bid : null;
+    return far && q.ask ? q.ask - far.quotes[i].bid : null;
   });
 }
 export function bestOf(prices: (number | null)[], wantHigh: boolean): { index: number; price: number } | null {
@@ -111,33 +127,35 @@ export function bestOf(prices: (number | null)[], wantHigh: boolean): { index: n
 export const bestPrice = (chain: Series[], s: Series, strategy: Strategy) =>
   bestOf(unitPrices(chain, s, strategy), strategy === "earn");
 
-/** The strike a strategy opens on: 5 % away for Protect and Earn, at the money for Bet up. */
+/** The strike a strategy opens on: 5 % away for Protect and Earn, at the money for a bet. */
 export function defaultStrike(chain: Series[], strategy: Strategy, spot: number): number | undefined {
-  const target = spot * { protect: 0.95, earn: 1.05, bet: 1 }[strategy];
+  const target = spot * { protect: 0.95, earn: 1.05, bet: 1, fall: 1 }[strategy];
   const usable = chain.filter((s) => bestPrice(chain, s, strategy));
   return usable.sort((a, b) => Math.abs(a.strike - target) - Math.abs(b.strike - target))[0]?.strike;
 }
 
-/** Profit at expiry in USDC, against holding `size` at today's price (Protect, Earn) or against nothing (Bet up). */
+/** Profit at expiry in USDC, against holding `size` at today's price (Protect, Earn) or against nothing (a bet). */
 export function profit(
   strategy: Strategy,
   at: number,
-  o: { size: number; spot: number; strike: number; upper?: number; unit: number },
+  o: { size: number; spot: number; strike: number; far?: number; unit: number },
 ): number {
   if (strategy === "protect") return o.size * (at - o.spot + Math.max(0, o.strike - at) - o.unit);
   if (strategy === "earn") return o.size * (Math.min(at, o.strike) - o.spot + o.unit);
-  return o.size * (Math.min(Math.max(0, at - o.strike), (o.upper ?? o.strike) - o.strike) - o.unit);
+  const moved = strategy === "bet" ? at - o.strike : o.strike - at;
+  return o.size * (Math.min(Math.max(0, moved), Math.abs((o.far ?? o.strike) - o.strike)) - o.unit);
 }
 
 export interface Position {
   id: string;
   asset: Asset;
   strategy: Strategy;
+  /** a spread's own strike first, then where its gain stops */
   legs: number[];
   strikes: number[];
   expiry: number;
   size: number;
-  /** premium paid (Protect, Bet up) or received (Earn), USDC */
+  /** premium paid (Protect, a bet) or received (Earn), USDC */
   premium: number;
   maker: string;
   /** still running: neither settled nor closed early */
@@ -150,7 +168,7 @@ export interface Position {
   tx: string;
 }
 
-/** What closing now would bring (Protect, Bet up) or cost (Earn), at the best indicative price. Null when the series is unknown. */
+/** What closing now would bring (Protect, a bet) or cost (Earn), at the best indicative price. Null when the series is unknown. */
 export function closeValue(p: Position, series: Series[]): { value: number; maker: number } | null {
   const leg = (i: number) => series.find((s) => s.id === p.legs[i]);
   const s = leg(0);
@@ -217,8 +235,14 @@ export function readPositions(account: string, r: AccountRows, makerName: (addre
       id: p.id,
       asset: p.asset,
       strategy,
-      legs: p.legs.map((l: any) => l.id),
-      strikes: p.legs.map((l: any) => Number(l.strike)),
+      legs: contractLegs(
+        strategy,
+        p.legs.map((l: any) => l.id),
+      ),
+      strikes: contractLegs(
+        strategy,
+        p.legs.map((l: any) => Number(l.strike)),
+      ),
       expiry: p.expiry,
       size,
       premium: Number(p.premium),

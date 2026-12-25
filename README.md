@@ -41,7 +41,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **Sell before expiry** | *Positions* | Press *Sell it back before expiry*, then accept the best offer | Makers bid for your option, and you are paid at once |
 | **AI protection agent** (passkey accounts) | *Protect* | Keep the sentence, press *Write the rule*, read the limits, sign | Its first trade within a minute or so. *Revoke* ends it |
 | **Earn on your XLM** | *Trade* → *Earn* | Press *Get quotes*, then *Sell for … USDC* | You are paid now, and your XLM stays locked until expiry |
-| **Bet on a rise** | *Trade* → *Bet up* | Press *Get quotes*, then *Buy for … USDC* | The most you can win and lose, before you sign |
+| **Bet on a rise or a fall** | *Trade* → *Bet up* or *Bet down* | Press *Get quotes*, then *Buy for … USDC* | The most you can win and lose, before you sign |
 | **Bitcoin** | *Trade* → *BTC* | Same as step 2 | A BTC put, settled in USDC |
 | **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
 | **Try to cheat it** (no account) | Home, *Try to cheat it* | Halve a maker's price, reuse an old quote, settle too early, overspend as the agent | The live contracts refuse, in their own words |
@@ -72,7 +72,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 |---|---|---|
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
-| **Someone with a view on the price** | Buys a call spread | A gain if XLM rises, with a known maximum loss |
+| **Someone with a view on the price** | Buys a call spread or a put spread | A gain if XLM rises, or if XLM or BTC falls, with a known maximum loss |
 | **A market maker** | Joins by itself with a 100 USDC bond (plus working capital) and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
@@ -286,7 +286,7 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-513 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, and the day's options are settled.
+514 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -294,7 +294,7 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 223 |
-| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 22 |
+| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 23 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 124 |
 
 - 3 of the 223, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.

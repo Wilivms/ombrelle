@@ -14,7 +14,9 @@ import {
   type Offer,
   profit,
   strikesFor,
-  upperLeg,
+  farLeg,
+  contractLegs,
+  isSpread,
   type Position,
   readSize,
   type Series,
@@ -49,7 +51,7 @@ let hover: number | null = null;
 
 const chain = () => strikesFor(live.series, t.asset, t.strategy, t.expiry);
 const current = () => chain().find((s) => s.strike === t.strike);
-const upper = () => (t.strategy === "bet" ? upperLeg(chain(), t.strike) : undefined);
+const far = () => farLeg(chain(), t.strike, t.strategy);
 
 /** Fill the ticket from elsewhere (the hero's quick quote). */
 export function openTicket(o: Partial<typeof t>) {
@@ -81,12 +83,12 @@ function drawPayoff() {
   if (!w || !s || !best) return void (svg.innerHTML = "");
   const spot = live.spot[t.asset];
   const [lo, hi] = [spot * 0.8, spot * 1.22];
-  const o = { size: t.size, spot, strike: t.strike, upper: upper()?.strike, unit: best.price };
+  const o = { size: t.size, spot, strike: t.strike, far: far()?.strike, unit: best.price };
   const mine = (x: number) => profit(t.strategy, x, o);
   const hold = (x: number) => t.size * (x - spot);
-  const versusHolding = t.strategy !== "bet";
+  const versusHolding = !isSpread(t.strategy);
   const xs = Array.from({ length: 121 }, (_, i) => lo + ((hi - lo) * i) / 120)
-    .concat(t.strike, o.upper ?? [])
+    .concat(t.strike, o.far ?? [])
     .sort((a, b) => a - b);
   const ys = xs.flatMap((x) => (versusHolding ? [mine(x), hold(x)] : [mine(x)]));
   const [bottom, top] = [Math.min(...ys), Math.max(...ys)];
@@ -101,12 +103,13 @@ function drawPayoff() {
     protect: (x: number) => x <= t.strike && mine(x) >= hold(x),
     earn: (x: number) => mine(x) <= hold(x),
     bet: (x: number) => mine(x) >= 0,
+    fall: (x: number) => mine(x) >= 0,
   }[t.strategy];
   const zone = xs.filter(inZone);
   const base = versusHolding ? hold : () => 0;
   const at = (f: (x: number) => number) => (x: number) => `${X(x).toFixed(1)} ${Y(f(x)).toFixed(1)}`;
   const area = zone.length ? `M${zone.map(at(mine)).join("L")}L${[...zone].reverse().map(at(base)).join("L")}Z` : "";
-  const color = { protect: "#1648c8", earn: "#d93a22", bet: "#0b7a55" }[t.strategy];
+  const color = { protect: "#1648c8", earn: "#d93a22", bet: "#0b7a55", fall: "#6a4bb3" }[t.strategy];
   const right = X(t.strike) > w * 0.7;
   const hx = hover === null ? null : lo + (hi - lo) * hover;
   svg.innerHTML = `<defs><pattern id="ht" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="${color}" opacity=".1"/><rect width="2.4" height="7" fill="${color}" opacity=".42"/></pattern></defs>
@@ -114,7 +117,7 @@ function drawPayoff() {
 <line x1="${X(t.strike)}" x2="${X(t.strike)}" y1="8" y2="${h - 26}" stroke="${color}" stroke-width="1.5"/><text x="${X(t.strike) + (right ? -8 : 8)}" y="20" text-anchor="${right ? "end" : "start"}" font-size="15" font-weight="600" fill="${color}">strike ${strike(t.asset, t.strike)}</text>
 <circle cx="${X(spot)}" cy="${Y(mine(spot))}" r="6" fill="#ffd900" stroke="#0b2239" stroke-width="2"/>${[0.85, 1, 1.15].map((k) => `<text x="${X(spot * k)}" y="${h - 4}" text-anchor="middle" font-size="14" fill="#4d6274">${k === 1 ? "now " : ""}${strike(t.asset, spot * k)}</text>`).join("")}
 ${hx === null ? "" : `<line x1="${X(hx)}" x2="${X(hx)}" y1="8" y2="${h - 26}" stroke="#0b2239" stroke-width="1"/><circle cx="${X(hx)}" cy="${Y(mine(hx))}" r="6" fill="#0b2239"/>`}`;
-  const read = hx ?? { protect: spot * 0.85, earn: t.strike, bet: o.upper ?? t.strike }[t.strategy];
+  const read = hx ?? { protect: spot * 0.85, earn: t.strike, bet: o.far ?? t.strike, fall: o.far ?? t.strike }[t.strategy];
   $("#payR").innerHTML =
     `at ${price(t.asset, read)}: <strong style="color:var(--ink)">${signed(mine(read))} USDC</strong>${versusHolding ? `, holding only ${signed(hold(read))}` : ""}`;
 }
@@ -126,7 +129,7 @@ function drawChain() {
   const spotRow = `<tr class="spotrow"><td colspan="6"><div>${t.asset} at ${price(t.asset, spot)}</div></td></tr>`;
   const row = (s: Series) => {
     const best = bestPrice(list, s, t.strategy);
-    const breakEven = best && (t.strategy === "protect" ? s.strike - best.price : s.strike + best.price);
+    const breakEven = best && (t.strategy === "protect" || t.strategy === "fall" ? s.strike - best.price : s.strike + best.price);
     return `<tr ${best ? `data-k="${s.strike}"` : 'style="opacity:.45"'} aria-selected="${s.strike === t.strike}"><td><button type="button" ${best ? "" : "disabled"}>${strike(t.asset, s.strike)}</button></td><td>${best ? usd(best.price * t.size) : "no price"}</td><td class="hs">${best ? MAKERS[best.index].name : ""}</td><td class="hs">${Math.round(s.vol * 100)} %</td><td class="hs">${Math.abs(s.delta).toFixed(2)}</td><td>${breakEven ? price(t.asset, breakEven) : ""}</td></tr>`;
   };
   const below = list.filter((s) => s.strike <= spot).map(row);
@@ -155,11 +158,11 @@ function terms(premium: number): [string, string][] {
       ["You keep", `${usd(premium)} USDC`],
       ["Gains stop above", k],
     ];
-  const up = upper()?.strike ?? t.strike;
+  const width = Math.abs((far()?.strike ?? t.strike) - t.strike);
   return [
-    ["Most you can win", `${usd((up - t.strike) * size - premium)} USDC`],
+    ["Most you can win", `${usd(width * size - premium)} USDC`],
     ["Most you can lose", `${usd(premium)} USDC`],
-    ["Break-even", price(asset, t.strike + premium / size)],
+    ["Break-even", price(asset, t.strike + ((t.strategy === "fall" ? -1 : 1) * premium) / size)],
   ];
 }
 
@@ -194,7 +197,8 @@ function drawTicket() {
   const title = {
     protect: `Sell at ${k} or better`,
     earn: `Get paid to sell at ${k}`,
-    bet: `Gain from ${k} to ${strike(t.asset, upper()?.strike ?? t.strike)}`,
+    bet: `Gain from ${k} to ${strike(t.asset, far()?.strike ?? t.strike)}`,
+    fall: `Gain from ${k} down to ${strike(t.asset, far()?.strike ?? t.strike)}`,
   }[t.strategy];
   const head = `<h3 aria-level="2">${title}</h3><p class="mute">${t.asset} ${LABEL[t.strategy].option}, ${day(t.expiry)} at 08:00 UTC</p>`;
   const error = (text?: string) => (text ? `<p class="err" role="alert">${esc(text)}</p>` : "");
@@ -254,7 +258,7 @@ const gores = (left: number) => Math.ceil((left / QUOTE_SECONDS) * 8);
 /** Ask every maker for a signed quote on this exact trade. */
 async function ask() {
   const s = current();
-  const up = upper();
+  const other = far();
   if (!s) return;
   const asked: Phase = { name: "asking" };
   phase = asked;
@@ -263,12 +267,12 @@ async function ask() {
   const since = Date.now();
   try {
     const request: Ask = {
-      instrument: { type: INSTRUMENT[t.strategy], legs: up ? [s.id, up.id] : [s.id] },
+      instrument: { type: INSTRUMENT[t.strategy], legs: contractLegs(t.strategy, other ? [s.id, other.id] : [s.id]) },
       side: t.strategy === "earn" ? "sell" : "buy",
       size: String(t.size),
     };
     const res = await post("/api/rfq", { ...request, taker: session.wallet?.address });
-    const offers = readOffers(res, { ...request, worth: up ? up.strike - s.strike : s.strike });
+    const offers = readOffers(res, { ...request, worth: other ? Math.abs(other.strike - s.strike) : s.strike });
     if (!still) await new Promise((r) => setTimeout(r, 900 - (Date.now() - since))); // let the race be seen
     if (phase !== asked) return; // the user changed the trade meanwhile
     if (!offers.length) {
@@ -320,7 +324,7 @@ async function buy() {
   const s = current();
   if (!s) return; // no longer listed
   // what is being signed, whatever the page does meanwhile
-  const legs = [s, upper()].filter((x) => x !== undefined);
+  const legs = [s, far()].filter((x) => x !== undefined);
   const { asset, strategy, expiry, size } = t;
   clearInterval(clock);
   const progress = (text: string) => {
@@ -455,6 +459,7 @@ export function drawTrade() {
     protect: `${num(t.size)} ${t.asset} with a floor`,
     earn: `${num(t.size)} ${t.asset} earning a premium`,
     bet: `A capped bet on ${t.asset}`,
+    fall: `A capped bet against ${t.asset}`,
   }[t.strategy];
   $("#tExp").innerHTML = expiries(live.series, t.asset, Date.now() / 1000)
     .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === t.expiry}">${shortDay(x)}</button>`)

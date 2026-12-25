@@ -18,7 +18,8 @@ import {
   soldBack,
   strikesFor,
   unitPrices,
-  upperLeg,
+  farLeg,
+  contractLegs,
   type AccountRows,
   type Position,
   type Series,
@@ -61,8 +62,8 @@ test("best price: lowest ask to buy, highest bid to sell, makers without a price
 });
 
 test("a call spread takes the leg two strikes up, whatever strike the ticket shows", () => {
-  assert.equal(upperLeg(CALLS, 0.105)!.strike, 0.115);
-  assert.equal(upperLeg(CALLS, 0.12), undefined);
+  assert.equal(farLeg(CALLS, 0.105, "bet")!.strike, 0.115);
+  assert.equal(farLeg(CALLS, 0.12, "bet"), undefined);
   assert.equal(bestPrice(CALLS, CALLS[3], "bet"), null);
   // each maker's own ask minus its own bid
   assert.ok(Math.abs(unitPrices(CALLS, CALLS[0], "bet")[1]! - (0.0044 - 0.0021)) < 1e-12);
@@ -79,7 +80,7 @@ test("profit at expiry: a floor caps the loss, a covered call caps the gain, a s
   assert.ok(Math.abs(profit("protect", 0.05, o) - profit("protect", 0.09, o)) < 1e-9);
   assert.ok(Math.abs(profit("protect", 0.05, o) + 6) < 1e-9);
   assert.equal(profit("earn", 0.2, o), profit("earn", 0.15, o));
-  const spread = { ...o, upper: 0.115 };
+  const spread = { ...o, far: 0.115 };
   assert.ok(Math.abs(profit("bet", 0.05, spread) + 1) < 1e-9);
   assert.ok(Math.abs(profit("bet", 0.5, spread) - 9) < 1e-9);
 });
@@ -278,4 +279,21 @@ test("the makers' real price lists fill the Trade page: puts and calls on XLM, p
     for (const strategy of STRATEGIES[asset].filter((x) => x !== "earn"))
       assert.ok(defaultStrike(strikesFor(series, asset, strategy, dates[0]), strategy, spot[asset]!), `${asset} ${strategy}`);
   }
+});
+
+test("bet down: a put spread, own strike on the page, lower strike first for the contract", () => {
+  const chain = [0.1, 0.105, 0.11, 0.115].map((k, i) => ({ ...PUTS[0], id: 50 + i, strike: k, quotes: [{ bid: 0.001 * (i + 1), ask: 0.001 * (i + 1) + 0.0002 }] })) as Series[]; // prettier-ignore
+  const far = farLeg(chain, 0.115, "fall")!;
+  assert.equal(far.strike, 0.105);
+  assert.equal(farLeg(chain, 0.1, "fall"), undefined, "nothing below the lowest strike");
+  assert.deepEqual(contractLegs("fall", [53, far.id]), [far.id, 53]);
+  assert.ok(Math.abs(unitPrices(chain, chain[3], "fall")[0]! - (0.0042 - 0.002)) < 1e-12);
+  const o = { size: 1000, spot: 0.112, strike: 0.115, far: 0.105, unit: 0.0022 };
+  assert.ok(Math.abs(profit("fall", 0.05, o) - 7.8) < 1e-9, "capped at the width");
+  assert.ok(Math.abs(profit("fall", 0.2, o) + 2.2) < 1e-9, "loses the premium at most");
+  const row = { id: "7", taker: "ME", maker: "M", instrument: "PutSpread", asset: "XLM", expiry: 9e9, size: "1000", premium: "2.2", status: "tokenized", open_tx: "t", legs: [{ id: 51, strike: "0.105" }, { id: 53, strike: "0.115" }] }; // prettier-ignore
+  const tokens = [{ instrument_key: "PutSpread:51:53", balance: { long: "1000", short: "0" } }];
+  const [p] = readPositions("ME", { positions: [row], tokens, redemptions: [], exits: [], fixings: new Map() }, () => "Mistral");
+  assert.deepEqual([p.strategy, p.strikes, p.legs, p.tradable], ["fall", [0.115, 0.105], [53, 51], true]);
+  assert.ok(Math.abs(closeValue(p, chain)!.value - (0.004 - 0.0022) * 1000) < 1e-9);
 });

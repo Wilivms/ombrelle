@@ -1,7 +1,7 @@
 import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, signed, strike, timeLeft, usd } from "../format.ts";
-import { closeValue, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
+import { closeValue, contractLegs, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
 import { inMaker, isMaker } from "../maker.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
@@ -50,6 +50,7 @@ const title = (p: Position) => {
     protect: `${num(p.size)} ${p.asset}, floor at ${k}`,
     earn: `${num(p.size)} ${p.asset}, sells at ${k}`,
     bet: `${num(p.size)} ${p.asset}, from ${k} to ${strike(p.asset, p.strikes[1] ?? 0)}`,
+    fall: `${num(p.size)} ${p.asset}, from ${k} down to ${strike(p.asset, p.strikes[1] ?? 0)}`,
   }[p.strategy];
 };
 const kind = (p: Position) => `${p.asset} ${LABEL[p.strategy].option}`;
@@ -65,14 +66,18 @@ function outlook(p: Position): string {
     return away < 0
       ? `${p.asset} is above your price: it would sell there.`
       : `You keep the premium. Gains stop if ${p.asset} rises ${far}.`;
+  if (p.strategy === "fall")
+    return away > 0 ? `In the money, down to ${strike(p.asset, p.strikes[1])}.` : `Pays once ${p.asset} falls ${far}.`;
   return away < 0 ? `In the money, up to ${strike(p.asset, p.strikes[1])}.` : `Pays once ${p.asset} rises ${far}.`;
 }
-const NEW_TITLE = { protect: "You are covered", earn: "Premium received", bet: "Position open" };
+const NEW_TITLE = { protect: "You are covered", earn: "Premium received", bet: "Position open", fall: "Position open" };
 function newLead(p: Position): string {
   const until = `${day(p.expiry)}, 08:00 UTC`;
   if (p.strategy === "protect")
     return `${num(p.size)} ${p.asset} protected below ${strike(p.asset, p.strikes[0])} until ${until}. If ${p.asset} ends lower, the difference is paid in USDC.`;
   if (p.strategy === "earn") return `${usd(p.premium)} USDC is yours. ${num(p.size)} ${p.asset} stays locked until ${until}.`;
+  if (p.strategy === "fall")
+    return `You gain if ${p.asset} ends below ${price(p.asset, p.strikes[0] - p.premium / p.size)} on ${day(p.expiry)}.`;
   return `You gain if ${p.asset} ends above ${price(p.asset, p.strikes[0] + p.premium / p.size)} on ${day(p.expiry)}.`;
 }
 
@@ -90,7 +95,7 @@ function gauge(p: Position): string {
   let out = "";
   for (let i = 0; i < bars; i++) {
     const v = lo + ((hi - lo) * (i + 0.5)) / bars;
-    const on = p.strategy === "protect" ? v <= k : v >= k;
+    const on = p.strategy === "protect" || p.strategy === "fall" ? v <= k : v >= k;
     out += `<rect x="${(step * (i + 0.2)).toFixed(1)}" y="24" width="${(step * 0.6).toFixed(1)}" height="22" rx="${(step * 0.3).toFixed(1)}" fill="${on ? (p.strategy === "earn" ? "#d93a22" : "#1648c8") : "#d5dfe6"}"/>`;
   }
   const label = (v: number, y: number, text: string, weight: number) =>
@@ -139,7 +144,12 @@ function actions(p: Position): string {
   if (exit.name === "none")
     return `${error}<button class="btn ghost" data-do="ask" style="width:100%">${verb} before expiry</button>`;
   if (exit.name === "offer") {
-    const after = { protect: "Your cover ends", earn: `Your ${p.asset} is unlocked`, bet: "The position ends" }[p.strategy];
+    const after = {
+      protect: "Your cover ends",
+      earn: `Your ${p.asset} is unlocked`,
+      bet: "The position ends",
+      fall: "The position ends",
+    }[p.strategy];
     return `${error}<p style="margin-bottom:12px"><strong style="font-weight:600">${esc(exit.maker)}</strong> ${p.strategy === "earn" ? "asks" : "offers"} ${usd(exit.premium)} USDC, the best quote. ${after} right away.</p><button class="btn" data-do="close" style="width:100%">${verb} for ${usd(exit.premium)} USDC</button><button class="btn ghost" data-do="keep" style="width:100%;margin-top:8px;box-shadow:none">Keep it</button>`;
   }
   return `<div class="clock" style="margin:0"><span class="spin">${parasol(36)}</span><strong style="font-weight:600">${exit.name === "asking" ? "Asking every maker" : esc(exit.text)}</strong></div>`;
@@ -156,7 +166,7 @@ async function askExit(p: Position) {
   tell("Asking every maker");
   try {
     const request: Ask = {
-      instrument: { type: INSTRUMENT[p.strategy], legs: p.legs },
+      instrument: { type: INSTRUMENT[p.strategy], legs: contractLegs(p.strategy, p.legs) },
       side: p.strategy === "earn" ? "buy_back" : "sell_long",
       size: p.size.toFixed(7),
     };

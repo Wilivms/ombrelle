@@ -14,7 +14,8 @@ import {
   readSurfaces,
   STRATEGIES,
   strikesFor,
-  upperLeg,
+  contractLegs,
+  farLeg,
   type Ask,
 } from "../src/options.ts";
 
@@ -70,12 +71,12 @@ for (const asset of assets) {
       check(false, `${name}: nothing to ask a quote for`);
       continue;
     }
-    const up = strategy === "bet" ? upperLeg(chain, s.strike) : undefined;
+    const far = farLeg(chain, s.strike, strategy);
     const ask: Ask = {
-      instrument: { type: INSTRUMENT[strategy], legs: up ? [s.id, up.id] : [s.id] },
+      instrument: { type: INSTRUMENT[strategy], legs: contractLegs(strategy, far ? [s.id, far.id] : [s.id]) },
       side: strategy === "earn" ? "sell" : "buy",
       size: asset === "XLM" ? "1000" : "0.002",
-      worth: up ? up.strike - s.strike : s.strike,
+      worth: far ? Math.abs(far.strike - s.strike) : s.strike,
     };
     const offers = readOffers(await get("/api/rfq", ask), ask);
     check(offers.length > 0, `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}`);
