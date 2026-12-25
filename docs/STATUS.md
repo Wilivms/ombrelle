@@ -11,7 +11,7 @@ Our own checks are excluded from the public counts and still visible on-chain.
 - **From position 100 on**, a buyer counts by default; the rule for our checks is in `AGENTS.md`, and the check scripts print the entry to add.
 - **Deployed:** indexer on `2d6dca4`. CI green; date sweep of the changed suites 25 Dec → 28 Feb: 66 of 66 days.
 - **Gateway** on `0ae273a` (14:36 UTC, only its copy of the list changed): `/api/status` hosted makers 1 → 0, Wiliams's maker `ours: true`, still live under the same rules version and still quoting a covered call next to our three makers.
-- **`fills_by`, `test_takers` and `/positions` feed the site's ledger page** (`c79d148`): keep those fields as they are.
+- **The site's ledger page** (`c79d148`) counts our own checks as the number of `/positions` minus `fills`, `self_registered_makers.fills` and `hosted_makers.fills` from `/stats`: keep those fields as they are.
 - **Next:** two friends of the team will trade on their own accounts. They count as users and go in no test list. Once they have (positions from 100 on, `fills_by.others` above 0), change the README line "All trades so far are ours" and say that they are friends of the team.
 
 ## Late flag in the indexer; a BTC put for the first settlements on the new guard (2026-12-25, from 11:10 UTC)
