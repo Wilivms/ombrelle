@@ -150,8 +150,9 @@ function drawFixing(animate = true) {
   const f = fixings().find((x) => keyOf(x) === fixing);
   if (!f) return;
   const plot = $("#plot");
-  const late = Math.max(1, Math.round((f.settledAt - f.expiry) / 60));
-  plot.innerHTML = `<div class="row" style="align-items:end"><div><span>${f.asset} on ${day(f.expiry)}</span><div class="num" id="fxn"></div></div><span>${RULE[f.rule] ?? esc(f.rule)}</span></div><svg></svg><div class="row sm"><span>Settled ${late} min after expiry, ${f.rejected ? `${f.rejected} source${f.rejected > 1 ? "s" : ""} rejected` : "no source rejected"}</span><a href="${txUrl(f.tx)}" target="_blank" rel="noopener">See the transaction</a></div>`;
+  const mins = Math.max(1, Math.round((f.settledAt - f.expiry) / 60));
+  const after = mins < 180 ? `${mins} min` : mins < 2880 ? `${Math.round(mins / 60)} h` : `${Math.round(mins / 1440)} days`;
+  plot.innerHTML = `<div class="row" style="align-items:end"><div><span>${f.asset} on ${day(f.expiry)}</span><div class="num" id="fxn"></div></div><span>${f.late ? "Late settlement, on Chainlink's history" : (RULE[f.rule] ?? esc(f.rule))}</span></div><svg></svg><div class="row sm"><span>Settled ${after} after expiry, ${f.rejected ? `${f.rejected} source${f.rejected > 1 ? "s" : ""} rejected` : "no source rejected"}</span><a href="${txUrl(f.tx)}" target="_blank" rel="noopener">See the transaction</a></div>`;
   roll($("#fxn"), price(f.asset, f.price));
 
   const svg = $<SVGSVGElement>("svg", plot);
