@@ -92,18 +92,16 @@ We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, wi
 **Why Protect buys one put to the date.** Over 70 days, fourteen rolled 5-day puts kept the first day's floor in 23 % of the falls beyond 10 %; one put to the date always keeps it, premium aside, and cost 13.7 % on average against 24.3 %. It is cover against a crash, not a way to earn: in those falls the median result was −24.0 % with the put against −26.2 % without, and the worst −46.4 % against −68.5 % ([replay](docs/replay.md#why-protect-buys-one-put-to-the-date-not-a-new-one-every-week)).
 
 ## What is different here
-Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 25 December 2026:
+Options on XLM already exist on Stellar testnet, and we are not the first. This is how two of the earlier ones compare, from their public READMEs on 22 December 2026:
 
-| | [Lusty](https://github.com/utkurock/Lusty) | [Writ](https://github.com/caxtonacollins/writ) | [Kairos](https://github.com/Teolhyn/kairos) | **Ombrelle** |
-|---|---|---|---|---|
-| What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | Trade options and spreads, deposit in vaults | **Buy puts and spreads, sell covered calls, open a maker** |
-| Where the price comes from | One quote engine | Asks posted by writers on an order book | On-chain order book, quote requests, vault auctions | **Several makers answer each request; the best signed price wins** |
-| Who quotes today | The engine | Writers | One demo market maker | **Three makers with their own models and vaults (ours), plus any maker a visitor opens** |
-| Settlement price | Reflector | Reflector, cross-checked by RedStone | Reflector | **Median of Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
-| Automation | – | – | Vaults that sell options every round | **An agent with limits enforced by the user's account** |
-| Underlyings | XLM, BTC | XLM | **XLM, BTC, ETH, SOL, XRP** | XLM, BTC |
-
-Kairos covers more assets and has an order book, which we don't. What we add is competition between makers on each request, a settlement price that doesn't rest on one oracle, and two ways in for people who don't know options: a sentence to be protected, a sentence to become a maker. [Flint](https://github.com/moudybk1/flint) takes another road: options on tokenised assets, with no expiry.
+| | [Lusty](https://github.com/utkurock/Lusty) | [Writ](https://github.com/caxtonacollins/writ) | **Ombrelle** |
+|---|---|---|---|
+| What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | **Buy puts and spreads, sell covered calls** |
+| Where the price comes from | One quote engine | Asks posted by writers on an order book | **Several makers answer each request; the best signed price wins** |
+| If nobody has posted an offer | The engine quotes | Wait for a writer | **The reference maker quotes** |
+| Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
+| Automation | – | – | **An agent with limits enforced by the user's account** |
+| Underlyings | XLM, BTC | XLM | XLM, BTC |
 
 ## Built on what Stellar shipped in 2026
 | New this year | What it does here |
