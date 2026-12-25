@@ -77,10 +77,11 @@ function summary({ policy: p, protection: floor, message }: Answer): string {
 }
 
 const LOCK = `<svg width="20" height="22" viewBox="0 0 20 22" aria-hidden="true"><rect x="2" y="9" width="16" height="11" rx="3" fill="#0b2239"/><path d="M6 9V6a4 4 0 018 0v3" fill="none" stroke="#0b2239" stroke-width="2.4"/></svg>`;
-const locks = (lines: string[]) => `<ul class="lock">${lines.map((x) => `<li>${LOCK}<span>${esc(x)}</span></li>`).join("")}</ul>`;
-const facts = (rows: [string, string][]) =>
+export const locks = (lines: string[]) =>
+  `<ul class="lock">${lines.map((x) => `<li>${LOCK}<span>${esc(x)}</span></li>`).join("")}</ul>`;
+export const facts = (rows: [string, string][]) =>
   `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
-const button = (action: string, text: string, ghost = false) =>
+export const button = (action: string, text: string, ghost = false) =>
   `<button class="btn${ghost ? " ghost" : ""}" data-do="${action}" style="width:100%">${text}</button>`;
 
 function drawSlip() {

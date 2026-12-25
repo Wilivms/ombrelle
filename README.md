@@ -17,7 +17,8 @@ Nothing to install, no XLM needed: the network fees are paid for you.
 2. **Buy protection.** *Trade* → *Get quotes*: up to four makers answer with signed prices. Take the best one. The *Positions* page opens with your option and its transaction.
 3. **Get out early.** On *Positions*, press *Sell it back before expiry*: the makers bid for your option and you are paid right away.
 4. **Hand it to the agent** (passkey accounts). *Protect* → write a sentence → read the limits it proposes → sign them. It makes its first trade within a minute or so.
-5. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
+5. **Open your own maker.** *Maker* → write what to sell and how much you put in → read its prices next to ours and the most you can lose → sign twice (deposit, then rules). Pause it or take your money back on the same page.
+6. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
 
 **Checking with an AI or a sandbox?** This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
 ```bash
@@ -237,7 +238,7 @@ Since then the keeper has settled, unattended, every expiry that had an open pos
 
 **A maker of your own, from one sentence (24 December 2026)**
 
-A new passkey account wrote "Sell XLM protection, carefully, with 200 USDC" and ran its own maker: **its vault and its rules, on our program** ([API](docs/api.md#a-maker-of-your-own-apihosted), DECISIONS E24). This account is our test, so our stats leave it out. Repeat it with `node scripts/hosted-maker-check.ts`.
+A new passkey account wrote "Sell XLM protection, carefully, with 200 USDC" and ran its own maker: **its vault and its rules, on our program** ([API](docs/api.md#a-maker-of-your-own-apihosted), DECISIONS E24). This account is our test, so our stats leave it out. Do it yourself on the [Maker page](https://ombrelle.vercel.app/#maker), or repeat it with `node scripts/hosted-maker-check.ts`.
 
 | What | Transaction |
 |---|---|
@@ -354,7 +355,7 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-499 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+504 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -362,8 +363,8 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 215 |
-| Front: option logic, positions | `cd app && npm install && npm test` | 18 |
-| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 122 |
+| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 21 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 124 |
 
 - 3 of the 215, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).

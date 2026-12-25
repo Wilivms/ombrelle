@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from functools import lru_cache
 
 import numpy as np
 
@@ -41,30 +42,44 @@ class EmpiricalSurface:
             w = 0.5 ** (np.arange(len(r))[::-1] / self.half_life)
             self._nodes.append((n, r * (1.0 + self.premium), w / w.sum()))
 
-    @staticmethod
-    def _put(r: np.ndarray, w: np.ndarray, k: float, scale: float = 1.0) -> float:
-        """Average put payoff per unit of forward, strike k (as a fraction of it)."""
+        self._dist = lru_cache(maxsize=256)(self._distribution)
+        # pricing one option also marks the maker's whole book: a surface asks for the same few volatilities thousands of times
+        self.vol = lru_cache(maxsize=4096)(self._vol)
+
+    def _distribution(self, i: int, scale: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Node i's outcomes per unit of forward, sorted, with the running sums of their weights and of weight x outcome.
+        One put is then a binary search instead of a pass over the whole history: a surface asks for hundreds."""
+        _, r, w = self._nodes[i]
         x = np.exp(r * scale)
-        return float(w @ np.maximum(k - x / (w @ x), 0.0))
+        x /= w @ x
+        order = np.argsort(x)
+        x, w = x[order], w[order]
+        return x, np.concatenate(([0.0], np.cumsum(w))), np.concatenate(([0.0], np.cumsum(w * x)))
+
+    def _put(self, i: int, k: float, scale: float = 1.0) -> float:
+        """Average put payoff per unit of forward, strike k (as a fraction of it)."""
+        x, w, wx = self._dist(i, scale)
+        n = int(np.searchsorted(x, k))
+        return max(float(k * w[n] - wx[n]), 0.0)
 
     def put(self, k: float, days: float) -> float:
         first, last = self._nodes[0], self._nodes[-1]
         if days <= first[0]:
-            return self._put(first[1], first[2], k, math.sqrt(days / first[0]))
+            return self._put(0, k, math.sqrt(days / first[0]))
         best, prev = 0.0, first[0]
-        for n, r, w in self._nodes:
-            here = max(best, self._put(r, w, k))
+        for i, (n, _, _) in enumerate(self._nodes):
+            here = max(best, self._put(i, k))
             if days <= n:
                 x = (math.sqrt(days) - math.sqrt(prev)) / (math.sqrt(n) - math.sqrt(prev)) if n > prev else 1.0
                 return best + x * (here - best)
             best, prev = here, n
-        return max(best, self._put(last[1], last[2], k, math.sqrt(days / last[0])))
+        return max(best, self._put(len(self._nodes) - 1, k, math.sqrt(days / last[0])))
 
-    def vol(self, K: float, F: float, T: float) -> float:
+    def _vol(self, K: float, F: float, T: float) -> float:
         """The volatility that gives this price, which is what the engine takes."""
         k = K / F
         price = self.put(k, T * 365.0)
-        if price <= black76(1.0, k, T, self.floor, False).price:
+        if price - black76(1.0, k, T, self.floor, False).price <= 1e-12:  # deep in the money, only rounding is left
             return self.floor
         return max(implied_vol(price, 1.0, k, T, False), self.floor)
 

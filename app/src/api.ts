@@ -36,6 +36,8 @@ function explain(status: number, body: any): string {
   if (status === 429) {
     if (body?.error === "already_claimed")
       return `This account already got its test funds. Next ones ${when(body.next_claim_at)}.`;
+    if (body?.error === "already_granted") return "This account already got its working capital.";
+    if (body?.error === "daily_cap" || body?.error === "treasury_low") return "No more test USDC to give today.";
     return `Too many requests. Try again in ${body?.retry_after_s ?? 30} s.`;
   }
   const text = [body?.error, body?.detail, ...(body?.problems ?? [])].filter(Boolean).join(" ");

@@ -75,7 +75,7 @@ def black76(F: float, K: float, T: float, sigma: float, is_call: bool) -> Greeks
 def implied_vol(price: float, F: float, K: float, T: float, is_call: bool) -> float:
     """Implied vol by bisection (used in tests and for display)."""
     lo, hi = 1e-4, 10.0
-    for _ in range(200):
+    for _ in range(60):  # 10 / 2^60: past the precision of a float
         mid = 0.5 * (lo + hi)
         if black76(F, K, T, mid, is_call).price > price:
             hi = mid

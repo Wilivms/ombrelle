@@ -88,3 +88,23 @@ def test_no_arbitrage_on_any_history(returns, k, days):
 def test_a_short_history_is_refused():
     with pytest.raises(ValueError):
         EmpiricalSurface(CLOSES[:200])
+
+
+def test_running_sums_give_the_plain_average():
+    """The fast put is the same number as averaging the payoff over every past return."""
+    s = S
+    for i, days in ((0, 1), (4, 7), (len(NODES) - 1, NODES[-1])):
+        _, r, w = s._nodes[i]
+        for scale in (1.0, 0.3):
+            x = np.exp(r * scale)
+            for k in (0.5, 0.9, 1.0, 1.1, 2.0):
+                assert abs(s._put(i, k, scale) - float(w @ np.maximum(k - x / (w @ x), 0.0))) < 1e-12, (days, scale, k)
+
+
+def test_a_whole_surface_reads_each_volatility_once():
+    """Pricing an option marks the maker's whole book. Without memory, 200 options took 19 s on the server (25 Dec 2026)."""
+    s = EmpiricalSurface(CLOSES)
+    for _ in range(200):  # one option after the other, the same 17 positions each time
+        for j in range(17):
+            s.vol(0.08 + 0.005 * j, 0.12, 5 / 365)
+    assert s.vol.cache_info().misses == 17

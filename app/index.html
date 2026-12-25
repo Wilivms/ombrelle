@@ -25,7 +25,8 @@
       <div class="wrap">
         <a class="logo" href="#home" aria-label="Ombrelle, home"><span data-para="34"></span>Ombrelle</a>
         <nav aria-label="Main">
-          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#positions">Positions</a><a href="#ledger">Ledger</a>
+          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#maker">Maker</a><a href="#positions">Positions</a
+          ><a href="#ledger">Ledger</a>
         </nav>
         <div class="end"><button class="btn" id="connect">Connect</button></div>
       </div>
@@ -87,10 +88,7 @@
               <h2>The shorter the towel, the tighter the price</h2>
               <p style="margin-top: 12px">
                 Each towel is one maker's gap between buying and selling, as a share of the price. We run these three on testnet;
-                anyone can
-                <a href="https://github.com/Wilivms/ombrelle/blob/main/docs/MAKERS.md" target="_blank" rel="noopener"
-                  >join as a maker</a
-                >.
+                anyone can <a href="#maker">open their own</a>.
               </p>
             </div>
           </div>
@@ -180,6 +178,25 @@
           <p class="err" id="polErr" role="alert" hidden></p>
           <ul class="pol" id="pol"></ul>
         </div>
+      </section>
+
+      <section id="maker">
+        <div class="wrap calm duo pro">
+          <div>
+            <h1>Open your own market maker</h1>
+            <p style="margin-top: 14px; max-width: 32em; color: var(--dim)">
+              Say what you want to sell and how much you put in. Your maker then quotes against ours, and keeps the premiums it
+              wins.
+            </p>
+            <div class="say lay">
+              <textarea id="mSay" aria-label="What your maker should do"></textarea>
+              <div><button class="btn" id="mRead">Write the rules</button></div>
+            </div>
+            <div class="eg" id="mEg"></div>
+          </div>
+          <div class="under"><div class="slip lay" id="mSlip" data-shade></div></div>
+        </div>
+        <div class="wrap sec" id="mine"></div>
       </section>
 
       <section id="positions">

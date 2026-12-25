@@ -340,6 +340,7 @@ main > section {
 body[data-p="home"] #home,
 body[data-p="trade"] #trade,
 body[data-p="protect"] #protect,
+body[data-p="maker"] #maker,
 body[data-p="positions"] #positions,
 body[data-p="ledger"] #ledger {
   display: block;
@@ -1639,6 +1640,52 @@ dialog[open] {
 dialog .btn {
   width: 100%;
   margin-top: 10px;
+}
+
+/* ---------- a maker of your own ---------- */
+.mk {
+  margin: 4px 0 18px;
+}
+.mk th,
+.mk td {
+  padding: 9px 0 9px 12px;
+}
+.mk td {
+  white-space: normal;
+}
+.mk th:first-child,
+.mk td:first-child {
+  padding-left: 0;
+}
+.mk small {
+  display: block;
+  font-size: 14px;
+  color: var(--mute);
+}
+.box .mk {
+  margin: 10px 0 0;
+}
+.mb {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.mb .btn.ghost {
+  background: #fff;
+}
+#maker .intro {
+  display: block;
+}
+#maker .intro p {
+  margin-top: 10px;
+}
+#maker .ct li > a {
+  grid-column: 3;
+}
+@media (max-width: 760px) {
+  #maker .ct li > a {
+    grid-column: 1;
+  }
 }
 
 /* ---------- live states ---------- */
