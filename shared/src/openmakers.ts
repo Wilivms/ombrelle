@@ -264,6 +264,30 @@ export function openMakerLabel(address: string, url: string, hostedBase?: string
 
 // ------------------------------------------------------------------ discovery
 
+/** At most `n` at a time: a refresh is up to ~160 reads, and an RPC node refuses a burst. */
+function limiter(n: number) {
+  let free = n;
+  const waiting: (() => void)[] = [];
+  return async <T>(f: () => Promise<T>): Promise<T> => {
+    if (free > 0) free--;
+    else await new Promise<void>((r) => waiting.push(r));
+    try {
+      return await f();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
+  };
+}
+/** A busy node refuses a read now and then: once more before giving up, unless the contract itself said no. */
+const twice = <T>(f: () => Promise<T>): Promise<T> =>
+  f().catch(async (e) => {
+    if (/Error\(Contract/.test(String((e as any)?.message))) throw e;
+    await new Promise((r) => setTimeout(r, 150));
+    return f();
+  });
+
 export type UrlReader = (address: string) => Promise<string | null>;
 
 export const chainUrlReader = (market: string, source: string): UrlReader => async (address) => {
@@ -317,12 +341,13 @@ export const chainVaultReader = (market: string, source: string, tokens: { usdc:
  */
 export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
   const all = await o.list();
+  const slot = limiter(8), read = <T>(f: () => Promise<T>) => slot(() => twice(f));
   const isHosted = (x: OpenListEntry) => openMakerLabel(x.address, x.url ?? "", o.hostedBase).hosted;
-  const [own, hosted] = await Promise.all([all.filter((x) => !isHosted(x)), all.filter(isHosted)].map((list) => loadGroup(o, list)));
+  const [own, hosted] = await Promise.all([all.filter((x) => !isHosted(x)), all.filter(isHosted)].map((list) => loadGroup(o, list, read)));
   return { makers: [...own.makers, ...hosted.makers], skipped: [...own.skipped, ...hosted.skipped] };
 }
 
-async function loadGroup(o: OpenMakerSourceOptions, all: OpenListEntry[]): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
+async function loadGroup(o: OpenMakerSourceOptions, all: OpenListEntry[], chainRead: <T>(f: () => Promise<T>) => Promise<T>): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
   const L = OPEN_MAKER_LIMITS;
   const maxTracked = o.maxTracked ?? L.maxTracked;
   const skipped: { address: string; reason: string }[] = [];
@@ -334,7 +359,7 @@ async function loadGroup(o: OpenMakerSourceOptions, all: OpenListEntry[]): Promi
     const candidates = [...all].sort(byHint).slice(0, o.maxReads ?? L.maxReads);
     const read = await Promise.all(candidates.map(async ({ address }) => {
       try {
-        return { address, ...(await o.readVault!(address)) };
+        return { address, ...(await chainRead(() => o.readVault!(address))) };
       } catch (e) {
         skipped.push({ address, reason: `vault read failed: ${String((e as Error).message).slice(0, 80)}` });
         return null;
@@ -355,7 +380,7 @@ async function loadGroup(o: OpenMakerSourceOptions, all: OpenListEntry[]): Promi
   await Promise.all(
     ranked.slice(0, maxTracked).map(async ({ address }) => {
       try {
-        const [key, url] = await Promise.all([o.readKey(address), o.readUrl(address)]);
+        const [key, url] = await Promise.all([chainRead(() => o.readKey(address)), chainRead(() => o.readUrl(address))]);
         if (!key || key.length !== 32) return skipped.push({ address, reason: "no key on chain" });
         if (!url) return skipped.push({ address, reason: "no URL on chain" });
         checkMakerUrl(url);
@@ -433,18 +458,30 @@ export function vaultShortfall(
   return null;
 }
 
-/** checkOpenQuote for liveAggregator: reads the maker's vault and the legs' strikes from the contract. */
+/** checkOpenQuote for liveAggregator: reads the maker's vault and the legs' strikes from the contract. A balance is kept
+ *  5 s and shared by the requests in flight: a fill in between is caught by the contract, which takes nothing it can't. */
 export function vaultCheck(market: string, source: string, tokens: { usdc: string; xlm: string }) {
   const strikes = new Map<number, bigint>(); // series are immutable
-  const read = async (fn: string, args: any[]) => scValToNative(await simulateRaw(market, fn, args, source));
+  const read = (fn: string, args: any[]) => twice(async () => scValToNative(await simulateRaw(market, fn, args, source)));
+  const balances = new Map<string, { at: number; v: Promise<bigint> }>();
+  const balance = (maker: string, token: string) => {
+    const k = `${maker} ${token}`, hit = balances.get(k);
+    if (hit && Date.now() - hit.at < 5_000) return hit.v;
+    if (balances.size > 500) balances.clear();
+    const v = read("maker_balance", [new Address(maker).toScVal(), new Address(token).toScVal()]).then((x) => BigInt(x));
+    v.catch(() => balances.delete(k));
+    balances.set(k, { at: Date.now(), v });
+    return v;
+  };
   return async (m: Maker, res: RfqResponse): Promise<string | null> => {
     const q = res.quote;
     const strike = async (id: number) => {
       if (!strikes.has(id)) strikes.set(id, BigInt((await read("series", [nativeToScVal(id, { type: "u32" })])).strike));
       return strikes.get(id)!;
     };
-    const bal = (t: string) => read("maker_balance", [new Address(m.address).toScVal(), new Address(t).toScVal()]).then((v) => BigInt(v));
-    const [usdc, xlm, legs] = await Promise.all([bal(tokens.usdc), bal(tokens.xlm), Promise.all(q.instrument.legs.map(strike))]);
+    // only a covered call takes XLM
+    const xlmNeeded = q.instrument.type === "CoveredCall";
+    const [usdc, xlm, legs] = await Promise.all([balance(m.address, tokens.usdc), xlmNeeded ? balance(m.address, tokens.xlm) : 0n, Promise.all(q.instrument.legs.map(strike))]);
     return vaultShortfall(q, legs, { usdc, xlm });
   };
 }

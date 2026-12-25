@@ -123,7 +123,7 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
   - https:443 only, every DNS answer public, the socket pinned to the checked address;
   - 307/308 redirects re-checked, at most 2;
   - 1.5 s, 16 KiB, JSON only;
-  - a cooldown that doubles per failure, at most 4 asked per RFQ;
+  - a cooldown that doubles per failure, at most 4 asked per RFQ, plus 4 hosted ones in their own places;
   - quotes verified like everyone's, then dropped if the maker's vault can't back them.
 - **Aggregator** (`shared/src/rfq.ts`, used by the agent and `scripts/rfq-fill.ts`):
   - parallel fan-out, 1.5 s timeout per maker;

@@ -6,6 +6,7 @@
 #                                     # then upgrade both contracts in place to this source: an expiry stuck on the old guard
 #                                     # settles late, open maker registration, a normal cycle again, guard rollback
 #   KEEP=1 scripts/drill-local.sh     # leave the local network running afterwards
+#   SETUP_ONLY=1 scripts/drill-local.sh  # steps 1-7 only, network left running (scripts/hosted-load.ts uses it)
 #
 # What differs from testnet, and why:
 #  - Reflector, Chainlink, RedStone and Circle USDC don't exist on a fresh local
@@ -102,6 +103,8 @@ log "7/14 list a grid series the way the keeper does (permissionless list_series
 EXP=$(( ( $(now) / 86400 + 2 ) * 86400 + 28800 ))
 GRID=$(inv ombrelle-keeper "$MARKET" list_series --underlying 0 --kind 1 --strike 1200000 --expiry "$EXP")
 log "   grid series $GRID (XLM put 0.12, $(date -u -r "$EXP" +%FT%TZ))"
+
+if [ "${SETUP_ONLY:-0}" = 1 ]; then KEEP=1; echo "$ORACLES" > "${TMPDIR:-/tmp}/drill-oracles"; log "network ready (SETUP_ONLY): stop it with 'stellar container stop local'"; exit 0; fi
 
 log "8/14 TEST MODE cycle: list → RFQ fill → fixings → settle → redeem (scripts/test-series.mjs)"
 node "$ROOT/scripts/test-series.mjs" XLM 6 2>&1 | sed 's/^/   /'

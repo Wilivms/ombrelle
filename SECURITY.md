@@ -69,7 +69,7 @@ The method followed Trail of Bits' `audit-context-building`, `entry-point-analyz
   - Every DNS answer must be public, and the socket connects to the checked address (no rebinding).
   - It follows only 307/308 redirects, at most 2, each re-checked.
   - 1.5 s and 16 KiB limits, JSON only.
-  - Doubling cooldown, at most 4 strangers per RFQ.
+  - Doubling cooldown, at most 4 strangers per RFQ, plus 4 hosted makers in places of their own.
   - Quotes are verified against the on-chain key, then dropped unless the maker's vault backs them.
   - `/api/makers/:id/*` proxies the team's makers only.
 

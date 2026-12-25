@@ -288,8 +288,8 @@ export class RfqAggregator {
             if (!checking) this.mark(m.id, false, "timeout", m.open); // a slow read on our side is not the maker's fault
           } else {
             const msg = String((e as Error)?.message ?? e).slice(0, 160);
-            dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: msg });
-            this.mark(m.id, false, msg, m.open);
+            dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: checking ? `vault not checked: ${msg}` : msg });
+            if (!checking) this.mark(m.id, false, msg, m.open); // our RPC failed, not the maker
           }
         } finally {
           clearTimeout(timer);

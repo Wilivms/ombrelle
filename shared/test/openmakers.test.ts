@@ -276,6 +276,28 @@ test("discovery can't be crowded out: empty vaults skipped, the rest ranked by f
   assert.deepEqual([r2.makers.length, r2.skipped[0]?.reason], [0, "vault can't back any quote"]);
 });
 
+test("our own failed vault read drops the quote but never blames the maker", async () => {
+  const s = fake("stranger", true);
+  const quote = (async () => s.quote(1)) as FetchQuote;
+  const g = new RfqAggregator({ market: MARKET, makers: () => [s.maker], now: () => NOW, fetchQuote: quote, fetchOpenQuote: quote, checkOpenQuote: async () => { throw new Error("preflight queue full; retry later"); } });
+  assert.match((await g.request(req)).dropped[0].reason, /^vault not checked/);
+  assert.equal((await g.request(req)).dropped[0].kind, "unavailable", "asked again at once, not cooling down");
+});
+
+test("discovery: a node that refuses bursts and fails a read now and then loses no maker", async () => {
+  const list = Array.from({ length: 20 }, () => Keypair.random().publicKey());
+  let busy = 0, n = 0;
+  const node = async <T>(v: T) => {
+    if (++busy > 8) { busy--; throw new Error("preflight queue full; retry later"); }
+    await new Promise((r) => setTimeout(r, 1));
+    busy--;
+    if (++n % 10 === 0) throw new Error("socket hang up");
+    return v;
+  };
+  const r = await loadOpenMakers({ list: async () => list.map((address) => ({ address })), readVault: () => node({ usdc: 10n ** 9n, xlm: 0n }), readKey: () => node(Buffer.alloc(32, 7)), readUrl: (a) => node(`https://${a.slice(0, 9).toLowerCase()}.example`) });
+  assert.deepEqual([r.makers.length, r.skipped], [20, []]);
+});
+
 test("discovery: richer hosted makers never push out those who run their own program", async () => {
   const S = 10_000_000n, list = (n: number, url: (a: string) => string, usdc: bigint) =>
     Array.from({ length: n }, () => Keypair.random().publicKey()).map((address) => ({ address, usdc, xlm: 0n, url: url(address) }));

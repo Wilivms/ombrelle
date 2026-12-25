@@ -113,7 +113,7 @@ A 422 counts as a healthy answer.
   - redirects: only 307/308, at most 2, each checked again;
   - **1.5 s** for the whole exchange, responses up to **16 KiB**, `content-type: application/json`;
   - any failure or invalid answer starts a cooldown that **doubles** each time (30 s up to 15 min);
-  - each RFQ asks at most **4** self-registered makers, picked at random among the healthy ones (the team's makers are always asked);
+  - each RFQ asks at most **4** self-registered makers, picked at random among the healthy ones (the team's makers are always asked). Makers we host for visitors have 4 places of their own and never take yours;
   - after the usual checks, your quote is dropped if your vault can't back it (the collateral for a fill you write, or the premium you pay), or if it charges the taker more than the option can ever pay (strike × size for a put, width × size for a spread);
   - discovery reads at most 25 vaults per minute, largest first by the indexer's event-derived balance, skips vaults under 1 USDC and 10 XLM, and keeps the 20 largest free vaults: keep your vault funded to be asked;
   - your `pricing` object is not shown to takers.

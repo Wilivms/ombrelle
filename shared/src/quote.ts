@@ -72,11 +72,11 @@ export const quoteFromJson = (j: any): Quote => ({ ...j, size: BigInt(j.size), p
 /** fill_rfq(taker, quote, signature) arguments. */
 export const fillArgs = (taker: string, q: Quote, signature: Buffer) => [new Address(taker).toScVal(), quoteToScVal(q), xdr.ScVal.scvBytes(signature)];
 
-/** Read-only simulation with raw ScVal args; returns the return value. */
+/** Read-only simulation with raw ScVal args; returns the return value. A simulation doesn't look at the sequence number,
+ *  so it isn't read first: that was a second round trip for every read. */
 export async function simulateRaw(contract: string, fn: string, args: xdr.ScVal[], source: string): Promise<xdr.ScVal> {
   const server = rpcServer();
-  const acct = await server.getAccount(source);
-  const tx = new TransactionBuilder(new Account(acct.accountId(), acct.sequenceNumber()), { fee: "100", networkPassphrase: PASSPHRASE })
+  const tx = new TransactionBuilder(new Account(source, "0"), { fee: "100", networkPassphrase: PASSPHRASE })
     .addOperation(Operation.invokeContractFunction({ contract, function: fn, args }))
     .setTimeout(60)
     .build();

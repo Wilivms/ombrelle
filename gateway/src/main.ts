@@ -362,6 +362,8 @@ const handler = createGateway(
   },
 );
 
+// keeps the makers' list warm, so no visitor's request waits for it
+setInterval(() => void agg.registry().catch(() => {}), 60_000).unref();
 createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log("info", "gateway", { url: `http://${HOST}:${PORT}`, market: d.market, makers: Object.keys(makerUrls), store: kv ? "postgres" : "memory", faucet: faucet ? treasuryAddress : "disabled (no TREASURY_SECRET)" }));
 setInterval(() => void refillSponsor(), 60_000);
 void refillKeeper();

@@ -659,8 +659,8 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **What we hold:** one master secret, from which quote keys are recomputed after a restart. A quote key can only sign quotes, so a stolen key or a bug costs at most the vault. That is the maximum loss shown before signing. `max_in_use_usdc` and the other rules are applied by our program, not by the contract; only the vault's balance is.
 - **USDC only:** a hosted maker can buy covered calls, not write them. Writing needs XLM in the vault, a second deposit and a second kind of loss to explain.
 - **The relay pays** for deposits, withdrawals and leaving, and for a join only when its key and URL are rules registered for that account. Someone else's program registers at its own cost, as before.
-- **Working capital:** the faucet's 100 USDC is the bond. A grant of 200 USDC, once per account ever, 10 a day, never leaving the treasury under 10,000 USDC, and only after rules are registered. Worst case: 2,000 USDC a day until the reserve.
-- **Seen quoting:** an RFQ asks 4 self-registered makers at random among 20, so a new one may not be asked for a while. Its owner sees today's prices on real options, its last 20 answers, and can ask it directly.
+- **Working capital:** the faucet's 100 USDC is the bond. A grant of 200 USDC, once per account ever, never leaving the treasury under 10,000 USDC, and only after rules are registered. First 10 a day, now a cap that follows the treasury (E26).
+- **Seen quoting:** an RFQ asks 4 hosted makers at random among 20 (E26), so a new one may not be asked for a while. Its owner sees today's prices on real options, its last 20 answers, and can ask it directly.
 - **Named for what it is:** "owner's rules and funds, hosted by Ombrelle". Counted in `hosted_makers`, never with ours nor with the independent ones; our test accounts are in no count.
 - **Rejected:** a login or signed message for changing rules (a second authority beside the chain); storing a key per maker (more secrets, nothing gained); one shared vault (a pool); on-chain rules (a contract change, five days before the deadline).
 - **Tests:** `quoter/tests/test_hosted.py`, `gateway/test/hosted.test.ts`, `agent/test/makerintent.test.ts` (real recorded answers). **Live:** `scripts/hosted-maker-check.ts`.
@@ -691,3 +691,23 @@ Decisions taken alone during this run. Cite them as "E1"…
   Cheaper than the reference on short far puts, dearer on long options, above the average payout everywhere. The two now disagree for a reason a trader can read.
 - **What the backtest doesn't show:** averages over a period that includes 2021 and one asset. It says the prices aren't giving money away, not that the maker is profitable.
 - **Same tests** as the reference model: put-call parity, no arbitrage across strikes and expiries, bounds, Greeks (`quoter/tests/test_empirical.py`).
+
+### E26. A crowd of hosted makers: money, places, load (2026-12-25)
+- **Working capital.** Accounts are free to create, so "once per account" protects nothing: only the day's total does. A day's grants spend at most **half of what the treasury holds above its 10,000 USDC reserve**, and never more than **75**.
+  - With 36,000 USDC that is 65 visitors a day. Someone taking every grant every day gets less each day and never reaches the reserve (test: 60 days in a row).
+  - 75 because the automatic refill brings back at most ~15,000 USDC a day (2,000 XLM every 6 h, worth 3,815 USDC on 25 December): 75 grants.
+  - The faucet has its own cap (200 a day) and can itself spend below the reserve, as before.
+  - Rejected: a fixed higher number (it drains or it is too low, depending on the day); an hourly cap (it slows a crowd as much as an attacker).
+- **Places.** An RFQ asks 4 makers that run their own program **and** 4 hosted ones, each group picked at random. Discovery ranks the two groups apart too (20 each): before, 20 rich hosted vaults would have hidden an outside maker before any random pick.
+- **The makers' list** is refreshed by one shared read, at most 8 reads at a time, each tried twice, and kept warm by the gateway. Before, each RFQ in flight re-read everything, and a maker whose read failed vanished for a minute.
+- **Vault checks:** a failed read of ours drops the quote but no longer puts the maker on cooldown; a balance is kept 5 s; one round trip per read instead of two (a simulation doesn't need the account's sequence number).
+- **Measured** with `scripts/hosted-load.ts`: 20 hosted makers and 4 outside ones really joined on a private network, the hosted service in its production image at 0.2 CPU and 512 MB (our reading of the Aiven plan), 120 ms added to each chain read as on testnet.
+
+  | RFQs in parallel | p50 | p95 | max | RFQs without a quote from these makers |
+  |---|---:|---:|---:|---:|
+  | 5 | 55 ms | 97 ms | 103 ms | 0 of 50 |
+  | 10 | 102 ms | 307 ms | 334 ms | 0 of 100 |
+  | 20, 2,000 RFQs at 70 a second | 273 ms | 423 ms | 1,757 ms | 0 of 2,000 |
+  | 20, code before this | - | - | - | 193 of 200 |
+
+  Not in these numbers: TLS and the internet between the gateway and the hosted service, and our three makers.
