@@ -106,11 +106,16 @@ function drawSlip() {
     ["In use at once", `up to ${usd(r.max_in_use_usdc)} USDC`],
   ];
   if (change) rows.push(["Most you can lose", `${usd(Number(mine!.max_loss_usdc))} USDC`]);
-  else rows.push(["You pay in", `${usd(capital + BOND)} USDC`], ["Most you can lose", `${usd(capital)} USDC`]);
+  else
+    rows.push(
+      ["To work with", `${usd(capital)} USDC`],
+      ["Bond, back when you leave", `${usd(BOND)} USDC`],
+      ["Most you can lose", `${usd(capital)} USDC`],
+    );
   const warnings = preview.warnings.map((x) => `<p class="err">${esc(x.detail)}</p>`).join("");
   const note = change
     ? "One signature. Quotes under the old rules stop at once."
-    : `Two signatures: the deposit, then the rules. ${BOND} USDC is a bond you get back when you leave.`;
+    : `You sign twice: the ${usd(toDeposit(capital, mine ?? { vault_usdc: "0", bond_usdc: "0" }))} USDC deposit, then the rules.`;
   const act = !session.wallet
     ? `${button("connect", "Connect to start it")}<p class="note">You get test USDC: ${BOND} for the bond and 200 to work with.</p>`
     : fit

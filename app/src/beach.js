@@ -22,7 +22,7 @@ float shoreK(vec2 c,vec2 k,vec4 g){float s;
   float b=(g.z-c.y+(c.x/W-.5)*70.)/U;float q=1.6,h=clamp(.5+.5*(b-s)/q,0.,1.);
   return clamp(mix(b,s,h)-q*h*(1.-h),-9.,9.);}
 float calmK(vec2 c,vec2 k,vec4 g){ // where text sits on the water, deepen it
-  float h=k.x>1.5?(1.-smoothstep(g.y*.55,g.y*1.02,c.y))*.60:k.x>.5?(1.-smoothstep(g.y*.95,g.y*1.2,c.y))*(1.-.6*smoothstep(W*.6,W,c.x))*.52:(1.-smoothstep(.30*W,.50*W,c.x))*(1.-smoothstep(g.x*.85,g.x*1.05,c.y))*.52;
+  float h=k.x>1.5?(1.-smoothstep(g.y*.55,g.y*1.02,c.y))*.60:k.x>.5?(1.-smoothstep(g.y*.95,g.y*1.2,c.y))*(1.-.6*smoothstep(W*.6,W,c.x))*.52:(1.-smoothstep(.40*W,.56*W,c.x))*(1.-smoothstep(g.x*.85,g.x*1.05,c.y))*.52;
   return max(h,smoothstep(g.z+U*.9,g.z+U*(k.x>1.5?1.7:2.3),c.y)*(k.x>1.5?.66:.46));}
 float shore(vec2 c){float s=mixE<1.?mix(shoreK(c+oA,kA,gA),shoreK(c+oB,kB,gB),mixE):shoreK(c,kB,gB);
   vec2 m=c/U+pan;return s+((n(m*.023)-.5)*2.1+(n(m*.09+.3)-.5)*.75)*rg;}
@@ -67,7 +67,7 @@ void main(){
     "attribute vec2 p;uniform vec4 rc;uniform vec2 vp;uniform float an;uniform float full;varying vec2 v;void main(){v=p*.5+.5;if(full>.5){gl_Position=vec4(p,0.,1.);return;}vec2 h=p*.5*rc.zw;float a=cos(an),b=sin(an);vec2 c=rc.xy+vec2(h.x*a-h.y*b,h.x*b+h.y*a);gl_Position=vec4(c.x/vp.x*2.-1.,1.-c.y/vp.y*2.,0.,1.);}";
   /* sprites. mode 1: the canopy, its cloth rippling from hub to rim. mode 2: a cast shadow, moving with the canopy */
   const FS = `precision highp float;varying vec2 v;uniform sampler2D a;uniform float t,mode,open,al,gust;uniform vec4 hub;uniform vec2 lean;
-void main(){vec2 u=v;float lit=1.;
+void main(){vec2 u=mode>1.5&&mode<2.5?(v-.5)*1.25+.5:v;float lit=1.;
 if(mode>.5&&mode<2.5){vec2 p=(u-hub.xy)*vec2(hub.w,1.),d;float r=length(p)/hub.z,an=atan(p.y,p.x);
  float fl=(sin(an*5.+t*2.6)+.7*sin(an*3.-t*1.9+1.)+.5*sin(an*8.+t*4.1))*(.5+gust);
  p-=lean*(mode>1.5?1.35:1.)*(.35+.65*min(r,1.2));p*=1.-dot(normalize(p+1e-5),lean)*1.1*min(r,1.);
@@ -223,12 +223,17 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
           spots: {},
         };
         if (card && card.offsetWidth) {
-          const r = card.getBoundingClientRect(),
+          /* where the card rests: while a page slides in, its box on screen is still on the way there */
+          const r = { left: 0, top: 0, width: card.offsetWidth },
             k = Math.min(0.8, Math.max(0.46, r.width / 560));
+          for (let el = card; el; el = el.offsetParent) {
+            r.left += el.offsetLeft;
+            r.top += el.offsetTop;
+          }
           L.k = k;
           L.sun = 1;
-          L.fx = r.left + r.width / 2 - (W < 860 ? 0.772 : 0.8) * 2000 * k;
-          L.fy = r.top + scrollY - (0.306 * 1125 + (W < 600 ? 20 : 40)) * k;
+          L.fx = r.left + r.width / 2 - (W < 860 ? 0.772 : 0.75) * 2000 * k;
+          L.fy = r.top - (0.306 * 1125 + (W < 600 ? 20 : 40)) * k;
         } else {
           L.k = o.k;
           L.fx = o.fx;
@@ -416,7 +421,15 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
         if (cy > -fh && cy < ch + fh) {
           sprite(T.props, cx, cy, fw, fh, { al: fd });
           if (a > 0) {
-            sprite(T.shadow, cx, cy, fw, fh, { mode: 2, open: op, al: 0.5 * fd, gust, lean, hub: [0.829, 0.63, 0.275, 1.778] });
+            /* on a wider quad than its picture: the wind leans it past the edge */
+            sprite(T.shadow, cx, cy, fw * 1.25, fh * 1.25, {
+              mode: 2,
+              open: op,
+              al: 0.5 * fd,
+              gust,
+              lean,
+              hub: [0.829, 0.63, 0.275, 1.778],
+            });
             sprite(T.parasol, cx, cy, fw, fh, {
               mode: 1,
               open: op,
