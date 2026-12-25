@@ -12,7 +12,7 @@ _Last update: 2026-12-24 23:58 UTC (hosted makers live; late-settlement guard wr
   - final balance 288.5014295 USDC = 300 received − 11.50 locked until 25 Dec 08:00 + 0.0014295 premium. **The 11.50 is still to be claimed after that expiry.**
 - **`HOSTED_MASTER_SECRET`** is in `.env.aiven` on this Mac and on Aiven only. Losing it changes every hosted maker's quote key, so each owner would have to join again.
 - **Mistral** now prices XLM from real past returns (E25).
-- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. It needs Wiliams' approval, after the 25 December settlement is paid.
+- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. It needs Wiliams' approval, after the 25 December settlement is paid. Full drill on a private network passed on 25 Dec at 00:22 UTC (14 of 14 steps, 48 min, `scripts/drill-local.sh`): the guard testnet runs leaves an unrecorded expiry stuck; after the in-place upgrade (market state identical) it settles, flagged late, on the exact Chainlink round in force at expiry (26 s before it), and both sides are paid; a normal cycle then settles by the normal rule; after rolling back, the old guard still reads the late settlement. The drill's guard uses short delays; the 48 h delay itself is covered by the contract tests.
 - **Date sweep** 24 Dec → 28 Feb: passed. Two runs of 24 Dec failed at a time already past: `faketime` set to the past makes Python crawl on macOS. The script now skips past times, and one test freezes its clock.
 
 ## A write the agent lost, repaired before its restart (2026-12-24, 19:42–19:50 UTC)
