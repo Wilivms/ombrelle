@@ -61,12 +61,180 @@
     {
       "id": "Maker page check, 25 Dec 2026",
       "address": "CBRPVHXQ5P4UNQRNLPEDQVP3D74Y2KYBBPISPKFEHSIZOK7AXV6RUM6J"
+    },
+    {
+      "id": "Wiliams's own test with a real Touch ID, 25 Dec 2026",
+      "address": "CCPZPIWPHDRDZNQKICV5AHCEVVJWMAPN3IY6V6YWCIXS3XS4DMJK5YP2"
     }
   ],
   "test_takers": [
     {
-      "id": "settlement check on the late-rule guard, 26 Dec 2026",
+      "id": "ombrelle-user1, the scripts' default buyer: positions 1-3, 5-7, 10-11, 14, 19-20, 24, 33-35, 88, 94-97",
+      "address": "GDVBXUCDYX5INKEK47R674IDX67LIJ2NLNVW4SPQIDEJ27BPXB4QB4V7"
+    },
+    {
+      "id": "custodian demo (test-mode series only): positions 15-17, 21-23",
+      "address": "CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3"
+    },
+    {
+      "id": "our check: position 25",
+      "address": "GCV35QSZPDASS5OGCVODS6SSZQFHGUADSCHHKCU4BCNBI2JLBZH4UDUT"
+    },
+    {
+      "id": "our check: position 26",
+      "address": "GDXWSDBFSM26NGNEET66CWH2Y6OFTP35MEAUZMNQ7K7KSHVR6IDL4XER"
+    },
+    {
+      "id": "our check: position 36",
+      "address": "CCFDELIYZ66JPFKMRJKPKHQTP6RXQISAZ24HJ7NYQYKJMN7UABOFPLXZ"
+    },
+    {
+      "id": "our check: position 37",
+      "address": "CBGZZK3RJJQ3CB3FT3RAZQDBLSI6MXU4X36FODNNRJWEQU2PG4RDJ62O"
+    },
+    {
+      "id": "our check: positions 38-39",
+      "address": "CA7R33JSJURALXQCTPM6M34YDQSWLVV7S4ISK24JIV3RI74F4J2U7WRY"
+    },
+    {
+      "id": "our check: position 40",
+      "address": "CBBQ7DVENHGOOYU6ME4R6SHT3QGU5HYKTJDNVYNULAXHKFOE4VTX7TGD"
+    },
+    {
+      "id": "our check: position 41",
+      "address": "GBUZYIQSRCM5KHBNFDBXX3HLBHDVDFBHFHO4YNQLLKPRO5E7WZ76UUD4"
+    },
+    {
+      "id": "our check: position 42",
+      "address": "GB6C6RCEJICK3SABGSLORBG6VGLXNXDOM67XRQYEENRTHNVXPVOSJE27"
+    },
+    {
+      "id": "our check: positions 43-44",
+      "address": "CDFPFQW7JRPUM2GHSI6NZ5BIFZM2JRA2RVKUNDX5FQIS2F37TS2LQPP5"
+    },
+    {
+      "id": "our check: positions 45-46",
+      "address": "CC3YGW3C4GE5RNHURIGVDEMDEWMYQ2OCT6UCP7QFBIDXRI7TYFBUZYDX"
+    },
+    {
+      "id": "our check: position 47",
+      "address": "GBBJFXL3KSMWAEHD3SQC6RKQRY4UZERLTNUF4UR5ES5QEDZMQ5LLINFV"
+    },
+    {
+      "id": "our check: position 48",
+      "address": "CBSJRNGBKUB6YGJGKSFD7E3RP3ILLW3BETVBT5DG2UKMZZXHEB5EZCPR"
+    },
+    {
+      "id": "our check: position 49",
+      "address": "GAKUGJ5RHVGSKTCKYSDRNU24QYEM6CUBKWDHMN5TRWT4T4ELHVYBPBTV"
+    },
+    {
+      "id": "our check: position 50",
+      "address": "GB3WZVH6WLC4WZ4RX2JOOEYGSKBKN7JWAKVB7TQ5LTCFVSPSZF5G6LPQ"
+    },
+    {
+      "id": "our check: position 51",
+      "address": "GDKWVO66CQRBPEXQKX5Y4HOHAFXF3MAF2SCT7XWMD7YX3GTLIFHBNTY4"
+    },
+    {
+      "id": "our check: position 52",
+      "address": "GBGQ37STZRVODRSYOUTCBFPYPNC4NC2AA52HYUAZ53SR3B5SFIPD4PBG"
+    },
+    {
+      "id": "our check: position 53",
+      "address": "GBPRM3WJBGSLNQGRMYOSQMQY2UCJC3C53Z6LYRURF7ALFNMDLOEMX6J2"
+    },
+    {
+      "id": "our check: position 54",
+      "address": "CBJZBF7J2AS3NZ36AIITJPKTGVB7STHPUNX73G35CCUBW7UXHBVF5LYY"
+    },
+    {
+      "id": "our check: positions 55-56",
+      "address": "CC5NA7JGWAXAKT76ZPBPQFF3WXNOJD3LL6NNELSRWJBENIFFR3SB73K5"
+    },
+    {
+      "id": "our check: position 57",
+      "address": "CDVS4564XYNA75FLQGOAC4EDODNNHG4K4NSHUUBW4QJTI4NNRNCMOZ3T"
+    },
+    {
+      "id": "our check: positions 58-59",
+      "address": "CCT6VO44ZDK4QHSYIHMWF4NDTNKL3V3HQGA4BLEN2X22RS6DIWPTTVBG"
+    },
+    {
+      "id": "our check: position 60",
+      "address": "GBNJUDBD3SWONZAECG7AYA5I5RMBZVDBLVJHWGE7LBL642GAY7Q6EDFO"
+    },
+    {
+      "id": "our check: position 61",
+      "address": "CC5C4Y5YHM4QJ7PLJU553BHCCFJUU4JZFD2NRWGE5QXG2VTTUWXYUOXM"
+    },
+    {
+      "id": "our check: position 62",
+      "address": "GC3NGADYJORB2LHJF4AJ5MZNDFSUEKF2AJ2QPPUW3TOVVUQK6VSTM6OT"
+    },
+    {
+      "id": "our check: position 63",
+      "address": "GDTPNXHKZ5KPSCSV7P7TFTVUYNC2BZEJE7YLWPACVG4OFIFUMV4QRRSW"
+    },
+    {
+      "id": "our check: positions 65-66",
+      "address": "CC2QOZKYQXDN4EMIXHDXA5BK3LHJBGL4N5UCNJUGQJ3FTJTR57D352SD"
+    },
+    {
+      "id": "our check: positions 67-68",
+      "address": "CDHQEBLBMAOV5CKWAMHHBJAING2XDI6BQZUQIJQOU7PNQGYM7PPZSG6P"
+    },
+    {
+      "id": "our check: positions 69-70",
+      "address": "CDXROFD6HISB6JI22WQ536PT6TMC7H33SY6C4UHHGBFRRVG7NE4KEMAJ"
+    },
+    {
+      "id": "our check: positions 75-76",
+      "address": "CAR2TP763NE65FNYI47CWRY6RLAWXYC7QZPRHFZ642KJEC7G2MZCJU3A"
+    },
+    {
+      "id": "our check: positions 78-79",
+      "address": "CBUZ5G5VBCMKVNOSJAJ5IYZON4NACY27BP2DFVG3JEZALCLWCQY75BKC"
+    },
+    {
+      "id": "our check: position 80",
+      "address": "CC2YLRK3IYBS6CK4N3SHPVTIOFCOEJBRBEIIOOFZYGHOKWRNRRU3IMVO"
+    },
+    {
+      "id": "our check: position 81",
+      "address": "CCNS4M2XJ46KY2Q6R4R2PKZS4MWPOQ6KS4K344J3EYNDQZFNPQ75DER3"
+    },
+    {
+      "id": "our check: position 82",
+      "address": "CBF6ZJD6SKFIJ4C2KNQZWEZHP5IN5524ECQJAE2ZNYNFLHCVNCHOPO3L"
+    },
+    {
+      "id": "our check: position 85",
+      "address": "CAZQQ4JCYCPY5MKWPX6WZFEY34JBOO4EEYFD4LCXHCQ5L2YNOJGTMAY2"
+    },
+    {
+      "id": "our check: positions 86-87",
+      "address": "CBKG6B5CV2UDAQZVJD7NWQOJCCR66GZA5NB4WHSOUWAP5DW5UPEY2BX5"
+    },
+    {
+      "id": "our check: positions 89-90",
+      "address": "CB7QHFV4SBZ6KRIB2E2SQZX2THSM6WF4KH4RGBMAGU4SX5PBU4O4XBP6"
+    },
+    {
+      "id": "our check: position 91",
+      "address": "GCTJOIMOVZJHKHHU6N7DG6Q42EGWLN37DIT2DI3V6K43UGYIQSSH5XIX"
+    },
+    {
+      "id": "our check: position 92",
+      "address": "CBDQ2OVIMHEBNZR2LJTSL7RPULHVZRPMYN2HVSZ3NWFUTDYIXCQTA4P5"
+    },
+    {
+      "id": "settlement check on the late-rule guard, 26 Dec 2026: position 98",
       "address": "GAK5WO44ETCBPWSGE5VYK4E5S5S6UCSGTUWH3NTAI523MJCQVL5HIZCZ"
+    },
+    {
+      "id": "Wiliams's own test with a real Touch ID, 25 Dec 2026: position 99",
+      "address": "CCPZPIWPHDRDZNQKICV5AHCEVVJWMAPN3IY6V6YWCIXS3XS4DMJK5YP2"
     }
   ]
 }

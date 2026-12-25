@@ -11,6 +11,7 @@ import { liveAggregator } from "../shared/src/makers.ts";
 import { fillInvocation, type RfqRequest } from "../shared/src/rfq.ts";
 import { submitDirect } from "../shared/src/smartaccount.ts";
 import type { InstrumentType } from "../shared/src/quote.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 
 const [type, legs, side, size, takerId = "ombrelle-user1"] = process.argv.slice(2);
 if (!size) {
@@ -19,6 +20,7 @@ if (!size) {
 }
 const d = loadDeployment();
 const taker = signer(takerId);
+printAccountToAdd(taker.publicKey(), "rfq-fill");
 const req: RfqRequest = { instrument: { type: type as InstrumentType, legs: legs.split(",").map(Number) }, side: side as "buy" | "sell", size, taker: taker.publicKey() };
 
 const agg = liveAggregator(d.market, d.admin);

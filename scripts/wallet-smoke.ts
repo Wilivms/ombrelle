@@ -11,6 +11,7 @@
 //   node scripts/wallet-smoke.ts [--base https://merry-measured-bulldog.eur-1.aiven.app] [--size 10] [--maker <maker id or prefix>]
 //   --maker fills that maker's quote from the same RFQ instead of the winner (e.g. --maker open- for a self-registered maker)
 import { Keypair, Networks, TransactionBuilder } from "@stellar/stellar-sdk";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 
 const arg = (k: string, d: string) => {
   const i = process.argv.indexOf(k);
@@ -40,6 +41,7 @@ const sign = (b64: string, kp: Keypair) => {
 
 const wallet = Keypair.random();
 console.log(`wallet ${wallet.publicKey()} (throwaway key, testnet)`);
+printAccountToAdd(wallet.publicKey(), "wallet-smoke");
 
 const f1 = await call("/api/faucet", { address: wallet.publicKey() });
 console.log(`faucet: ${f1.xlm.amount} XLM ${EXPLORER}${f1.xlm.tx}`);

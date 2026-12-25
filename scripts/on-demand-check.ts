@@ -9,6 +9,7 @@
 import { Keypair, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { spawnSync } from "node:child_process";
 import { loadDeployment, rpcServer, signer, txUrl } from "../shared/src/chain.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 import {
   addContextRuleArgs, agentLimitsScVal, ed25519Signer, prepareAuth, SAK, signSmartAccountEntries, submitDirect, TRADES, transferLimitsScVal, type Invocation,
 } from "../shared/src/smartaccount.ts";
@@ -44,6 +45,7 @@ const signers = JSON.stringify([{ External: [SAK.ed25519Verifier, Buffer.from(ow
 const dep = spawnSync("stellar", ["contract", "deploy", "--network", "testnet", "--source", "ombrelle-user1", "--wasm-hash", SAK.accountWasmHash, "--", "--signers", signers, "--policies", "{}"], { encoding: "utf8" });
 if (dep.status !== 0) throw new Error(`deploy failed: ${dep.stderr.slice(-300)}`);
 const ACCOUNT = dep.stdout.trim().split("\n").at(-1)!;
+printAccountToAdd(ACCOUNT, "on-demand-check");
 const fund = await api("/api/faucet", { address: ACCOUNT });
 if (fund.status !== 200) throw new Error(`faucet: ${fund.status} ${JSON.stringify(fund.body)}`);
 const gift = await submitDirect({

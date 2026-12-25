@@ -739,3 +739,9 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **The limit of it:** above about 1.5 % of timeouts at that rate the new rule is harsher. That is on purpose: from the visitor's side, a maker that often times out and one that does it deliberately are the same.
 - **Rejected:** counting timeouts that are only ever paid back one at a time (a maker with 2 % of timeouts missed 78 % of RFQs); keeping 30 s for unforgiven timeouts (with the forgiven ones, a deliberate maker delayed as many visitors as before).
 - **Not covered:** a maker that always answers just under 1.5 s delays every visitor and is never penalised, before and now.
+
+### E28. Our own checks don't count as users (2026-12-25, decided by Wiliams)
+- **Rule.** Nobody outside the project had bought anything up to position 99. Its 99 buyers' accounts were read from the market contract (`position`), not from memory: 78 positions belong to 42 accounts of ours, listed in `test_takers`; 21 belong to the agent's demo account, which stays counted because it is the product running and visitors can use it. From position 100 on, a buyer counts unless we list it.
+- **Shown.** `/stats` gives `fills_by` (`agent_demo`, `others`), so the demo account can't pass for a user either.
+- **Not touched:** open interest, open positions and locked collateral. The contract really holds that money.
+- **The limit of it:** the list is kept by hand. A check whose wallet we forget to add counts as a user; the scripts print the entry to make that harder.

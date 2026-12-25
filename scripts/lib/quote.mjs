@@ -3,6 +3,7 @@
 // the market contract itself (`quote_digest`, simulated, no fee).
 import { Keypair } from "@stellar/stellar-sdk";
 import { address, deployment, explorer, invoke, secret } from "./cli.mjs";
+import { printAccountToAdd } from "./our-accounts.ts";
 
 export const SIDE = { TakerBuys: 0, TakerSells: 1, TakerSellsLong: 2, TakerBuysBack: 3 };
 export const KIND = { Call: 0, Put: 1 };
@@ -40,6 +41,7 @@ export function signQuote(quote, signerId = "ombrelle-mm-signer") {
 export function quoteAndFill({ takerId = "ombrelle-user1", signerId, ...q }) {
   const d = deployment();
   const taker = address(takerId);
+  printAccountToAdd(taker, "quoteAndFill");
   const quote = buildQuote({ ...q, taker });
   const { signature } = signQuote(quote, signerId);
   const { result, hash } = invoke(takerId, d.market, "fill_rfq", { taker, quote, signature });

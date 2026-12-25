@@ -7,6 +7,7 @@
 import { appendFileSync } from "node:fs";
 import { Networks, TransactionBuilder } from "@stellar/stellar-sdk";
 import { signer, txUrl } from "../shared/src/chain.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 import { Passkey } from "./lib/passkey.ts";
 
 const i = process.argv.indexOf("--base");
@@ -48,6 +49,8 @@ async function until(state: string) {
   throw new Error(`never ${state}`);
 }
 
+printAccountToAdd(account, "hosted-maker-check", "test_hosted_makers");
+printAccountToAdd(buyer.publicKey(), "hosted-maker-check");
 const funds = await good("/api/faucet", { address: account });
 say("faucet", { usdc: funds.usdc?.amount });
 

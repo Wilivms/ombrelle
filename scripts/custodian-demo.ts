@@ -29,6 +29,7 @@ import {
   authContexts, entryAddress, prepareAuth, SAK, signSmartAccountEntries, submitChannels, submitDirect, toEntry, type Invocation,
 } from "../shared/src/smartaccount.ts";
 import { plan } from "./lib/custodian-plan.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 // @ts-ignore: plain JS helper (CLI-based quote signing)
 import { quoteAndFill } from "./lib/quote.mjs";
 
@@ -96,6 +97,7 @@ if (!state.smart_account || state.market !== d.market) {
   say("restart the keeper so it leaves this account's positions to claim_to: pm2 restart keeper");
 }
 const ACCOUNT: string = state.smart_account;
+printAccountToAdd(ACCOUNT, "custodian-demo");
 const usdc = await Contract.connect(d.usdc, {}, feePayer);
 const bal = BigInt(await usdc.read("balance", { id: ACCOUNT }));
 if (bal < 5n * S) {

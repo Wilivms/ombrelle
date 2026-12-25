@@ -33,6 +33,7 @@ Read `README.md` (what the product is and claims), then `docs/STATUS.md` (curren
 - Settlement and claims are permissionless and must work while the market is paused.
 - The quote digest is domain-separated (`ombrelle.quote.v1` ‖ network id ‖ market ‖ quote). Python (`quoter/src/ombrelle_quoter/quote.py`) and TS (`shared/src/quote.ts`) must produce the same bytes; `quoter/tests/test_quote.py` pins vectors.
 - TEST MODE series are excluded from user-facing stats and never quoted.
+- **Our own checks never count as users.** From position 100 on, every buyer counts in the public stats by default. If you buy on testnet to check something, add the wallet to `test_takers` in `deployments/testnet-accounts.json`, and a hosted maker you create to `test_hosted_makers` (an account that does both goes in both), **in the same commit** as the work it checks. The check scripts print the entry to add (`scripts/lib/our-accounts.ts`; call it in any new script that buys). The exclusion takes effect when the indexer is redeployed. The agent's demo account (`agent_accounts`) stays counted: it is the product running.
 - No hard-coded dates. Expiries come from the daily 08:00 UTC grid, and date tests run every day until 2027-01-29.
 - The protection agent acts only through smart-account rules A/B/C. The LLM output is always validated in code.
 - Maker quote keys come only from the chain (`maker_key`). `deployments/makers.json` lists endpoints and names, never keys. Every quote is verified before it is ranked (`shared/src/rfq.ts`).

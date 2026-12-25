@@ -37,6 +37,8 @@ export interface Ctx {
   hosted?: { base: string; tests: ReadonlySet<string> };
   /** accounts we buy with to check the live service: their fills count in no fills, volume or traders */
   testTakers?: ReadonlySet<string>;
+  /** smart accounts our hosted agent trades for: counted, and shown apart in `fills_by` */
+  demoAccounts?: ReadonlySet<string>;
   explorer: string;
   status: () => Record<string, unknown>;
 }
@@ -384,13 +386,16 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       const selfReg = outside.filter((r) => !r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
       const hosted = outside.filter((r) => r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
       const [real, testTakers] = realTakers(ctx);
+      const demo = [...(ctx.demoAccounts ?? [])];
+      const isDemo = demo.length ? `taker IN (${demo.map(() => "?").join(",")})` : "1 = 0";
       const agg = async (of: string[], not = "") => (await store.get<any>(
-        `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions
-         WHERE test = 0 AND ${real} AND ${not} (${of.length ? `maker IN (${of.map(() => "?").join(",")})` : "1 = 0"})`, ...testTakers, ...of))!;
+        `SELECT COUNT(*) AS n, COALESCE(SUM(CASE WHEN ${isDemo} THEN 1 ELSE 0 END), 0) AS demo, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions
+         WHERE test = 0 AND ${real} AND ${not} (${of.length ? `maker IN (${of.map(() => "?").join(",")})` : "1 = 0"})`, ...demo, ...testTakers, ...of))!;
+      const by = (r: any) => ({ agent_demo: num(r.demo), others: num(r.n) - num(r.demo) });
       const all = await agg(outside.map((r) => r.maker), "NOT");
       const apart = async (of: string[]) => {
         const r = await agg(of);
-        return { makers: of.length, fills: num(r.n), premium_volume_usdc: dec(BigInt(r.prem)), traders: num(r.traders) };
+        return { makers: of.length, fills: num(r.n), fills_by: by(r), premium_volume_usdc: dec(BigInt(r.prem)), traders: num(r.traders) };
       };
       const settled = await store.all<any>("SELECT underlying, expiry FROM settlements");
       const tests = await testExpiries(store);
@@ -403,6 +408,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
           open_positions: open.length + held,
           locked_collateral: Object.fromEntries(Object.entries(locked).map(([k, v]) => [k, dec(v)])),
           fills: num(all.n),
+          fills_by: by(all),
           premium_volume_usdc: dec(BigInt(all.prem)),
           traders: num(traders.n),
           self_registered_makers: await apart(selfReg),

@@ -8,6 +8,7 @@
 import { authorizeEntry, Networks, rpc, xdr } from "@stellar/stellar-sdk";
 import { signer } from "../shared/src/chain.ts";
 import { entryAddress } from "../shared/src/smartaccount.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 
 const arg = (k: string, d?: string) => {
   const i = process.argv.indexOf(k);
@@ -51,6 +52,7 @@ const kp = identity ? signer(identity) : null;
 const rfq = await call("/api/rfq", { instrument: { type: "Put", legs: [seriesId] }, side: "buy", size: arg("--size", "10"), taker: kp?.publicKey() ?? null });
 console.log(`   ${rfq.why}`);
 if (!kp) process.exit(0);
+printAccountToAdd(kp.publicKey(), "gateway-smoke");
 
 const w = rfq.winner;
 const prep = await call("/api/fill/prepare", { taker: kp.publicKey(), quote: w.quote, signature: w.signature });

@@ -2,6 +2,7 @@
 // built exactly like the contracts emit them. Every store test runs twice:
 // SQLite (local dev) and Postgres (PGlite, the same engine Aiven runs).
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Keypair, nativeToScVal, xdr, StrKey } from "@stellar/stellar-sdk";
 import { decode, type RawEvent } from "../src/decode.ts";
@@ -195,6 +196,33 @@ both("our test buyers count in no fills, volume or traders", async (kind) => {
   assert.deepEqual([m.fills, m.premium_volume_usdc, m.test_fills_excluded], [2, "5.0000000", 2]);
 });
 
+both("stats: fills are split between the agent's demo account and everyone else, test buyers in neither", async (kind) => {
+  const { store } = await load(kind);
+  const taker = (await store.get<any>("SELECT taker FROM positions WHERE test = 0 AND taker <> ? LIMIT 1", BOB))!.taker;
+  const stats = async (over: Partial<Ctx>): Promise<any> => (await handle({
+    store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }), ...over,
+  }, new URL("/stats", "http://x"))).body;
+  const none = await stats({});
+  assert.deepEqual(none.fills_by, { agent_demo: 0, others: none.fills });
+  const split = await stats({ demoAccounts: new Set([taker]) });
+  assert.equal(split.fills, none.fills, "the demo account stays counted");
+  assert.deepEqual(split.fills_by, { agent_demo: 2, others: none.fills - 2 });
+  assert.ok(split.fills_by.others > 0);
+  const real = await stats({ demoAccounts: new Set([taker]), testTakers: new Set([BOB]) });
+  assert.deepEqual([real.fills, real.fills_by], [2, { agent_demo: 2, others: 0 }]);
+  assert.deepEqual(real.self_registered_makers.fills_by, { agent_demo: 0, others: 0 });
+});
+
+test("the account lists: valid addresses, each once, and the agent's demo account is not a test buyer", () => {
+  const a = JSON.parse(readFileSync(new URL("../../deployments/testnet-accounts.json", import.meta.url), "utf8"));
+  for (const list of [a.test_takers, a.test_hosted_makers]) {
+    const addrs = list.map((x: any) => x.address);
+    assert.equal(new Set(addrs).size, addrs.length);
+    for (const x of addrs) assert.ok(StrKey.isValidEd25519PublicKey(x) || StrKey.isValidContract(x), x);
+  }
+  for (const d of a.agent_accounts) assert.ok(!a.test_takers.some((x: any) => x.address === d.address));
+});
+
 both("settlements: test-mode expiries are dropped before the limit, so ?limit=1 is the latest real one", async (kind) => {
   const { store, get } = await load(kind);
   // a real expiry settled a day before the (newer) test one
@@ -296,9 +324,9 @@ both("self-trading can't inflate the headline: self-registered makers' fills and
   assert.equal(after.fills, before.fills, "headline fills: our makers only");
   assert.equal(after.premium_volume_usdc, before.premium_volume_usdc);
   assert.equal(after.traders, before.traders);
-  assert.deepEqual(after.self_registered_makers, { makers: 2, fills: 3, premium_volume_usdc: "150.0000000", traders: 1 });
+  assert.deepEqual(after.self_registered_makers, { makers: 2, fills: 3, fills_by: { agent_demo: 0, others: 3 }, premium_volume_usdc: "150.0000000", traders: 1 });
   // a maker we host is counted apart from the independent ones, and our own test account nowhere
-  assert.deepEqual(after.hosted_makers, { makers: 0, fills: 0, premium_volume_usdc: "0.0000000", traders: 0 });
+  assert.deepEqual(after.hosted_makers, { makers: 0, fills: 0, fills_by: { agent_demo: 0, others: 0 }, premium_volume_usdc: "0.0000000", traders: 0 });
   const hosted = { base: "https://m21.example", tests: new Set<string>() };
   const rejoin = ev(MARKET, [sym("maker_joined"), addr(OPEN)], map({ pubkey: xdr.ScVal.scvBytes(Buffer.alloc(32, 23)), rfq_url: xdr.ScVal.scvString("https://m21.example/h/v1") }));
   await store.apply(rejoin, decode(rejoin));

@@ -19,6 +19,7 @@ import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Contract, loadDeployment, loadEnv, MARKET_ERRORS, ROOT, rpcServer, signer, txUrl } from "../shared/src/chain.ts";
+import { printAccountToAdd } from "./lib/our-accounts.ts";
 import {
   addContextRuleArgs, agentLimitsScVal, authContexts, entryAddress, toEntry, ed25519Signer, prepareAuth, SAK, signSmartAccountEntries, SimulationError,
   sorobanDataFor, struct, submitChannels, submitDirect, TRADES, transferLimitsScVal, type Invocation,
@@ -62,6 +63,7 @@ if (!state.smart_account || state.market !== d.market) {
   say("smart account deployed", state.smart_account);
 }
 const ACCOUNT: string = state.smart_account;
+printAccountToAdd(ACCOUNT, "policy-e2e");
 
 /** Owner (Default rule 0) signs an admin call on the account itself, user1 pays the fee. */
 async function ownerCall(fn: string, args: xdr.ScVal[]) {

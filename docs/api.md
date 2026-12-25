@@ -287,13 +287,17 @@ For the public dashboard. Test mode is always excluded.
 { "open_interest": { "XLM": "2000.0000000", "BTC": "0.0000000" },
   "open_positions": 2,
   "locked_collateral": { "USDC": "120.0000000" },
-  "fills": 2, "premium_volume_usdc": "5.0000000", "traders": 1,
-  "self_registered_makers": { "makers": 1, "fills": 1, "premium_volume_usdc": "0.5000000", "traders": 1 },
-  "hosted_makers": { "makers": 0, "fills": 0, "premium_volume_usdc": "0.0000000", "traders": 0 },
+  "fills": 2, "fills_by": { "agent_demo": 2, "others": 0 }, "premium_volume_usdc": "5.0000000", "traders": 1,
+  "self_registered_makers": { "makers": 1, "fills": 1, "fills_by": { "agent_demo": 0, "others": 1 }, "premium_volume_usdc": "0.5000000", "traders": 1 },
+  "hosted_makers": { "makers": 0, "fills": 0, "fills_by": { "agent_demo": 0, "others": 0 }, "premium_volume_usdc": "0.0000000", "traders": 0 },
   "settled_expiries": 0, "live_series": 76, "excludes_test_mode": true }
 ```
 `open_interest` is the sum of open position sizes per underlying. A spread counts once at its size.
-`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. Makers whose program we host (DECISIONS E24) are in `hosted_makers`, in neither of the others; our own hosted test accounts are in no count of makers, fills, volume or traders. Neither are the fills of the buyers in `test_takers` ([`testnet-accounts.json`](../deployments/testnet-accounts.json)), which we use to check the live service. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
+`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. Makers whose program we host (DECISIONS E24) are in `hosted_makers`, in neither of the others; our own hosted test accounts are in no count of makers, fills, volume or traders. Neither are the fills of the buyers in `test_takers` ([`testnet-accounts.json`](../deployments/testnet-accounts.json)), our own checks of the live service: that is every buyer up to position 99 except the agent's demo account. From position 100 on, a buyer counts unless it is listed there.
+
+`fills_by` splits the `fills` next to it, and always adds up to it: `agent_demo` is the agent's demo account (`agent_accounts` in the same file), which visitors can use from the site, and `others` is every other buyer. It is also inside `self_registered_makers` and `hosted_makers`, for their own fills.
+
+`open_interest`, `open_positions` and `locked_collateral` include everyone, our checks too, because the contract really holds that money; self-registered makers can hold at most half of each series' cap.
 
 ### `GET /quoter/inventory`
 Query parameters: `maker=G...` (default: the deployment's maker) and `include_test=1`.
