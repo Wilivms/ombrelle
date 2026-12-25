@@ -1,10 +1,19 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-25 11:30 UTC (oracle guard upgraded: the late settlement rule is live; late flag in the indexer). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 14:20 UTC (our own checks are out of the public stats; oracle guard with the late settlement rule live since 10:16 UTC). Deadline: 2026-12-29 20:00 UTC._
+
+## Our own checks are out of the public stats (2026-12-25, 14:16 UTC, DECISIONS E28)
+Our own checks are excluded from the public counts and still visible on-chain.
+
+- **Buyers read from the market contract**, positions 1 to 99, and equal to the indexer's: 78 positions from 42 accounts of ours (now in `test_takers`), 21 from the agent's demo account (counted).
+- **Live `/stats`, before → after:** fills 74 → 21, premium 73.1352408 → 36.0386891 USDC, traders 38 → 1; self-registered makers' fills 9 → 0; hosted makers 1 → 0 (the one running is Wiliams's own test, not stopped). Open interest, open positions and collateral unchanged.
+- **New field** `fills_by` (`agent_demo` 21, `others` 0) in `/stats` (`docs/api.md`).
+- **From position 100 on**, a buyer counts by default; the rule for our checks is in `AGENTS.md`, and the check scripts print the entry to add.
+- **Deployed:** indexer on `2d6dca4`. CI green; date sweep of the changed suites 25 Dec → 28 Feb: 66 of 66 days. The gateway was not redeployed: its `/api/status` still says one hosted maker listed.
 
 ## Late flag in the indexer; a BTC put for the first settlements on the new guard (2026-12-25, from 11:10 UTC)
 - **Bought** through the public gateway with a fresh wallet: 0.001 BTC put, series 633, strike 54,000 (spot 50,208), expiry 26 Dec 08:00 UTC, 3.9031449 USDC from Sirocco [`a66c6516…`](https://stellar.expert/explorer/testnet/tx/a66c651682527f00738bc898a13b670711a174da80b10ed2f92fe5912d51442b). Without it no BTC position expired that day. Holder `GAK5WO44…HIZCZ`.
-- **Stats:** no buyer account was excluded before, only test series and test hosted makers. `test_takers` in `deployments/testnet-accounts.json` now is (fills, volume, traders). Earlier check purchases, position 91 included, are still counted.
+- **Stats:** `test_takers` in `deployments/testnet-accounts.json` leaves our check buyers out of fills, volume and traders (complete since the section above).
 - **Deployed:** indexer on `fdd450c` (11:55 UTC). CI green; date sweep of the indexer suite 25 Dec → 28 Feb: 66 of 66 days.
 - **`/settlements`** has `late`, `price_from` and `price_from_iso`, read from the guard's `settled_late` event (`docs/api.md`).
 - **Next:** 26 Dec 08:07 UTC, check XLM and BTC settled and paid; if so, finalize ONE old expiry that nobody recorded, with no open position, and compare it with the preview.
