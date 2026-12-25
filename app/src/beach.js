@@ -173,11 +173,17 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
           U = Math.max(78, 215 * k);
         const fx = nar ? W - 2000 * k + (W < 600 ? 26 : 20) : W - 2000 * k,
           fy = nar ? top(slot) - 10 : (Hh - 1125 * k) / 2;
+        /* the headline's own box: the swim ring stays clear of it */
+        const words = document.createRange();
+        words.selectNodeContents(home.querySelector("h1"));
+        const tb = words.getBoundingClientRect(),
+          text = { top: tb.top + scrollY, right: tb.right };
         L = {
           W,
           H,
           k,
           U,
+          text,
           kind: nar ? 1 : 0,
           A: 0.95,
           rg: 1,
@@ -338,10 +344,14 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
       const S = L.ring ? L : A.ring ? A : null,
         sh = !S ? 0 : S === L ? (F ? dx * (1 - e) : 0) : -dx * e,
         up = S === A && F && S !== L ? A.scroll : 0,
-        rx = !S ? -9e3 : sh + (S.narrow ? W * 0.85 : S.fx + 802 * S.k + Math.sin(t * 0.31) * 16 + bob * 5),
+        rr = S ? 0.5 * S.U + 14 : 0,
+        ringX = !S ? 0 : S.narrow ? W * (W < 600 ? 0.99 : 0.85) : S.fx + 802 * S.k,
+        clear = S && !S.narrow && S.fy + 206 * S.k + rr > S.text.top ? S.text.right + rr : 0,
+        rx = !S ? -9e3 : sh + Math.max(ringX, clear) + (S.narrow ? 0 : Math.sin(t * 0.31) * 16 + bob * 5),
         ry = !S
           ? -9e3
-          : (S.narrow ? S.g[1] - S.U * (W < 600 ? 1.4 : 1) + bob * 4 : S.fy + 206 * S.k + Math.cos(t * 0.27) * 12 + bob * 4) - up,
+          : (S.narrow ? S.g[1] - S.U * (W < 600 ? 1.55 : 1) + bob * 4 : S.fy + 206 * S.k + Math.cos(t * 0.27) * 12 + bob * 4) -
+            up,
         rs = S ? 1.5 * S.U * 0.93 : 1;
       gl.disable(gl.BLEND);
       gl.useProgram(bg.p);
