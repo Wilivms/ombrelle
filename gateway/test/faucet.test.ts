@@ -8,7 +8,7 @@ import { createServer, type Server } from "node:http";
 import { Account, Asset, Keypair, Operation, StrKey, TransactionBuilder, Networks, Address, xdr } from "@stellar/stellar-sdk";
 import { Faucet, FaucetError, MemoryFaucetStore, PgFaucetStore, DEFAULT_FAUCET, type FaucetChain, type FaucetStore } from "../src/faucet.ts";
 import { checkSubmit, createGateway, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS, HttpError } from "../src/app.ts";
-import { computeRunway, needsTopUp, needsUsdcSwap } from "../../shared/src/runway.ts";
+import { computeRunway, needsTopUp, needsUsdcSwap, treasuryAlert } from "../../shared/src/runway.ts";
 
 const DAY = 86_400;
 const T0 = Math.floor(Date.parse(`${process.env.FAKE_DAY ?? new Date().toISOString().slice(0, 10)}T00:00:00Z`) / 1000) + 3600;
@@ -263,6 +263,17 @@ test("runway: faucet treasury rows, friendbot top-up and DEX swap triggers", () 
   assert.equal(needsTopUp(busy)[0].kind, "faucet_treasury");
   assert.match(row(busy, "USDC").action, /swap XLM -> USDC/);
   assert.deepEqual(busy.manual_refills, []);
+});
+
+test("treasury alert: under 10,000 USDC it says what to do, for the XLM it really has", () => {
+  const address = "GTREAS", at = (usdc: number, xlm: number | null) => treasuryAlert({ address, usdc, xlm });
+  assert.equal(at(10_000, 0), null);
+  assert.match(at(9_999.9, 28_000)!, /holds 9999 USDC, under 10000.*get-usdc\.sh ombrelle-treasury 5000\. If the testnet DEX refuses.*GTREAS/);
+  assert.match(at(4_000, 3_500)!, /get-usdc\.sh ombrelle-treasury 2500\./, "never spends the faucet's last 1,000 XLM");
+  for (const xlm of [1_200, 0, null]) {
+    assert.doesNotMatch(at(4_000, xlm)!, /get-usdc/);
+    assert.match(at(4_000, xlm)!, /faucet\.circle\.com \(address GTREAS\)/);
+  }
 });
 
 // ---------------------------------------------------------- RFQ log

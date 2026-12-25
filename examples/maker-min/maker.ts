@@ -66,8 +66,22 @@ const bs = (S: number, K: number, T: number, call: boolean) => {
   const v = VOL * Math.sqrt(T), d1 = Math.log(S / K) / v + v / 2, d2 = d1 - v;
   return call ? S * N(d1) - K * N(d2) : K * N(-d2) - S * N(-d1);
 };
-const seriesById = new Map<number, any>(); // a series never changes: reading it once halves the answer time
-// the spot is read every 8 s in the background, not while a taker waits: the gateway gives a maker 1.5 s
+// The gateway gives a maker 1.5 s. Nothing below is read while a taker waits: the series and the spot are read in the background.
+const SERIES_URL = process.env.SERIES_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/series?status=live&limit=1000";
+const seriesById = new Map<number, any>(); // a series never changes: one read each, from the contract
+async function readSeries(id: number) {
+  const s = seriesById.get(id) ?? await read(d.market, "series", id);
+  seriesById.set(id, s);
+  return s;
+}
+/** The public list only says which ids are live; what we price comes from the contract. */
+async function loadSeries() {
+  const r = await fetch(SERIES_URL, { signal: AbortSignal.timeout(15_000) });
+  if (!r.ok) throw new Error(`series list ${r.status}`);
+  const live = new Set<number>(((await r.json()) as { series: { id: number }[] }).series.map((s) => s.id));
+  for (const id of seriesById.keys()) if (!live.has(id)) seriesById.delete(id);
+  for (const id of live) await readSeries(id).catch(() => {}); // a failed read is tried again in a minute, or when a taker asks
+}
 const spots = new Map<number, { spot: number; at: number }>();
 const readSpot = async (asset: number) => {
   const spot = Number(await read(d.oracle_guard, "spot", asset)) / 1e14;
@@ -82,8 +96,7 @@ async function quote(body: any) {
   if (!["Put", "CoveredCall"].includes(instrument?.type) || instrument.legs?.length !== 1) throw ["unsupported_instrument", "Put and CoveredCall only"];
   if (side !== "buy" && side !== "sell") throw ["unsupported_side", "buy and sell only"];
   const id = instrument.legs[0];
-  const s = seriesById.get(id) ?? await read(d.market, "series", id).catch((e) => { throw /Error\(Contract/.test(String(e?.message)) ? ["unknown_series", "not listed"] : e; });
-  seriesById.set(id, s);
+  const s = await readSeries(id).catch((e) => { throw /Error\(Contract/.test(String(e?.message)) ? ["unknown_series", "not listed"] : e; }); // listed less than a minute ago
   const now = Date.now() / 1000, T = (Number(s.expiry) - now) / 31_557_600;
   if (T * 31_557_600 < 600) throw ["too_close_to_expiry", "less than 10 min left"];
   if ((s.kind === 0) !== (instrument.type === "CoveredCall")) throw ["bad_instrument", "series kind does not match the instrument"];
@@ -107,7 +120,17 @@ if (LEAVE) {
 }
 if (SERVE_ONLY) say("no PUBLIC_URL: serving without joining");
 else if (!process.env.SKIP_SETUP) await setup();
-for (const asset of [0, 1]) setInterval(() => void readSpot(asset).catch((e) => say("spot read failed", { asset, error: String(e?.message ?? e).slice(0, 160) })), 8000);
+const background = (what: string, f: () => Promise<unknown>) => () => f().catch((e) => say(`${what} read failed`, { error: String(e?.message ?? e).slice(0, 160) }));
+for (const asset of [0, 1]) {
+  const spot = background(`spot ${asset}`, () => readSpot(asset));
+  await spot();
+  setInterval(spot, 8000);
+}
+// a program's first quotes are its slowest (code not compiled yet): make them now, not for a taker
+const [first] = await fetch(SERIES_URL, { signal: AbortSignal.timeout(15_000) }).then((r) => r.json()).then((j: any) => j.series.filter((s: any) => s.kind === "put").slice(-1), () => []);
+if (first) for (let i = 0; i < 20; i++) await quote({ instrument: { type: "Put", legs: [first.id] }, side: "buy", size: "1000" }).catch(() => {});
+let loading = false;
+const series = async () => { if (!loading) { loading = true; await background("series", loadSeries)(); loading = false; } };
 createServer(async (req, res) => {
   const send = (code: number, b: unknown) => res.writeHead(code, { "content-type": "application/json" }).end(JSON.stringify(b));
   if (req.method === "GET" && req.url === "/health") return send(200, { ok: true, maker: me, market: d.market, operator: "Ombrelle team (examples/maker-min, self-registered)" });
@@ -122,4 +145,8 @@ createServer(async (req, res) => {
     say("quote failed", { error, request: raw.slice(0, 300) }); // the gateway only sees "500": the reason must be in the log
     send(500, { error });
   }
-}).listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? "127.0.0.1", () => say("serving", { port: Number(process.env.PORT ?? 8787) }));
+}).listen(Number(process.env.PORT ?? 8787), process.env.HOST ?? "127.0.0.1", () => {
+  say("serving", { port: Number(process.env.PORT ?? 8787) });
+  void series();
+  setInterval(series, 60_000);
+});

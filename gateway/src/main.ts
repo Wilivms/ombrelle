@@ -15,7 +15,7 @@ import { liveAggregator, loadMakerConfig } from "../../shared/src/makers.ts";
 import { chainVaultReader, HealthProbe, indexerOpenList, vaultCheck } from "../../shared/src/openmakers.ts";
 import { quoteFromJson, quoteToJson, sideName, simulateRaw } from "../../shared/src/quote.ts";
 import { fillInvocation, verifyQuote, type RfqResponse } from "../../shared/src/rfq.ts";
-import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, type AccountsFile, type TopUpRecord, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
+import { computeRunway, feePayerObservation, friendbotTopUp, gatherRunway, keeperFunding, needsTopUp, needsUsdcSwap, sacBalanceReader, treasuryAlert, TREASURY_ALERT_USDC, type AccountsFile, type TopUpRecord, type KeeperFunding, type Runway } from "../../shared/src/runway.ts";
 import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } from "../../shared/src/smartaccount.ts";
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
@@ -164,6 +164,21 @@ async function refreshRunway() {
   }
 }
 
+// Every 10 minutes, not with the runway: at its daily cap the faucet can send 5,000 USDC between two runway checks.
+let treasuryState: { usdc: number; alert_under_usdc: number; alert: string | null; checked_at: string } | null = null;
+async function checkTreasury() {
+  if (!treasuryAddress) return;
+  try {
+    const usdc = Number(await readUsdc(d.usdc, "balance", [new Address(treasuryAddress).toScVal()])) / 1e7;
+    const xlm = usdc < TREASURY_ALERT_USDC ? Number(await readUsdc(d.xlm, "balance", [new Address(treasuryAddress).toScVal()]).catch(() => -1n)) / 1e7 : -1;
+    const alert = treasuryAlert({ address: treasuryAddress, usdc, xlm: xlm < 0 ? null : xlm });
+    treasuryState = { usdc, alert_under_usdc: TREASURY_ALERT_USDC, alert, checked_at: new Date().toISOString() };
+    if (alert) log("alert", "faucet treasury low", { usdc, what_to_do: alert });
+  } catch (e: any) {
+    log("warn", "treasury check failed", { error: String(e?.message ?? e).slice(0, 200) }); // the last state stays, with its date
+  }
+}
+
 // ------------------------------------------------------------------ calibration (every 6 h; candle history kept in Postgres)
 const calKv = db ? await Kv.open(db, "calibration") : null;
 let memCandles: Record<Asset, Candle[]> | undefined;
@@ -298,7 +313,7 @@ const handler = createGateway(
         };
       }));
     },
-    runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState }),
+    runway: () => (runway ? { ...runway, keeper_funding: keeperFundingState, faucet_treasury: treasuryState } : { pending: true, note: "first computation running", keeper_funding: keeperFundingState, faucet_treasury: treasuryState }),
     faucet,
     hosted,
     rfqLog,
@@ -368,6 +383,8 @@ createServer((req, res) => void handler(req, res)).listen(PORT, HOST, () => log(
 setInterval(() => void refillSponsor(), 60_000);
 void refillKeeper();
 setInterval(() => void refillKeeper(), 3600 * 1000);
+void checkTreasury();
+setInterval(() => void checkTreasury(), 600_000);
 await refreshRunway();
 setInterval(() => void refreshRunway(), 6 * 3600 * 1000);
 void refreshCalibration();

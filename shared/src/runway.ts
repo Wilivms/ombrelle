@@ -376,6 +376,19 @@ export const needsTopUp = (r: Runway) =>
 export const needsUsdcSwap = (r: Runway) => r.rows.find((x) => x.kind === "faucet_treasury" && x.asset === "USDC" && x.balance !== null && (!x.reaches_target || x.balance < 3000)) ?? null;
 
 
+/** The faucet's daily cap is 20,000 USDC: under this it may be empty within half a day. */
+export const TREASURY_ALERT_USDC = 10_000;
+/** What to do when the treasury runs low; null above the threshold. `xlm` null = could not be read. */
+export function treasuryAlert(t: { address: string; usdc: number; xlm: number | null }): string | null {
+  if (t.usdc >= TREASURY_ALERT_USDC) return null;
+  const spend = t.xlm === null ? 0 : Math.min(5000, Math.floor(t.xlm) - 1000); // 1000 XLM stay for the faucet
+  const faucet = `send it Circle testnet USDC from https://faucet.circle.com (address ${t.address})`;
+  return `faucet treasury holds ${Math.floor(t.usdc)} USDC, under ${TREASURY_ALERT_USDC}: the faucet stops at 0, and hosted makers' working capital is already paused. ` +
+    (spend >= 500
+      ? `Buy USDC with its XLM: bash scripts/get-usdc.sh ombrelle-treasury ${spend}. If the testnet DEX refuses, ${faucet}`
+      : `Its XLM (${t.xlm === null ? "not read" : Math.floor(t.xlm)}) is too low to buy more, and friendbot refills it within 6 h: until then, ${faucet}`);
+}
+
 /**
  * The keeper pays contract rent (DECISIONS E12), and testnet rent moves every day,
  * so its friendbot top-ups are sized from live numbers, not a fixed amount:

@@ -355,3 +355,58 @@ test("a self-registered maker nobody asked lately is up when its /health says so
   assert.equal(await inside.up("https://maker.example/"), false);
   assert.equal(seen.length, 2, "a private address is never contacted");
 });
+
+test("a slow moment costs an honest maker nothing, and being slow on purpose costs more than before (DECISIONS E27)", { timeout: 20_000 }, async () => {
+  const kp = Keypair.random(), address = Keypair.random().publicKey();
+  const m: Maker = { id: "stranger", name: "S", operator: "x", address, rfq_url: "https://s.example", open: true, strategy: { summary: "" }, pubkey: Buffer.from(kp.rawPublicKey()) };
+  let t = Date.now(), slow = false, asked = 0;
+  const g = new RfqAggregator({
+    market: MARKET, makers: () => [m], now: () => t, timeoutMs: 5,
+    fetchOpenQuote: ((_r: any, _u: string, signal: AbortSignal) => {
+      asked++;
+      if (slow) return new Promise((_, rej) => signal.addEventListener("abort", () => rej(new Error("aborted"))));
+      const q: Quote = { maker: address, instrument: req.instrument, side: 0, size: 1_000_000_000n, premium: 10_000_000n, validUntil: Math.floor(t / 1000) + 30, nonce: 1n, taker: null, underlying: 0, expiry: 9e9 };
+      return Promise.resolve({ quote: q, signature: signQuote(MARKET, q, kp), market: MARKET, premium: "", unitPrice: "", pricing: {}, degraded: false });
+    }) as FetchQuote,
+  });
+  const ask = async (isSlow: boolean) => { slow = isSlow; const r = await g.request(req); t += 1_600; return r; };
+  const wait = () => g.health.get("stranger")!.downUntil - (t - 1_600);
+  for (let i = 0; i < 40; i++) assert.equal((await ask(false)).quotes.length, 1);
+  // one timeout: asked again at once
+  assert.equal((await ask(true)).dropped[0].kind, "timeout");
+  assert.equal((await ask(false)).quotes.length, 1, "an isolated timeout is forgiven");
+  // slow again after one good answer: the old trick for a delay every 30 s
+  await ask(true);
+  assert.equal(wait(), 60_000);
+  const before = asked;
+  await ask(false);
+  assert.equal(asked, before, "not asked during the wait");
+  t += 60_000;
+  await ask(false);
+  await ask(true);
+  assert.equal(wait(), 120_000, "one good answer clears nothing: the wait doubles");
+  // a run of good answers, and a minute, earn the next one back
+  t += 120_000;
+  for (let i = 0; i < 40; i++) await ask(false);
+  await ask(true);
+  assert.ok(wait() <= 0, "forgiven again");
+});
+
+test("several requests caught by the same slow moment count as one timeout, and a late good answer doesn't end the wait", { timeout: 20_000 }, async () => {
+  const kp = Keypair.random(), address = Keypair.random().publicKey();
+  const m: Maker = { id: "stranger", name: "S", operator: "x", address, rfq_url: "https://s.example", open: true, strategy: { summary: "" }, pubkey: Buffer.from(kp.rawPublicKey()) };
+  let t = Date.now();
+  const g = new RfqAggregator({
+    market: MARKET, makers: () => [m], now: () => t, timeoutMs: 5,
+    fetchOpenQuote: ((_r: any, _u: string, signal: AbortSignal) => {
+      return new Promise((_, rej) => signal.addEventListener("abort", () => rej(new Error("aborted"))));
+    }) as FetchQuote,
+  });
+  const h = () => g.health.get("stranger")!;
+  await g.request(req); // forgiven
+  t += 10;
+  await Promise.all([1, 2, 3].map(() => g.request(req)));
+  assert.equal(h().downUntil - t, 60_000, "three at once, one wait");
+  (g as any).mark("stranger", true, undefined, true); // an answer to a request sent before the timeout
+  assert.equal(h().downUntil - t, 60_000);
+});

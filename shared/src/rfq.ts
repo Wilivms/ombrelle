@@ -1,7 +1,8 @@
 // RFQ client: request a signed quote from one maker, check it locally (digest +
 // maker signature + the request it answers), aggregate several makers, and
 // build the fill_rfq invocation. The HTTP contract is in docs/MAKERS.md.
-import { Address, Keypair, StrKey } from "@stellar/stellar-sdk";
+import { createPublicKey, verify } from "node:crypto";
+import { Address, StrKey } from "@stellar/stellar-sdk";
 import { fillArgs, quoteDigest, quoteFromJson, SIDE, TAKER_SIDES, takerPays, type InstrumentType, type Quote, type TakerSide } from "./quote.ts";
 import type { Invocation } from "./smartaccount.ts";
 import type { Maker } from "./makers.ts";
@@ -95,6 +96,11 @@ export function signedPrices(q: Quote): { premium: string; unitPrice: string } {
   return { premium: fixed7(q.premium), unitPrice: q.size > 0n ? fixed7((q.premium * 10_000_000n) / q.size) : "0.0000000" };
 }
 
+/** ed25519 through node's own crypto: the SDK's JavaScript version costs 1 ms of CPU per quote, this one 0.04. */
+const ED25519_SPKI = Buffer.from("302a300506032b6570032100", "hex");
+const signedBy = (key: Buffer, digest: Buffer, signature: Buffer) =>
+  verify(null, digest, createPublicKey({ key: Buffer.concat([ED25519_SPKI, key]), format: "der", type: "spki" }), signature);
+
 export class QuoteInvalid extends Error {
   readonly problems: string[];
   constructor(problems: string[]) {
@@ -114,10 +120,9 @@ export function verifyQuote(res: RfqResponse, req: RfqRequest, market: string, m
   if (q.size !== BigInt(Math.round(Number(req.size) * 1e7))) problems.push("size");
   if ((q.taker ?? null) !== (req.taker ?? null)) problems.push("taker");
   if (q.validUntil <= nowSecs) problems.push("expired");
-  const pk = Keypair.fromPublicKey(StrKey.encodeEd25519PublicKey(makerKey));
   let sigOk = false;
   try {
-    sigOk = pk.verify(quoteDigest(market, q), res.signature);
+    sigOk = signedBy(makerKey, quoteDigest(market, q), res.signature);
   } catch {
     sigOk = false;
   }
@@ -168,6 +173,9 @@ export interface AggregatorOptions {
   maxHostedPerRequest?: number;
   /** self-registered makers: the cooldown doubles per consecutive failure up to this, default 15 min */
   maxCooldownMs?: number;
+  /** self-registered makers: a timeout is forgiven after this many good answers and this long without one (DECISIONS E27) */
+  forgiveAfterAnswers?: number;
+  forgiveAfterMs?: number;
   now?: () => number; // ms
   random?: () => number;
 }
@@ -193,6 +201,8 @@ export class RfqAggregator {
   readonly opts: Required<Omit<AggregatorOptions, "makers" | "market" | "fetchOpenQuote" | "checkOpenQuote">> & Pick<AggregatorOptions, "makers" | "market" | "fetchOpenQuote" | "checkOpenQuote">;
   /** makerId -> health */
   readonly health = new Map<string, { downUntil: number; failures: number; lastError: string | null; lastOkAt: number | null }>();
+  /** self-registered makers' timeouts: good answers since the last one, unforgiven ones in a row, end of the wait */
+  private slow = new Map<string, { answers: number; strikes: number; until: number; last: number }>();
 
   constructor(opts: AggregatorOptions) {
     this.opts = {
@@ -202,6 +212,8 @@ export class RfqAggregator {
       maxOpenPerRequest: 4,
       maxHostedPerRequest: 4,
       maxCooldownMs: 15 * 60_000,
+      forgiveAfterAnswers: 20,
+      forgiveAfterMs: 60_000,
       now: () => Date.now(),
       random: Math.random,
       ...opts,
@@ -211,13 +223,39 @@ export class RfqAggregator {
   private mark(id: string, ok: boolean, err?: string, open = false) {
     const now = this.opts.now();
     const h = this.health.get(id) ?? { downUntil: 0, failures: 0, lastError: null, lastOkAt: null };
-    if (ok) Object.assign(h, { downUntil: 0, failures: 0, lastOkAt: now });
-    else {
+    if (ok) {
+      const s = open ? this.slowOf(id) : null;
+      if (s && ++s.answers >= this.opts.forgiveAfterAnswers) s.strikes = 0;
+      Object.assign(h, { downUntil: s?.until ?? 0, failures: 0, lastOkAt: now }); // one good answer doesn't end a timeout's wait
+    } else {
       const failures = h.failures + 1;
       // a self-registered maker's cooldown doubles per consecutive failure
       const wait = open ? Math.min(this.opts.cooldownMs * 2 ** Math.min(failures - 1, 20), this.opts.maxCooldownMs) : this.opts.cooldownMs;
       Object.assign(h, { failures, lastError: err ?? null, downUntil: now + wait });
     }
+    this.health.set(id, h);
+  }
+
+  private slowOf(id: string) {
+    const s = this.slow.get(id) ?? { answers: this.opts.forgiveAfterAnswers, strikes: 0, until: 0, last: -1 };
+    this.slow.set(id, s);
+    return s;
+  }
+
+  /**
+   * A self-registered maker timed out: the one failure that keeps a visitor waiting. An isolated one costs the maker
+   * nothing. Otherwise it waits twice the base cooldown, doubling until it has given a run of good answers again.
+   * Requests already in flight when a timeout was counted are the same slow moment, not new ones.
+   */
+  private timedOut(id: string, askedAt: number) {
+    const now = this.opts.now(), s = this.slowOf(id);
+    const h = this.health.get(id) ?? { downUntil: 0, failures: 0, lastError: null, lastOkAt: null };
+    if (askedAt > s.last) {
+      const forgiven = s.answers >= this.opts.forgiveAfterAnswers && now - s.until >= this.opts.forgiveAfterMs;
+      s.until = forgiven ? now : now + Math.min(this.opts.cooldownMs * 2 ** Math.min(++s.strikes, 20), this.opts.maxCooldownMs);
+      Object.assign(s, { answers: 0, last: now });
+    }
+    Object.assign(h, { failures: h.failures + 1, lastError: "timeout", downUntil: Math.max(h.downUntil, s.until) });
     this.health.set(id, h);
   }
 
@@ -252,10 +290,11 @@ export class RfqAggregator {
         const ac = new AbortController();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const timeout = new Promise<never>((_, rej) => {
-          timer = setTimeout(() => {
+          // if this process was held up, the answer may be waiting unread: read what has arrived before giving up
+          timer = setTimeout(() => setImmediate(() => {
             rej(new TimeoutError()); // settle first, then cancel the request
             ac.abort();
-          }, this.opts.timeoutMs);
+          }), this.opts.timeoutMs);
         });
         const start = this.opts.now();
         let checking = false;
@@ -272,12 +311,12 @@ export class RfqAggregator {
           }
           // shown and ranked from the signed quote only, whatever the fetcher returned
           quotes.push({ ...res, ...signedPrices(res.quote), makerId: m.id, makerName: m.name, latencyMs: Math.round(this.opts.now() - start) });
-          this.mark(m.id, true);
+          this.mark(m.id, true, undefined, m.open);
         } catch (e) {
           if (e instanceof RfqRejected) {
             // a priced "no" is a healthy answer
             dropped.push({ makerId: m.id, makerName: m.name, kind: "rejected", reason: `${e.reason}: ${e.detail}` });
-            this.mark(m.id, true);
+            this.mark(m.id, true, undefined, m.open);
           } else if (e instanceof QuoteInvalid) {
             dropped.push({ makerId: m.id, makerName: m.name, kind: "invalid", reason: e.problems.join(", ") });
             // a self-registered maker sending anything invalid cools down
@@ -285,7 +324,9 @@ export class RfqAggregator {
             this.mark(m.id, !serious, `invalid quote: ${e.problems.join(", ")}`, m.open);
           } else if (e instanceof TimeoutError) {
             dropped.push({ makerId: m.id, makerName: m.name, kind: "timeout", reason: checking ? "vault not checked in time" : `no answer within ${this.opts.timeoutMs} ms` });
-            if (!checking) this.mark(m.id, false, "timeout", m.open); // a slow read on our side is not the maker's fault
+            if (checking) return; // a slow read on our side is not the maker's fault
+            if (m.open) this.timedOut(m.id, start);
+            else this.mark(m.id, false, "timeout");
           } else {
             const msg = String((e as Error)?.message ?? e).slice(0, 160);
             dropped.push({ makerId: m.id, makerName: m.name, kind: "unavailable", reason: checking ? `vault not checked: ${msg}` : msg });

@@ -112,7 +112,8 @@ A 422 counts as a healthy answer.
   - your URL is fetched only over https on port 443, and every address its host resolves to must be public (no private, loopback, link-local or internal range). The connection goes to the address that was checked;
   - redirects: only 307/308, at most 2, each checked again;
   - **1.5 s** for the whole exchange, responses up to **16 KiB**, `content-type: application/json`;
-  - any failure or invalid answer starts a cooldown that **doubles** each time (30 s up to 15 min);
+  - an invalid answer or a connection error starts a cooldown that **doubles** each time in a row (30 s up to 15 min);
+  - a **timeout** is forgiven when it is isolated: at least 20 good answers and 60 s since the last one. Otherwise you are not asked for 60 s, then 120 s, doubling up to 15 min until you have given 20 good answers in a row (DECISIONS E27);
   - each RFQ asks at most **4** self-registered makers, picked at random among the healthy ones (the team's makers are always asked). Makers we host for visitors have 4 places of their own and never take yours;
   - after the usual checks, your quote is dropped if your vault can't back it (the collateral for a fill you write, or the premium you pay), or if it charges the taker more than the option can ever pay (strike × size for a put, width × size for a spread);
   - discovery reads at most 25 vaults per minute, largest first by the indexer's event-derived balance, skips vaults under 1 USDC and 10 XLM, and keeps the 20 largest free vaults: keep your vault funded to be asked;
@@ -185,6 +186,8 @@ The script:
 3. deposits the USDC and 3,000 XLM (for covered calls) into its vault;
 4. calls `join_as_maker` with its key and your URL;
 5. serves `POST /rfq` and `GET /health` on `PORT` (default 8787).
+
+While a taker waits, it reads nothing from the network: the spot (every 8 s) and the live series (every minute) are read in the background, and it prices 20 quotes for nobody before it starts serving, because a program's first quotes are its slowest. Do the same in your own maker: 1.5 s covers the internet both ways, and a chain read costs you 100 to 200 ms.
 
 Every step is skipped when already done, so running it again just serves. Within a minute the public gateway asks it for quotes (`POST /api/rfq`), and it shows in `GET /api/makers` with `self_registered: true`.
 

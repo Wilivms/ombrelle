@@ -1,8 +1,8 @@
 // Ombrelle RFQ quotes: ScVal encoding (mirrors contracts/market `Quote`) and
 // the domain-separated digest the maker signs:
 //   sha256("ombrelle.quote.v1" ‖ network_id ‖ XDR(market address) ‖ XDR(quote))
-import { Address, hash, Keypair, nativeToScVal, rpc, TransactionBuilder, Operation, xdr, Account } from "@stellar/stellar-sdk";
-import { PASSPHRASE, rpcServer } from "./chain.ts";
+import { Address, hash, Keypair, nativeToScVal, TransactionBuilder, Operation, xdr, Account } from "@stellar/stellar-sdk";
+import { PASSPHRASE, RPC_TIMEOUT_MS, RPC_URL } from "./chain.ts";
 
 export const QUOTE_DOMAIN = "ombrelle.quote.v1";
 // taker's side. 0/1 open a position; 2/3 trade option tokens on the secondary market:
@@ -73,14 +73,22 @@ export const quoteFromJson = (j: any): Quote => ({ ...j, size: BigInt(j.size), p
 export const fillArgs = (taker: string, q: Quote, signature: Buffer) => [new Address(taker).toScVal(), quoteToScVal(q), xdr.ScVal.scvBytes(signature)];
 
 /** Read-only simulation with raw ScVal args; returns the return value. A simulation doesn't look at the sequence number,
- *  so it isn't read first: that was a second round trip for every read. */
+ *  so it isn't read first: that was a second round trip for every read. The RPC is called directly: through the SDK's
+ *  client each read costs twice the CPU, and our services have a tenth of a core (DECISIONS E27). */
 export async function simulateRaw(contract: string, fn: string, args: xdr.ScVal[], source: string): Promise<xdr.ScVal> {
-  const server = rpcServer();
   const tx = new TransactionBuilder(new Account(source, "0"), { fee: "100", networkPassphrase: PASSPHRASE })
     .addOperation(Operation.invokeContractFunction({ contract, function: fn, args }))
     .setTimeout(60)
     .build();
-  const sim = await server.simulateTransaction(tx);
-  if (rpc.Api.isSimulationError(sim)) throw new Error(`${fn} simulation failed: ${sim.error.slice(0, 300)}`);
-  return sim.result!.retval;
+  const r = await fetch(RPC_URL, {
+    method: "POST", headers: { "content-type": "application/json" }, signal: AbortSignal.timeout(RPC_TIMEOUT_MS),
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "simulateTransaction", params: { transaction: tx.toXDR() } }),
+  });
+  if (!r.ok) throw new Error(`${fn} simulation: RPC ${r.status}`);
+  const { result, error }: any = await r.json();
+  const why = error?.message ?? result?.error;
+  if (why) throw new Error(`${fn} simulation failed: ${String(why).slice(0, 300)}`);
+  const retval = result?.results?.[0]?.xdr;
+  if (typeof retval !== "string") throw new Error(`${fn} simulation: no result`);
+  return xdr.ScVal.fromXDR(retval, "base64");
 }

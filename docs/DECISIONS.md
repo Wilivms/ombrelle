@@ -711,3 +711,22 @@ Decisions taken alone during this run. Cite them as "E1"…
   | 20, code before this | - | - | - | 193 of 200 |
 
   Not in these numbers: TLS and the internet between the gateway and the hosted service, and our three makers.
+
+### E27. Slow makers: whose fault, and what a timeout costs (2026-12-25)
+- **Found.** Outside makers were dropped for answers that were on time. The gateway has a tenth of a core. Each RFQ cost it 28 ms of CPU (62 at p95), so it was frozen for up to 1.8 s and blamed the maker. A new TLS connection to the maker was 11 ms, each vault read through the SDK 11 ms, each signature check 1 ms. Once a minute, reading the makers' list again froze everything. The example maker had two smaller problems: a first quote of 2 s after a start, and a chain read for each series it hadn't seen.
+- **Fixed.** Connections to makers are kept a minute, still only to an address that was just checked. Contract reads call the RPC directly. Signatures go through node's own ed25519. The makers' list is read slowly in the background. When the time limit is reached, what has already arrived is read before giving up. The example maker reads nothing while a taker waits.
+- **Measured** in the production image at 0.1 CPU, 100 RFQs: CPU per RFQ 28 → 15 ms, self-registered maker's p95 1,195 → 508 ms.
+- **The rule for timeouts.** Before: 30 s without requests, doubling while in a row, and one good answer cleared it. So an honest maker lost about 20 RFQs to one slow moment, and a maker that was slow on purpose could delay a visitor every 30 s by answering once in between.
+  Now an isolated timeout is forgiven (20 good answers and 60 s since the last one). Any other costs 60 s, doubling up to 15 min, until 20 good answers in a row. Requests caught by the same slow moment count once.
+- **Simulated**, one RFQ every 1.6 s, 40 h:
+
+  | | before | now |
+  |---|---:|---:|
+  | visitors delayed per hour, worst strategy we tried | 113 | 57 |
+  | RFQs missed by a maker that times out 0.5 % of the time | 9 % | 5 % |
+  | 1 % | 17 % | 12 % |
+  | 2 % | 28 % | 43 % |
+
+- **The limit of it:** above about 1.5 % of timeouts at that rate the new rule is harsher. That is on purpose: from the visitor's side, a maker that often times out and one that does it deliberately are the same.
+- **Rejected:** counting timeouts that are only ever paid back one at a time (it shut out for good a maker with 2 % of timeouts); keeping 30 s for unforgiven timeouts (with the forgiven ones, a deliberate maker delayed as many visitors as before).
+- **Not covered:** a maker that always answers just under 1.5 s delays every visitor and is never penalised, before and now.

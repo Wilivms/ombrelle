@@ -9,12 +9,12 @@
 //     connection goes to the address that was checked (no DNS rebinding);
 //   - redirects (307/308 only, at most 2) are checked the same way;
 //   - 1.5 s for the whole exchange, 16 KiB response cap, JSON only.
-// The aggregator adds a cooldown that doubles on each failure and asks at most
+// The aggregator adds a cooldown that doubles on repeated failures and asks at most
 // `maxOpenPerRequest` of them per RFQ, plus `maxHostedPerRequest` of those whose
 // program we host. Every quote is still verified against
 // the key read from the contract (`maker_key`), like the team's own makers.
 import { lookup } from "node:dns/promises";
-import { request } from "node:https";
+import { Agent, request } from "node:https";
 import { BlockList, isIP } from "node:net";
 import { Address, nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { simulateRaw } from "./quote.ts";
@@ -129,8 +129,20 @@ export interface SafeFetchOptions {
   transport?: (u: URL, address: { address: string; family: number }, body: string | null, opts: { maxBytes: number; signal: AbortSignal }) => Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>;
 }
 
-function httpsRequest(u: URL, a: { address: string; family: number }, body: string | null, o: { maxBytes: number; signal: AbortSignal }) {
-  return new Promise<{ status: number; headers: Record<string, string | string[] | undefined>; body: string }>((resolve, reject) => {
+/** Connections kept a minute between requests: a new TLS handshake costs the gateway 11 ms of CPU, more than a whole
+ *  answer. Node keeps them apart by address and host name, so one is only reused for the address that was just checked. */
+const kept = new Agent({ keepAlive: true, maxFreeSockets: 4, timeout: 60_000 });
+
+type Reply = { status: number; headers: Record<string, string | string[] | undefined>; body: string };
+/** A kept connection may have been closed by the other side at that very moment: once more on a new one. */
+const httpsRequest = (u: URL, a: { address: string; family: number }, body: string | null, o: { maxBytes: number; signal: AbortSignal }): Promise<Reply> =>
+  httpsOnce(u, a, body, o, kept).catch((e) => {
+    if (e?.reused && !o.signal.aborted) return httpsOnce(u, a, body, o, false);
+    throw e;
+  });
+
+function httpsOnce(u: URL, a: { address: string; family: number }, body: string | null, o: { maxBytes: number; signal: AbortSignal }, agent: Agent | false) {
+  return new Promise<Reply>((resolve, reject) => {
     const host = u.hostname.replace(/^\[|\]$/g, "");
     const req = request(
       {
@@ -146,7 +158,7 @@ function httpsRequest(u: URL, a: { address: string; family: number }, body: stri
           ...(body === null ? {} : { "content-type": "application/json", "content-length": Buffer.byteLength(body) }),
         },
         signal: o.signal,
-        agent: false,
+        agent,
       },
       (res) => {
         let size = 0;
@@ -163,7 +175,7 @@ function httpsRequest(u: URL, a: { address: string; family: number }, body: stri
         res.on("error", reject);
       },
     );
-    req.on("error", reject);
+    req.on("error", (e: any) => reject(req.reusedSocket && (e.code === "ECONNRESET" || e.code === "EPIPE") ? Object.assign(e, { reused: true }) : e));
     req.end(body ?? undefined);
   });
 }
@@ -264,8 +276,8 @@ export function openMakerLabel(address: string, url: string, hostedBase?: string
 
 // ------------------------------------------------------------------ discovery
 
-/** At most `n` at a time: a refresh is up to ~160 reads, and an RPC node refuses a burst. */
-function limiter(n: number) {
+/** At most `n` at a time: a refresh is up to ~160 reads, and an RPC node refuses a burst. `pauseMs` spaces them out. */
+function limiter(n: number, pauseMs = 0) {
   let free = n;
   const waiting: (() => void)[] = [];
   return async <T>(f: () => Promise<T>): Promise<T> => {
@@ -274,9 +286,13 @@ function limiter(n: number) {
     try {
       return await f();
     } finally {
-      const next = waiting.shift();
-      if (next) next();
-      else free++;
+      const done = () => {
+        const next = waiting.shift();
+        if (next) next();
+        else free++;
+      };
+      if (pauseMs) setTimeout(done, pauseMs);
+      else done();
     }
   };
 }
@@ -317,6 +333,8 @@ export interface OpenMakerSourceOptions {
   maxReads?: number;
   /** never more than this many self-registered makers are tracked in each group */
   maxTracked?: number;
+  /** nobody is waiting: read slowly, or the burst freezes the quotes in flight on a small server (DECISIONS E27) */
+  background?: boolean;
   /** base URL of the hosted-maker service: makers whose on-chain URL is under it are labelled as hosted */
   hostedBase?: string;
 }
@@ -341,7 +359,7 @@ export const chainVaultReader = (market: string, source: string, tokens: { usdc:
  */
 export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
   const all = await o.list();
-  const slot = limiter(8), read = <T>(f: () => Promise<T>) => slot(() => twice(f));
+  const slot = o.background ? limiter(2, 100) : limiter(8), read = <T>(f: () => Promise<T>) => slot(() => twice(f));
   const isHosted = (x: OpenListEntry) => openMakerLabel(x.address, x.url ?? "", o.hostedBase).hosted;
   const [own, hosted] = await Promise.all([all.filter((x) => !isHosted(x)), all.filter(isHosted)].map((list) => loadGroup(o, list, read)));
   return { makers: [...own.makers, ...hosted.makers], skipped: [...own.skipped, ...hosted.skipped] };

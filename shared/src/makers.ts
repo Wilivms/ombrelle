@@ -123,13 +123,13 @@ export function liveAggregator(market: string, source: string, opts: LiveOptions
   const openMakers = async () => {
     const age = Date.now() - open.at;
     if (!opts.openList || age < 60_000) return open;
-    refreshing ??= refreshOpen().finally(() => (refreshing = null));
+    refreshing ??= refreshOpen(age < 180_000).finally(() => (refreshing = null));
     return age < 180_000 ? open : refreshing;
   };
-  const refreshOpen = async () => {
+  const refreshOpen = async (background: boolean) => {
     try {
       const teamAddrs = new Set((await team()).makers.map((m) => m.address).concat(loadMakerConfig().map((c) => c.address)));
-      const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl, readVault: opts.readVault, hostedBase: opts.hostedBase });
+      const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl, readVault: opts.readVault, background, hostedBase: opts.hostedBase });
       open = { at: Date.now(), ...r };
     } catch (e) {
       open = { ...open, at: Date.now() }; // keep the last good list; retry in a minute
@@ -146,7 +146,7 @@ export function liveAggregator(market: string, source: string, opts: LiveOptions
     market,
     makers: async () => (await registry()).makers,
     timeoutMs,
-    fetchOpenQuote: (req, url, signal) => requestQuoteSafe(req, url, signal, { timeoutMs: Math.min(timeoutMs, OPEN_MAKER_LIMITS.timeoutMs) }),
+    fetchOpenQuote: (req, url, signal) => requestQuoteSafe(req, url, signal, { timeoutMs: timeoutMs + 500 }), // the aggregator's limit ends it first
     checkOpenQuote: opts.checkOpenQuote,
     maxOpenPerRequest: OPEN_MAKER_LIMITS.maxOpenPerRequest,
     maxHostedPerRequest: OPEN_MAKER_LIMITS.maxHostedPerRequest,
