@@ -19,6 +19,7 @@ import {
   type Series,
   type Strategy,
 } from "../options.ts";
+import { inMaker, isMaker } from "../maker.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
 import { $, paint, parasol, segmented, still, tell } from "../ui.ts";
@@ -167,7 +168,8 @@ function shortfall(premium: number): string | undefined {
   if (!session.wallet || !b) return;
   if (t.strategy === "earn" && b.XLM < t.size)
     return `A covered call locks the ${t.asset} you agree to sell. You hold ${num(Math.floor(b.XLM))} XLM.`;
-  if (t.strategy !== "earn" && b.USDC < premium) return `This costs ${usd(premium)} USDC and you hold ${usd(b.USDC)}.`;
+  if (t.strategy !== "earn" && b.USDC < premium)
+    return `This costs ${usd(premium)} USDC and you hold ${usd(b.USDC)}.${isMaker(session.maker) ? ` ${usd(inMaker(session.maker))} USDC more is in your maker.` : ""}`;
 }
 
 function sizes(): number[] {

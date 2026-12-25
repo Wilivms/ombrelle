@@ -2,6 +2,7 @@ import { post } from "../api.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, signed, strike, timeLeft, usd } from "../format.ts";
 import { closeValue, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
+import { inMaker, isMaker } from "../maker.ts";
 import { go } from "../router.ts";
 import { live } from "../store.ts";
 import { $, $$, link, paint, parasol, segmented, tell } from "../ui.ts";
@@ -111,7 +112,7 @@ function drawCard(p: Position | undefined) {
       );
     return paint(
       el,
-      `<h3 aria-level="2">Nothing in the shade yet</h3><p class="mute" style="margin:8px 0 18px">Your next option will show up here, with what it is worth and a way out before expiry.</p><button class="btn" data-do="${connected ? "trade" : "connect"}" style="width:100%">${connected ? "Get quotes" : "Connect"}</button>`,
+      `<h3 aria-level="2">No option bought yet</h3><p class="mute" style="margin:8px 0 18px">A quote is only a price. Once you buy one, it shows up here, with what it is worth and a way out before expiry.</p><button class="btn" data-do="${connected ? "trade" : "connect"}" style="width:100%">${connected ? "Get quotes" : "Connect"}</button>`,
     );
   }
   const close = expired(p) ? null : closeValue(p, live.series);
@@ -127,7 +128,7 @@ function drawCard(p: Position | undefined) {
   facts.push(["Time left", timeLeft(p.expiry)]);
   paint(
     el,
-    `<h3 aria-level="2">${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}</p>`,
+    `<h3 aria-level="2">${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}</p>${view.who === "demo" ? `<p class="note">A position of the demo account, not yours.</p>` : ""}`,
   );
 }
 
@@ -262,6 +263,15 @@ export function drawPositions() {
       : open.length
         ? "Prices move with the makers. Everything settles at 08:00 UTC on its expiry date."
         : "Options you buy or sell appear here.";
+
+  // money in a maker is not in the balance: say where it is
+  const maker = view.who === "mine" && isMaker(session.maker) ? session.maker : null;
+  const its = { paused: "is paused", starting: "is opening" }[maker?.state as string] ?? "is open";
+  paint(
+    $("#pM"),
+    maker ? `Your maker ${its} and holds ${usd(inMaker(maker))} USDC of yours, bond included. <a href="#maker">See it</a>` : "",
+  );
+  $("#pM").hidden = !maker;
 
   $("#held").parentElement!.style.display = open.length ? "" : "none";
   paint($("#held"), open.map(row).join(""));

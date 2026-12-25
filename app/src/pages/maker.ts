@@ -7,6 +7,7 @@ import {
   answerText,
   askedFor,
   BOND,
+  isMaker,
   onCapital,
   packOf,
   toDeposit,
@@ -26,7 +27,7 @@ import { readable } from "./trade.ts";
 import { openWallet } from "./wallet.ts";
 
 const EXAMPLES = [
-  "Sell XLM protection, carefully, with 200 USDC",
+  "Sell XLM protection with 150 USDC, up to 120 on one trade",
   "Sell BTC puts up to two weeks with 150 USDC, close to your own prices",
   "Buy covered calls on XLM with 100 USDC",
 ];
@@ -53,8 +54,6 @@ let mine: MakerStatus | null = null;
 let working = "";
 let problem = "";
 let leftNote = "";
-
-const isMaker = (s: MakerStatus | null) => !!s && Number(s.bond_usdc) > 0;
 
 // ------------------------------------------------------------------ the slip
 function priceTable(samples: Sample[], heading = "Its prices now, USDC") {

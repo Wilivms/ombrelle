@@ -1368,6 +1368,14 @@ body:not(.live) .under {
   color: var(--dim);
   min-height: 3em;
 }
+.mine .pm {
+  margin: 0 0 20px;
+  max-width: 32em;
+  font-weight: 500;
+}
+.mine .pm a {
+  color: var(--deep, #1648c8);
+}
 .held {
   margin-top: 18px;
   padding: 10px;

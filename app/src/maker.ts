@@ -51,6 +51,11 @@ export interface MakerStatus {
   last_24h: { asked: number; quoted: number; won: number };
 }
 
+/** The bond is paid on joining and given back on leaving. */
+export const isMaker = (s: MakerStatus | null): s is MakerStatus => !!s && Number(s.bond_usdc) > 0;
+/** Everything the account has in its maker: vault, what backs the options it sold, and the bond. */
+export const inMaker = (s: MakerStatus) => Number(s.vault_usdc) + Number(s.in_use_usdc ?? 0) + Number(s.bond_usdc);
+
 export const BOND = 100;
 /** One gift of working capital per account (POST /api/hosted/grant). */
 export const GRANT = 200;

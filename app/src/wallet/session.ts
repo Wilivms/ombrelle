@@ -1,5 +1,6 @@
 /** The connected wallet, its balances and its positions. The wallet SDKs are heavy: they load on first use. */
-import { ApiError } from "../api.ts";
+import { ApiError, get } from "../api.ts";
+import type { MakerStatus } from "../maker.ts";
 import type { Position } from "../options.ts";
 import { loadPolicies, loadPositions, type Policy } from "../store.ts";
 import type { Balances, Progress, Wallet } from "./types.ts";
@@ -12,6 +13,8 @@ export const session = {
   balances: null as Balances | null,
   positions: [] as Position[],
   policies: [] as Policy[],
+  /** the account's own maker, if it opened one: its money is not in the balance */
+  maker: null as MakerStatus | null,
   /** an empty list means nothing until the positions were read once */
   read: "no" as "no" | "failed" | "yes",
 };
@@ -47,13 +50,14 @@ export async function refresh() {
   const w = session.wallet;
   if (!w) return;
   const { balances } = await import("./chain.ts");
-  const [b, positions, policies] = await Promise.all([
+  const [b, positions, policies, maker] = await Promise.all([
     balances(w.address).catch(() => session.balances),
     loadPositions(w.address).catch(() => null),
     w.kind === "passkey" ? loadPolicies(w.address).catch(() => session.policies) : Promise.resolve([]),
+    get<MakerStatus>(`/api/hosted/makers/${w.address}`).catch(() => session.maker),
   ]);
   if (session.wallet !== w) return; // changed meanwhile
-  Object.assign(session, { balances: b, policies });
+  Object.assign(session, { balances: b, policies, maker });
   if (positions) Object.assign(session, { positions, read: "yes" });
   else if (session.read === "no") session.read = "failed"; // otherwise keep the last ones
   announce();
@@ -120,6 +124,6 @@ export async function fund(progress: Progress) {
 export async function disconnect() {
   await session.wallet?.disconnect().catch(() => {});
   save(null);
-  Object.assign(session, { wallet: null, balances: null, positions: [], policies: [], read: "no" });
+  Object.assign(session, { wallet: null, balances: null, positions: [], policies: [], maker: null, read: "no" });
   announce();
 }
