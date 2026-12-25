@@ -19,6 +19,16 @@ const FIRST = 8;
 const running = (f: { status: string; expiry: number }) =>
   f.status !== "claimed" && f.status !== "sold" && f.expiry * 1000 > Date.now();
 
+/** The table lists every trade; the totals above it leave our own checks out. Says so, with the live count. */
+function ownChecks() {
+  const s = live.stats;
+  const counted = s.fills + (s.self_registered_makers?.fills ?? 0) + (s.hosted_makers?.fills ?? 0);
+  const ours = live.fills.length - counted;
+  return ours > 0
+    ? `<p class="note">${ours} of these ${live.fills.length} trades are our own checks. The totals above leave them out.</p>`
+    : "";
+}
+
 function drawFills() {
   const rows = live.fills.filter((f) => filter === "all" || (filter === "open" ? running(f) : f.asset === filter));
   const cut = showAll ? rows : rows.slice(0, FIRST);
@@ -33,7 +43,7 @@ function drawFills() {
   const line = (f: (typeof rows)[number]) =>
     `<tr><td><strong style="font-weight:600">${f.asset} ${INSTRUMENT[f.instrument] ?? f.instrument}</strong> ${f.strikes.map((k) => strike(f.asset, k)).join(" to ")}</td><td data-l="Size">${num(f.size)}</td><td data-l="Premium, USDC">${usd(f.premium)}</td><td data-l="Maker">${esc(f.maker)}</td><td data-l="Expiry">${day(f.expiry)}</td><td data-l="Result">${state(f)}</td><td data-l="Proof">${link(txUrl(f.tx), f.tx.slice(0, 6))}</td></tr>`;
   $("#fills").innerHTML =
-    `<table class="stk"><thead><tr><th>Trade</th><th>Size</th><th>Premium, USDC</th><th>Maker</th><th>Expiry</th><th>Result</th><th>Proof</th></tr></thead><tbody>${cut.map(line).join("") || '<tr><td colspan="7">No trade here yet.</td></tr>'}</tbody></table>${cut.length < rows.length ? `<button class="btn ghost" id="all" style="margin-top:18px">Show all ${rows.length}</button>` : ""}`;
+    `<table class="stk"><thead><tr><th>Trade</th><th>Size</th><th>Premium, USDC</th><th>Maker</th><th>Expiry</th><th>Result</th><th>Proof</th></tr></thead><tbody>${cut.map(line).join("") || '<tr><td colspan="7">No trade here yet.</td></tr>'}</tbody></table>${cut.length < rows.length ? `<button class="btn ghost" id="all" style="margin-top:18px">Show all ${rows.length}</button>` : ""}${ownChecks()}`;
 }
 
 function drawCalibration() {

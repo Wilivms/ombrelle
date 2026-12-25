@@ -67,7 +67,7 @@ const listeners = new Set<() => void>();
 export const onUpdate = (fn: () => void) => void listeners.add(fn);
 const announce = () => listeners.forEach((fn) => fn());
 
-const makerName = (address: string) => live.makerNames.get(address) ?? "maker";
+const makerName = (address: string) => live.makerNames.get(address) ?? openMakerName(address);
 
 async function loadPrices() {
   const asked = MAKERS.flatMap((m, i) =>
