@@ -292,7 +292,7 @@ ${
 <div class="lay box"><h3>Its last answers</h3>${
         quotes.length
           ? `<table class="mk"><thead><tr><th>Asked for</th><th>Time</th><th>Answer</th></tr></thead><tbody>${quotes.map((q) => `<tr><td>${esc(askedFor(q))}</td><td>${utcTime(q.at * 1000)}</td><td>${esc(answerText(q))}</td></tr>`).join("")}</tbody></table>`
-          : `<p class="mute" style="margin-top:12px">Nobody has asked it yet. Each request goes to our three makers and up to four others, picked at random.</p>`
+          : `<p class="mute" style="margin-top:12px">Nobody has asked it yet. Each request goes to our three makers and a few others, picked at random.</p>`
       }</div></div>
 <p class="sm" style="margin-top:18px;color:var(--dim)">Your rules and your funds, hosted by Ombrelle. To change its rules, write a new sentence above.</p>`
     : ""
