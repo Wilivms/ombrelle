@@ -11,7 +11,8 @@ export interface Fixing {
   rule: string;
   /** settled at least 48 h after its expiry, on Chainlink's own price history */
   late: boolean;
-  sources: { source: string; price: number }[];
+  /** `age`: seconds between the source's own timestamp and the expiry */
+  sources: { source: string; price: number; age: number }[];
   rejected: number;
   settledAt: number;
   tx: string;
@@ -104,7 +105,7 @@ async function loadLedger() {
     price: Number(s.price),
     rule: s.rule,
     late: !!s.late,
-    sources: s.used.map((u: any) => ({ source: u.source, price: Number(u.price) })),
+    sources: s.used.map((u: any) => ({ source: u.source, price: Number(u.price), age: s.expiry - u.ts })),
     rejected: s.rejected.length,
     settledAt: Date.parse(s.settled_at) / 1000,
     tx: s.tx_hash,

@@ -23,7 +23,7 @@
 - *"Protect half my XLM until March"* buys and manages your protection.
 - *"Sell XLM protection with 150 USDC"* opens your own market maker, which competes with ours.
 
-The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade outside its limits, and your maker can never lose more than you put in.
+The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
 
 **What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
 
@@ -162,6 +162,7 @@ Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT
 ### The oracle guard
 [`oracle_guard`](contracts/oracle_guard/src/aggregate.rs) turns several feeds into one settlement price, and records every source it used or rejected:
 - **XLM:** median of the Reflector exchange feed (30-minute average), Chainlink and RedStone.
+- **How old a price can be:** Reflector's average is taken at the expiry. Chainlink and RedStone publish only when the price moves enough, so their last value can be older: up to 1 h 53 in the settlements so far, 8 hours at most in the contract. The settlement price has never been more than 0.8 % from Reflector's average, and the home page shows the age of every source.
 - **BTC:** a Pyth price signed for the exact expiry time, if there is one and at least one other source confirms it within 1.5 %. Otherwise the same median. Pyth priced every BTC settlement from 17 to 23 December 2026; it has refused our free key since the 24th (its trial lasts 7 days), so BTC now settles on the median.
 - **If sources disagree:** drop the outlier, then widen the window, then delay. After 24 hours, the Reflector exchange average alone, flagged as degraded. The Stellar DEX feed is never used, because it is the easiest to move.
 - **Anyone can settle.** Prices are recorded on-chain around expiry, so settlement doesn't depend on our servers or on a feed's short history.

@@ -145,6 +145,11 @@ function drawFixings() {
     .join("");
 }
 
+/** Push feeds publish when the price has moved enough, so the last value can be older than the expiry. */
+const published = (age: number) => {
+  const mins = Math.round(age / 60);
+  return mins < 1 ? "" : mins < 60 ? `${mins} min before` : `${Math.floor(mins / 60)} h ${mins % 60} before`;
+};
 /** Each oracle floats at its distance from the price that was used. */
 function drawFixing(animate = true) {
   const f = fixings().find((x) => keyOf(x) === fixing);
@@ -158,7 +163,7 @@ function drawFixing(animate = true) {
   const svg = $<SVGSVGElement>("svg", plot);
   const w = svg.clientWidth || 600;
   const sources = f.sources
-    .map((s) => ({ name: SOURCE[s.source] ?? s.source, off: (s.price / f.price - 1) * 100 }))
+    .map((s) => ({ name: SOURCE[s.source] ?? s.source, off: (s.price / f.price - 1) * 100, age: s.age }))
     .sort((a, b) => a.off - b.off);
   const max = Math.max(0.3, ...sources.map((s) => Math.abs(s.off))) * 1.15;
   const x = (off: number) => w * 0.5 + (off / max) * Math.min(w * 0.4, w * 0.5 - 92);
@@ -174,7 +179,8 @@ function drawFixing(animate = true) {
         ? "the median"
         : "the price used"
       : `${s.off > 0 ? "+" : "−"}${Math.abs(s.off).toFixed(2)} %`;
-    return `<line x1="${x(0)}" x2="${x(s.off)}" y1="${y}" y2="${y}" stroke="#fff" stroke-width="2"/><image class="fl" href="/img/${used ? "b_yel" : "b_red"}.webp" x="${x(s.off) - 27}" y="${y - 27}" width="54" height="54" data-x="${x(s.off)}"/><text x="${tx}" y="${y - 1}" text-anchor="${anchor}" fill="#fff" font-size="16" font-weight="600">${esc(s.name)}</text><text x="${tx}" y="${y + 17}" text-anchor="${anchor}" fill="#fff" font-size="14">${note}</text>`;
+    const age = published(s.age);
+    return `<line x1="${x(0)}" x2="${x(s.off)}" y1="${y}" y2="${y}" stroke="#fff" stroke-width="2"/><image class="fl" href="/img/${used ? "b_yel" : "b_red"}.webp" x="${x(s.off) - 27}" y="${y - 27}" width="54" height="54" data-x="${x(s.off)}"/><text x="${tx}" y="${y - (age ? 9 : 1)}" text-anchor="${anchor}" fill="#fff" font-size="16" font-weight="600">${esc(s.name)}</text><text x="${tx}" y="${y + (age ? 7 : 17)}" text-anchor="${anchor}" fill="#fff" font-size="14">${note}</text><text x="${tx}" y="${y + 22}" text-anchor="${anchor}" fill="#fff" font-size="13">${age}</text>`;
   });
   svg.innerHTML = `<line x1="${x(0)}" x2="${x(0)}" y1="0" y2="206" stroke="#ffd900" stroke-width="2.5"/>${rows.join("")}`;
   if (still || !animate) return;
