@@ -728,5 +728,5 @@ Decisions taken alone during this run. Cite them as "E1"…
   | 2 % | 28 % | 43 % |
 
 - **The limit of it:** above about 1.5 % of timeouts at that rate the new rule is harsher. That is on purpose: from the visitor's side, a maker that often times out and one that does it deliberately are the same.
-- **Rejected:** counting timeouts that are only ever paid back one at a time (it shut out for good a maker with 2 % of timeouts); keeping 30 s for unforgiven timeouts (with the forgiven ones, a deliberate maker delayed as many visitors as before).
+- **Rejected:** counting timeouts that are only ever paid back one at a time (a maker with 2 % of timeouts missed 78 % of RFQs); keeping 30 s for unforgiven timeouts (with the forgiven ones, a deliberate maker delayed as many visitors as before).
 - **Not covered:** a maker that always answers just under 1.5 s delays every visitor and is never penalised, before and now.
