@@ -11,6 +11,7 @@ The back end runs on **Aiven Runtime** (project `ombrelle`, `google-europe-west1
 | mm-reference | https://guided-unified-pigeon.eur-1.aiven.app | startup-20-512 | reference maker (GARCH/SVI), hedges on Noether |
 | mm-mistral | https://briefly-hot-seahorse.eur-1.aiven.app | startup-20-512 | maker, tight spreads |
 | mm-sirocco | https://ultimately-capital-pig.eur-1.aiven.app | startup-20-512 | maker, wide spreads |
+| mm-hosted | https://huge-meet-dinosaur.eur-1.aiven.app | startup-20-512 | visitors' makers: their rules and funds, our program (E24). After `create`, run `env mm-hosted` (its own URL), then `env indexer gateway` |
 | keeper | https://daily-touched-akita.eur-1.aiven.app | startup-10-256 | fixings, settlement, auto-listing, TTLs (`/health` only) |
 | agent | https://saving-novel-grubworm.eur-1.aiven.app | startup-10-256 | protection agent (writes only accept the gateway's internal token) |
 
