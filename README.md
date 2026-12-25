@@ -213,6 +213,9 @@ Every row below is checked by `node scripts/verify.ts`. More hashes are in [docs
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 | First daily expiry settled unattended: XLM (rule `median`) | [`139bf49a…`](https://stellar.expert/explorer/testnet/tx/139bf49a8e3c85072a46c88e36db36ebbcca4a79e6c7e953d76c4dbab513c931) |
 | First daily expiry settled unattended: BTC (rule `pyth_preferred`) | [`a9b64790…`](https://stellar.expert/explorer/testnet/tx/a9b64790f3b32883682d9ee90db1e7fb0140df5f9947e83d80cf86400538ef60) |
+| 25 December, one BTC put from purchase to payout, without Pyth. Bought: 0.001 BTC, strike 52,000 | [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261) |
+| Settled unattended 4 min 29 s after expiry: BTC = 50,064.87 (rule `median`, 3 sources) | [`bda09a3e…`](https://stellar.expert/explorer/testnet/tx/bda09a3ebcd104c514e8e33d83f461725de5de05e184e9b1797115abec3a5437) |
+| Holder paid 1.9351334 USDC = (52,000 − 50,064.8666) × 0.001 | [`e50c8487…`](https://stellar.expert/explorer/testnet/tx/e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0) |
 
 Since then the keeper has settled, unattended, every expiry that had an open position; the others need no price. Two were late: XLM on 18 December by 38 minutes, and BTC on 24 December by two hours, because a refusal from Pyth blocked it. That cause is fixed ([E22](docs/DECISIONS.md)). [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
 

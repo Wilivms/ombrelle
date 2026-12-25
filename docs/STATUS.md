@@ -1,6 +1,14 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-25 03:50 UTC (outside makers no longer dropped for our slowness; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 08:10 UTC (position 91 settled and paid; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+
+## BTC settled and paid without Pyth (2026-12-25, 08:00–08:10 UTC)
+Position 91 (series 325, 0.001 BTC put, strike 52,000), bought [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261). Transactions and amounts checked on Horizon.
+
+- **Settled** at 08:04:29 UTC, 4 min 29 s after expiry: [`bda09a3e…`](https://stellar.expert/explorer/testnet/tx/bda09a3ebcd104c514e8e33d83f461725de5de05e184e9b1797115abec3a5437), BTC = 50,064.86656391, rule `median`. Reflector 49,667.81 · RedStone 50,064.87 · Chainlink 50,109.26, none rejected.
+- **Paid** at 08:04:34: 1.9351334 USDC to the holder [`e50c8487…`](https://stellar.expert/explorer/testnet/tx/e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0); the writer's 50.0648666 USDC went back to its vault at 08:04:39 [`f9c4b45f…`](https://stellar.expert/explorer/testnet/tx/f9c4b45f93531f2625516f798006c007d0b06778e7269c19de7f5e83d8a5b11e). Together, the 52 USDC locked.
+- **Pyth:** the path without it is now proven live and on time (E22).
+- **Next:** after 10:00 UTC the guard upgrade approved by Wiliams, its condition (position 91 paid) being met.
 
 ## Outside makers dropped for our own slowness; treasury alert (2026-12-25, 02:50–03:50 UTC)
 **Deployed:** gateway and mm-open on `45f26c7` (03:37 UTC). Contracts untouched.
@@ -20,7 +28,7 @@ _Last update: 2026-12-25 03:50 UTC (outside makers no longer dropped for our slo
 - **Load, private network:** 20 hosted makers, 20 RFQs in parallel, 2,000 in all: p95 423 ms, max 1,757 ms, every RFQ quoted. The code before lost 193 of 200.
 - **After the gateway's deploy:** one request got the proxy's 502 at the second of the switch, then 100 of 100 polls and 14 of 14 RFQs answered 200.
 - **Tests:** 512; CI green on `99dff9e`; date sweep of the shared, gateway and indexer suites 25 Dec → 28 Feb: 66 of 66 days.
-- **Next:** 25 Dec 08:06 UTC position 91; after 10:00 UTC the guard upgrade approved by Wiliams (32 XLM simulated, stop above 200); 26 Dec after 08:00 UTC check both settlements on the new guard.
+- **Next:** after 10:00 UTC the guard upgrade approved by Wiliams (32 XLM simulated, stop above 200); 26 Dec after 08:00 UTC check both settlements on the new guard.
 
 ## Makers from one sentence, live; late settlement waiting for approval (2026-12-24, 23:38–23:58 UTC)
 **Deployed:** agent and the three makers on `e365c31`; indexer, gateway and the new `ombrelle-mm-hosted` (startup-20-512, `https://huge-meet-dinosaur.eur-1.aiven.app`) on `1111992`. Keeper stays at `24e6290`, mm-open at `162f699`. Contracts untouched.
@@ -51,7 +59,7 @@ _Last update: 2026-12-25 03:50 UTC (outside makers no longer dropped for our slo
 - **Pyth's 429 is not a per-minute limit.** Single calls spread from 11:17 to 13:10 UTC were all refused, on `/v1/price` and `/v1/latest_price`, with no `Retry-After`; a wrong key gets 401, so ours is still recognised. Pyth's [plans](https://app.pyth.com/products) give a new account a 7-day trial, and the REST API then needs a paid plan ("Requests above your limit are rejected"). Pyth served every BTC settlement from 17 to 23 Dec and refused on the 24th, 7 days later. So the trial has most likely ended; only the account page can confirm it. BTC settles on the median of Reflector, Chainlink and RedStone, like XLM.
 - **Working copy:** `~/dev/ombrelle`, a fresh clone. The Desktop copy had no change that isn't on GitHub (269 of 269 tracked files identical to `24d77c5`, no stash, no other branch). Files kept out of git were copied and their checksums match; the live indexer database was copied as an SQLite snapshot (same rows, integrity ok). Nothing deleted. The local indexer that still wrote to the Desktop copy (pm2, since 17 Dec; nothing used it) was stopped at 17:27 UTC and removed from pm2. pm2's saved list also marked the old local keeper, agent and makers as running, so `pm2 resurrect` would have started them next to the live ones: they are now saved as stopped.
 - **To check:**
-  - 25 Dec 08:00 UTC: position 91, 0.001 BTC put, strike 52,000, bought [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261). It should settle within minutes and pay (52,000 − price) × 0.001 USDC;
+  - 25 Dec 08:00 UTC: position 91: done, see the top of this file;
   - 29 Dec 08:00 UTC: position 87, series 547, the 200 XLM put the agent listed on demand. The keeper follows it (it reports 613 series, and the market has ids 1 to 613).
 - **Date sweep** (agent, keeper and gateway suites, 24 Dec → 28 Feb, 4 times a day) on `0c9df15`: all 67 days pass.
 - **Tests:** 424 (npm 200 of which 3 need Postgres, quoter 72, cargo 116 + 13 + 6, app 17); CI green on `0c9df15`.
