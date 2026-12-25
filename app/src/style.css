@@ -1788,3 +1788,10 @@ body:not(.loaded) .wait {
 .err[hidden] {
   display: none;
 }
+
+/* the smallest phones: the price goes under the headline of the card */
+@media (max-width: 380px) {
+  .quick .top {
+    flex-wrap: wrap;
+  }
+}
