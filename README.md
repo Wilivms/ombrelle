@@ -24,7 +24,7 @@ Nothing to install, no XLM needed: the network fees are paid for you.
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
-To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). The oracle guard in this repo is one step ahead of testnet (the late settlement rule, not deployed yet), so the script rebuilds the commit testnet runs. To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
+To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
 
 | Criterion | Where to look |
 |---|---|
@@ -263,6 +263,8 @@ Anyone can join as a maker with a 100 USDC bond. The first self-registered maker
 | New market code kept alive until 15 March 2027 (45 XLM) | [`2580cfd6…`](https://stellar.expert/explorer/testnet/tx/2580cfd60377039315400317c5210305d5f781d912cbcef5a9dce280ab4cec9d) |
 | Oracle guard upgraded to its reproducible Linux build (`a59b2214…`) | [`3c383f4b…`](https://stellar.expert/explorer/testnet/tx/3c383f4b0c5e16cd15efcb3f0db7b9212553694baaab3e813ab9465d7ddb5a02) |
 | Guard code kept alive until 15 March 2027 | [`460b2d15…`](https://stellar.expert/explorer/testnet/tx/460b2d1547b94e22523e3cc6f627ca1af6fff74c537af7ba2743b487712a8d6b) |
+| 25 December: oracle guard upgraded to the late settlement rule (`d1849201…`, built by x86_64 CI); state compared before and after | [`d03296a5…`](https://stellar.expert/explorer/testnet/tx/d03296a5ffa8e0d21cd1c8f8192fa102df3c7d90a56670f5be8fd3009b3321dd) |
+| That code kept alive until 15 March 2027 (25.65 XLM) | [`b9cf0009…`](https://stellar.expert/explorer/testnet/tx/b9cf00097510d9c5db41f055c88b3e6dd29e1e968fb195755b937d2e525e7150) |
 | `join_as_maker`: 100 USDC moved from the maker's vault into a bond, RFQ URL stored on-chain | [`e0cac81b…`](https://stellar.expert/explorer/testnet/tx/e0cac81b248d3934ac3b24d18224f7247129d6e8acaa290e471a9525736b5781) |
 | Found by the indexer, quoted through the public gateway, beats our three makers on a small put (0.00091 USDC vs 0.0020 / 0.0022 / 0.0028) and is filled | [`f3a80a3f…`](https://stellar.expert/explorer/testnet/tx/f3a80a3f71d899a99d94298f1b1bcda8f50d86c819a27e8a19c958d63b133a31) |
 | The same maker wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
@@ -395,7 +397,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
-- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry could only be settled after an upgrade. The rule that settles it late is written and tested, but not on testnet yet ([SECURITY.md](SECURITY.md#known-limitations)).
+- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry settles 48 hours late, on Chainlink's own price history, and is flagged ([SECURITY.md](SECURITY.md#known-limitations)).
 
 ## Repo layout
 ```

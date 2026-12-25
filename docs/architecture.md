@@ -75,7 +75,7 @@ All prices are normalised to 1e14 fixed point. Each source is converted with its
    2. If fewer than 2 are valid or they disagree: **extend the window** (Chainlink/RedStone observations recorded in `[T, T+2 h]` become eligible; the Reflector TWAP stays on `[T−30 m, T]`).
    3. Still failing: **delayed settlement**. `settle_series` reverts with `FixingUnavailable`, and the keeper retries every 15 min.
    4. Final rule after 24 h: if only Reflector is valid, settle on the Reflector TWAP and flag the settlement `degraded` in an event.
-   5. **Late rule** from T+48 h, only if everything above fails (DECISIONS E23; in this repo, not on testnet yet): the procedure again with Chainlink's rounds around T read from its own history, else the median of the evidence about T, else the price of the first later day. Flagged by the `settled_late` event and the `late()` view.
+   5. **Late rule** from T+48 h, only if everything above fails (DECISIONS E23; on testnet since 2026-12-25): the procedure again with Chainlink's rounds around T read from its own history, else the median of the evidence about T, else the price of the first later day. Flagged by the `settled_late` event and the `late()` view.
 - Every settlement event carries the used sources, values and the rule applied (for the dashboard / audit trail).
 
 ### ombrelle_policy (OZ smart-account policies)

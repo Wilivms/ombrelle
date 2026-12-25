@@ -1,6 +1,17 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-25 08:10 UTC (position 91 settled and paid; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 10:30 UTC (oracle guard upgraded: the late settlement rule is live). Deadline: 2026-12-29 20:00 UTC._
+
+## Late settlement rule live on testnet (2026-12-25, 10:07–10:30 UTC)
+**Oracle guard `CBESKFPL…XSJJ` now runs `d1849201…`** (x86_64 CI build of this source; DECISIONS E23). Market untouched.
+
+- **Condition met:** position 91 settled and paid (section below).
+- **Cost:** 32.04 XLM simulated, 28.10 charged: upload 2.45 [`9daa9fad…`](https://stellar.expert/explorer/testnet/tx/9daa9fad8ad987f667812950b9227d8e372dd922807f6ad4a947d40e3eef3c45), upgrade 0.0004 [`d03296a5…`](https://stellar.expert/explorer/testnet/tx/d03296a5ffa8e0d21cd1c8f8192fa102df3c7d90a56670f5be8fd3009b3321dd), code lifetime to 2027-03-15 25.65 [`b9cf0009…`](https://stellar.expert/explorer/testnet/tx/b9cf00097510d9c5db41f055c88b3e6dd29e1e968fb195755b937d2e525e7150).
+- **Guard before and after:** admin, config, both assets, 62 fixings and 62 settlement reads (21 settled): 128 of 128 identical.
+- **New views:** `late` answers (none for normal settlements), `spot` works, and `preview` prices three old unrecorded expiries on the real feeds.
+- **Not done:** no late settlement has been stored on testnet, only previewed. The full path ran on the private network (section of 24 Dec).
+- **Rollback:** `upgrade` back to `a59b2214…`, live until 2027-03-15.
+- **Next:** 26 Dec after 08:00 UTC, check that XLM and BTC settle normally on this guard.
 
 ## BTC settled and paid without Pyth (2026-12-25, 08:00–08:10 UTC)
 Position 91 (series 325, 0.001 BTC put, strike 52,000), bought [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261). Transactions and amounts checked on Horizon.
@@ -8,7 +19,6 @@ Position 91 (series 325, 0.001 BTC put, strike 52,000), bought [`6b59cc1f…`](h
 - **Settled** at 08:04:29 UTC, 4 min 29 s after expiry: [`bda09a3e…`](https://stellar.expert/explorer/testnet/tx/bda09a3ebcd104c514e8e33d83f461725de5de05e184e9b1797115abec3a5437), BTC = 50,064.86656391, rule `median`. Reflector 49,667.81 · RedStone 50,064.87 · Chainlink 50,109.26, none rejected.
 - **Paid** at 08:04:34: 1.9351334 USDC to the holder [`e50c8487…`](https://stellar.expert/explorer/testnet/tx/e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0); the writer's 50.0648666 USDC went back to its vault at 08:04:39 [`f9c4b45f…`](https://stellar.expert/explorer/testnet/tx/f9c4b45f93531f2625516f798006c007d0b06778e7269c19de7f5e83d8a5b11e). Together, the 52 USDC locked.
 - **Pyth:** the path without it is now proven live and on time (E22).
-- **Next:** after 10:00 UTC the guard upgrade approved by Wiliams, its condition (position 91 paid) being met.
 
 ## Outside makers dropped for our own slowness; treasury alert (2026-12-25, 02:50–03:50 UTC)
 **Deployed:** gateway and mm-open on `45f26c7` (03:37 UTC). Contracts untouched.
@@ -28,9 +38,8 @@ Position 91 (series 325, 0.001 BTC put, strike 52,000), bought [`6b59cc1f…`](h
 - **Load, private network:** 20 hosted makers, 20 RFQs in parallel, 2,000 in all: p95 423 ms, max 1,757 ms, every RFQ quoted. The code before lost 193 of 200.
 - **After the gateway's deploy:** one request got the proxy's 502 at the second of the switch, then 100 of 100 polls and 14 of 14 RFQs answered 200.
 - **Tests:** 512; CI green on `99dff9e`; date sweep of the shared, gateway and indexer suites 25 Dec → 28 Feb: 66 of 66 days.
-- **Next:** after 10:00 UTC the guard upgrade approved by Wiliams (32 XLM simulated, stop above 200); 26 Dec after 08:00 UTC check both settlements on the new guard.
 
-## Makers from one sentence, live; late settlement waiting for approval (2026-12-24, 23:38–23:58 UTC)
+## Makers from one sentence, live; late settlement ready (2026-12-24, 23:38–23:58 UTC)
 **Deployed:** agent and the three makers on `e365c31`; indexer, gateway and the new `ombrelle-mm-hosted` (startup-20-512, `https://huge-meet-dinosaur.eur-1.aiven.app`) on `1111992`. Keeper stays at `24e6290`, mm-open at `162f699`. Contracts untouched.
 
 - **Hosted makers** (DECISIONS E24, `docs/api.md` → `/api/hosted`). Checked live with a new passkey account, `CBT45JGN…Q7PB`, listed in `test_hosted_makers` so stats leave it out:
@@ -40,7 +49,7 @@ Position 91 (series 325, 0.001 BTC put, strike 52,000), bought [`6b59cc1f…`](h
   - final balance 288.5014295 USDC = 300 received − 11.50 locked until 25 Dec 08:00 + 0.0014295 premium. **The 11.50 is still to be claimed after that expiry.**
 - **`HOSTED_MASTER_SECRET`** is in `.env.aiven` on this Mac and on Aiven only. Losing it changes every hosted maker's quote key, so each owner would have to join again.
 - **Mistral** now prices XLM from real past returns (E25).
-- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. Approved by Wiliams on 25 Dec, to be done after the 25 December settlement is paid. Full drill on a private network passed on 25 Dec at 00:22 UTC (14 of 14 steps, 48 min, `scripts/drill-local.sh`): the guard testnet runs leaves an unrecorded expiry stuck; after the in-place upgrade (market state identical) it settles, flagged late, on the exact Chainlink round in force at expiry (26 s before it), and both sides are paid; a normal cycle then settles by the normal rule; after rolling back, the old guard still reads the late settlement. The drill's guard uses short delays; the 48 h delay itself is covered by the contract tests.
+- **Oracle guard, late settlement** (DECISIONS E23): live on testnet since 25 Dec, 10:16 UTC (top of this file). Full drill on a private network passed on 25 Dec at 00:22 UTC (14 of 14 steps, 48 min, `scripts/drill-local.sh`): the guard testnet runs leaves an unrecorded expiry stuck; after the in-place upgrade (market state identical) it settles, flagged late, on the exact Chainlink round in force at expiry (26 s before it), and both sides are paid; a normal cycle then settles by the normal rule; after rolling back, the old guard still reads the late settlement. The drill's guard uses short delays; the 48 h delay itself is covered by the contract tests.
 - **Date sweep** 24 Dec → 28 Feb: passed. Two runs of 24 Dec failed at a time already past: `faketime` set to the past makes Python crawl on macOS. The script now skips past times, and one test freezes its clock.
 
 ## A write the agent lost, repaired before its restart (2026-12-24, 19:42–19:50 UTC)

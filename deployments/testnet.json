@@ -1,6 +1,6 @@
 {
   "oracle_guard": "CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ",
-  "oracle_guard_wasm": "a59b22147a8c7989e5bf223050504ef94b35fe89de70f5bc7b04440645786dab",
+  "oracle_guard_wasm": "d184920111e403de78729bdec222f7fa08bb198728963badbf6a79d4942c0a57",
   "market": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
   "market_wasm": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598",
   "network": "testnet",
@@ -12,8 +12,5 @@
   "policy_market_limits_wasm": "7b28fa2acf019bcbe4bd7442f9fc231fe8bc2fd2ab0391c1396618e7355f4aa6",
   "policy_transfer_to": "CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK",
   "policy_transfer_to_wasm": "b1699b592e09a99d6dcd6967ea03ba3ee834795ddf7f7144f337fd20425733f0",
-  "option_token_wasm": "4848a91a23840949c3814f93c3752e7c33026fd7340911020d9005d328ad6fb1",
-  "built_from": {
-    "oracle_guard_wasm": "06ec941fd4932b9d81a6e188908d92481dcfcd08"
-  }
+  "option_token_wasm": "4848a91a23840949c3814f93c3752e7c33026fd7340911020d9005d328ad6fb1"
 }
