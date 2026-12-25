@@ -6,21 +6,51 @@
 
 [![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
-**The problem.** If you hold XLM, a 20 % fall costs you 20 %. On bigger coins you would buy a put, which is insurance against a fall. For XLM there is no listed market to do it: Deribit, the largest crypto options exchange, lists [none](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
+## The idea in 2 minutes
+**The problem.** If you hold XLM, a 20 % fall costs you 20 %. On bigger coins you would buy a put, which is insurance against a fall: you pay a small price today, and someone pays you if the market ends below a floor you chose. For XLM no listed market sells one. Deribit, the largest crypto options exchange, lists [none](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
 
-**What Ombrelle does.** You pick a floor for your XLM. Several market makers send signed prices, the best one wins, and one signature settles the trade on-chain. At expiry the contract reads several oracles and pays you in USDC, with nobody pressing a button. You can also earn a premium by selling a covered call, or type *"protect half my XLM until March"* and an agent buys one put whose floor stays fixed until that date, inside a total budget your own account enforces.
+**What Ombrelle does.** It sells that insurance on Stellar, and lets anyone be the insurer. A real example, [bought on 25 December](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) with XLM near 0.118:
 
-## For judges: try it in 3 minutes
-Nothing to install, no XLM needed: the network fees are paid for you.
+> 1,000 XLM, floor at 0.110, until 29 December. Price: **0.88 USDC**.
+> If XLM ends at 0.100, the contract pays **10 USDC**. If it ends above 0.110, the 0.88 is all it cost.
 
-1. **Open [ombrelle.vercel.app](https://ombrelle.vercel.app)** and press *Connect* → *Create an account with a passkey* (Touch ID, Face ID or a security key). You receive 20 XLM and 100 test USDC. Prefer a wallet? Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet.
-2. **Buy protection.** *Trade* → *Get quotes*: up to four makers answer with signed prices. Take the best one. The *Positions* page opens with your option and its transaction.
-3. **Get out early.** On *Positions*, press *Sell it back before expiry*: the makers bid for your option and you are paid right away.
-4. **Hand it to the agent** (passkey accounts). *Protect* → write a sentence → read the limits it proposes → sign them. It makes its first trade within a minute or so.
-5. **Open your own maker.** *Maker* → write what to sell and how much you put in → read its prices next to ours and the most you can lose → sign twice (deposit, then rules). Pause it or take your money back on the same page.
-6. **Check us.** *Ledger* lists every trade with its proof, every settlement with the price of each oracle, and what the makers earned.
+**How a trade works**
+1. **Makers compete.** You ask for a price, and several market makers answer within 1.5 seconds with a signed quote. The best one wins.
+2. **One signature settles it.** The contract checks the maker's signature, takes your payment, locks the maker's money and gives you the option, all in one transaction. Everything that could be owed is locked from the start, so nobody can fail to pay.
+3. **Several oracles decide the final price.** At expiry the contract takes the median of independent sources and drops any that strays more than 1.5 %. If they still disagree, it waits instead of guessing; after 24 hours it uses one exchange feed and flags it. Anyone can trigger the settlement, and the payout is in USDC.
 
-**Checking with an AI or a sandbox?** This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
+**Where the AI comes in.** Options are hard to use, so two agents turn a sentence into rules:
+- *"Protect half my XLM until March"* buys and manages your protection.
+- *"Sell XLM protection with 150 USDC"* opens your own market maker, which competes with ours.
+
+The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade outside its limits, and your maker can never lose more than you put in.
+
+**What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
+
+## Try it in 2 minutes
+Nothing to install and nothing to pay: test money is given to you and network fees are paid for you.
+
+1. **Get an account.** Open [ombrelle.vercel.app](https://ombrelle.vercel.app), press *Connect*, then *Create an account with a passkey* (Touch ID, Face ID or a security key). You receive 100 test USDC and 20 XLM.
+2. **Buy protection.** Open *Trade* and press *Get quotes*. The makers answer side by side. Press *Buy for … USDC* within 30 seconds and sign.
+3. **See it.** *Positions* opens with what your option is worth now and a link to the transaction.
+
+You have now used the core of Ombrelle. Each other feature takes under a minute, in any order:
+
+| Feature | Where | What to do | What you should see |
+|---|---|---|---|
+| **Sell before expiry** | *Positions* | Press *Sell it back before expiry*, then accept the best offer | Makers bid for your option, and you are paid at once |
+| **AI protection agent** (passkey accounts) | *Protect* | Keep the sentence, press *Write the rule*, read the limits, sign | Its first trade within a minute or so. *Revoke* ends it |
+| **Earn on your XLM** | *Trade* → *Earn* | Press *Get quotes*, then *Sell for … USDC* | You are paid now, and your XLM stays locked until expiry |
+| **Bet on a rise** | *Trade* → *Bet up* | Press *Get quotes*, then *Buy for … USDC* | The most you can win and lose, before you sign |
+| **Bitcoin** | *Trade* → *BTC* | Same as step 2 | A BTC put, settled in USDC |
+| **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
+| **Oracle guard** | Home, *The last fixings* | Pick a past expiry | The price each oracle gave, and the one used |
+| **Public ledger** | *Ledger* | Open any proof | Every trade, and what the makers earned |
+
+**Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. No passkey? Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet, for everything except the agent.
+
+## Check it yourself
+This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
@@ -34,7 +64,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 | **Code quality** (20) | [Tests](#tests) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
-[Who it is for](#who-it-is-for) · [Seven years replayed](#would-it-have-helped-seven-years-replayed) · [What is different here](#what-is-different-here) · [What is new](#built-on-what-stellar-shipped-in-2026) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
+[The idea](#the-idea-in-2-minutes) · [Try it](#try-it-in-2-minutes) · [Check it](#check-it-yourself) · [Who it is for](#who-it-is-for) · [Seven years replayed](#would-it-have-helped-seven-years-replayed) · [What is different here](#what-is-different-here) · [What is new](#built-on-what-stellar-shipped-in-2026) · [How it works](#how-it-works) · [Proof on testnet](#proof-on-testnet) · [Protocol 30](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) · [How to run](#how-to-run) · [Tests](#tests) · [Trust assumptions](#trust-assumptions-summary) · [Known limits](#known-limits) · [Repo layout](#repo-layout) · [Roadmap](#roadmap)
 
 ## Who it is for
 | Who | What they do here | What they get |
