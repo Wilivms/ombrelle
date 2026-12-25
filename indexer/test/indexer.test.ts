@@ -167,6 +167,34 @@ both("settlements carry sources, rule, rejected values, and the test flag", asyn
   assert.equal(one.settlement.expiry, TEST_EXP);
 });
 
+both("a late settlement is flagged, with the expiry whose data gave the price", async (kind) => {
+  const { store, get } = await load(kind);
+  const [own, later, normal] = [TEST_EXP - 5 * DAY, TEST_EXP - 4 * DAY, TEST_EXP - 3 * DAY];
+  const settled = (e: number, rule: number) => ev(GUARD, [sym("settled"), u32(0), u64(e)], map({ price: i128(11_816_899_230_513n), rule: u32(rule), used: vec([sv(1, 11_816_899_230_513n, e - 4441)]), rejected: vec([]) }));
+  // the guard emits settled_late before settled, in the same transaction
+  const late = (e: number, from: number) => ev(GUARD, [sym("settled_late"), u32(0), u64(e)], map({ price: i128(11_816_899_230_513n), price_from: u64(from) }));
+  for (const e of [series(50, 0, 1, 1_100_000n, own), series(51, 0, 1, 1_100_000n, later), series(52, 0, 1, 1_100_000n, normal),
+    late(own, own), settled(own, 4), late(later, normal), settled(later, 4), settled(normal, 4)]) assert.ok(await store.apply(e, decode(e)));
+  const rows = ((await get("/settlements?asset=XLM")).body as any).settlements;
+  assert.deepEqual(rows.map((s: any) => [s.expiry, s.rule, s.late, s.price_from]), [
+    [normal, "degraded", false, null], // a normal fallback: same rule, not late
+    [later, "degraded", true, normal],
+    [own, "degraded", true, own],
+  ]);
+  assert.equal(rows[2].price_from_iso, new Date(own * 1000).toISOString());
+  assert.equal(((await get(`/settlements/XLM/${own}`)).body as any).settlement.late, true);
+});
+
+both("our test buyers count in no fills, volume or traders", async (kind) => {
+  const { store } = await load(kind);
+  const ctx: Ctx = { store, now: () => NOW, usdc: USDC, xlm: XLM, maker: MAKER, explorer: "x", status: () => ({ ok: true }), testTakers: new Set([BOB]) };
+  const s: any = (await handle(ctx, new URL("/stats", "http://x"))).body;
+  assert.deepEqual([s.fills, s.traders, s.premium_volume_usdc], [2, 1, "5.0000000"]);
+  assert.equal(s.open_interest.XLM, "2500.0000000", "open interest and collateral stay what the contract holds");
+  const m: any = (await handle(ctx, new URL(`/makers/${MAKER}`, "http://x"))).body;
+  assert.deepEqual([m.fills, m.premium_volume_usdc, m.test_fills_excluded], [2, "5.0000000", 2]);
+});
+
 both("settlements: test-mode expiries are dropped before the limit, so ?limit=1 is the latest real one", async (kind) => {
   const { store, get } = await load(kind);
   // a real expiry settled a day before the (newer) test one

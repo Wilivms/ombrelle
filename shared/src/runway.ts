@@ -33,6 +33,8 @@ export interface AccountsFile {
   self_registered_makers?: { id: string; name: string; address: string }[];
   /** accounts we used to test hosted makers (DECISIONS E24): shown as ours, never counted as someone's */
   test_hosted_makers?: { id: string; address: string }[];
+  /** accounts we buy with to check the live service: out of fills, volume and traders */
+  test_takers?: { id: string; address: string }[];
 }
 
 export interface Observations {

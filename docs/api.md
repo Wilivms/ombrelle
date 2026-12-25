@@ -242,6 +242,7 @@ Query parameters: `asset`, `limit`, `include_test=1`. Results are newest expiry 
   "asset": "XLM", "expiry": 1797459600, "expiry_iso": "2026-12-16T22:20:00.000Z",
   "price": "0.11299568962037", "price_14": "11299568962037",
   "rule": "median",
+  "late": false, "price_from": null, "price_from_iso": null,
   "used": [ { "source": "reflector_cex", "price": "0.11303257062488", "price_14": "11303257062488", "ts": 1797459600 },
             { "source": "chainlink", "...": "..." }, { "source": "redstone", "...": "..." } ],
   "rejected": [],
@@ -250,6 +251,8 @@ Query parameters: `asset`, `limit`, `include_test=1`. Results are newest expiry 
 ```
 Field notes:
 - `rule` is one of `pyth_preferred`, `median`, `outlier_dropped`, `extended_window` or `degraded`.
+- `late` is `true` when the late rule settled the expiry, at least 48 hours after it (guard event `settled_late`, DECISIONS E23). `rule` is then `degraded` too, so **read `late` first** to tell it from the normal 24-hour fallback.
+- `price_from` (unix seconds, with `price_from_iso`) is the expiry whose data gave the late price: the settlement's own `expiry`, or a later day's when there was no data for it. `null` when `late` is `false`.
 - `source` is one of `reflector_cex`, `chainlink`, `redstone` or `pyth_pro`.
 - The Reflector `ts` is the TWAP's end time. For the push feeds, `ts` is the feed's own timestamp.
 - `rejected` lists values that were valid but discarded: an outlier, or a Pyth value that no other source corroborated.
@@ -290,7 +293,7 @@ For the public dashboard. Test mode is always excluded.
   "settled_expiries": 0, "live_series": 76, "excludes_test_mode": true }
 ```
 `open_interest` is the sum of open position sizes per underlying. A spread counts once at its size.
-`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. Makers whose program we host (DECISIONS E24) are in `hosted_makers`, in neither of the others; our own hosted test accounts are in no count of makers, fills, volume or traders. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
+`fills`, `premium_volume_usdc` and `traders` count fills with **our** makers only. Fills with self-registered makers (anyone who joined with `join_as_maker` and isn't in `deployments/makers.json`) are counted apart in `self_registered_makers`, so self-trading can't inflate the headline. Makers whose program we host (DECISIONS E24) are in `hosted_makers`, in neither of the others; our own hosted test accounts are in no count of makers, fills, volume or traders. Neither are the fills of the buyers in `test_takers` ([`testnet-accounts.json`](../deployments/testnet-accounts.json)), which we use to check the live service. `open_interest` and `locked_collateral` include everyone; self-registered makers can hold at most half of each series' cap.
 
 ### `GET /quoter/inventory`
 Query parameters: `maker=G...` (default: the deployment's maker) and `include_test=1`.

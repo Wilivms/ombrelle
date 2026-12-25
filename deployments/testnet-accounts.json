@@ -62,5 +62,11 @@
       "id": "Maker page check, 25 Dec 2026",
       "address": "CBRPVHXQ5P4UNQRNLPEDQVP3D74Y2KYBBPISPKFEHSIZOK7AXV6RUM6J"
     }
+  ],
+  "test_takers": [
+    {
+      "id": "settlement check on the late-rule guard, 26 Dec 2026",
+      "address": "GAK5WO44ETCBPWSGE5VYK4E5S5S6UCSGTUWH3NTAI523MJCQVL5HIZCZ"
+    }
   ]
 }

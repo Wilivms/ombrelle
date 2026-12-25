@@ -84,6 +84,7 @@ const ctx: Ctx = {
     };
   })(),
   hosted: process.env.HOSTED_URL ? { base: process.env.HOSTED_URL, tests: new Set((accounts.test_hosted_makers ?? []).map((m) => m.address)) } : undefined,
+  testTakers: new Set((accounts.test_takers ?? []).map((a) => a.address)),
   explorer: EXPLORER,
   status: () => ({ ok: Math.floor(Date.now() / 1000) - status.last_ingest < 120, store: store.kind, market: d.market, oracle_guard: d.oracle_guard, ...status }),
 };

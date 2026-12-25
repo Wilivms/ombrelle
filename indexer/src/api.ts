@@ -35,6 +35,8 @@ export interface Ctx {
   makersConfig?: () => { id: string; name: string; operator: string; address: string; rfq_url: string; enabled?: boolean; strategy: unknown }[];
   /** hosted makers (DECISIONS E24): the service's base URL, and our own test accounts, which count nowhere */
   hosted?: { base: string; tests: ReadonlySet<string> };
+  /** accounts we buy with to check the live service: their fills count in no fills, volume or traders */
+  testTakers?: ReadonlySet<string>;
   explorer: string;
   status: () => Record<string, unknown>;
 }
@@ -42,6 +44,16 @@ export interface Response {
   status: number;
   body: unknown;
 }
+
+/** settlements with the late rule's `price_from` (null for a normal settlement) */
+const SETTLEMENTS =
+  "SELECT settlements.*, (SELECT l.price_from FROM late_settlements l WHERE l.underlying = settlements.underlying AND l.expiry = settlements.expiry) AS late_from FROM settlements";
+
+/** SQL condition and parameters that leave our test buyers out */
+const realTakers = (ctx: Ctx): [string, string[]] => {
+  const t = [...(ctx.testTakers ?? [])];
+  return t.length ? [`taker NOT IN (${t.map(() => "?").join(",")})`, t] : ["1 = 1", t];
+};
 
 const tokenName = (ctx: Ctx, t: string) => (t === ctx.usdc ? "USDC" : t === ctx.xlm ? "XLM" : t);
 
@@ -141,6 +153,9 @@ function settlementOut(s: any, test: boolean) {
     price: dec(s.price_14, 14),
     price_14: s.price_14,
     rule: RULES[s.rule],
+    late: s.late_from !== null,
+    price_from: s.late_from,
+    price_from_iso: iso(s.late_from),
     used: sv(JSON.parse(s.used)),
     rejected: sv(JSON.parse(s.rejected)),
     settled_at: s.settled_at,
@@ -236,7 +251,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         const a = assetIdx(parts[1]);
         const exp = Number(parts[2]);
         if (a === null || a < 0 || !Number.isSafeInteger(exp)) return { status: 400, body: { error: "use /settlements/:asset/:expiry" } };
-        const s = await store.get<any>("SELECT * FROM settlements WHERE underlying = ? AND expiry = ?", a, exp);
+        const s = await store.get<any>(`${SETTLEMENTS} WHERE underlying = ? AND expiry = ?`, a, exp);
         const fixings = (await store.all<any>("SELECT * FROM fixings WHERE underlying = ? AND expiry = ? ORDER BY recorded_at, source", a, exp)).map((f) => ({
           source: SOURCES[f.source], price: dec(f.price_14, 14), price_14: f.price_14, ts: f.ts, recorded_at: f.recorded_at, tx_hash: f.tx_hash,
         }));
@@ -249,7 +264,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       }
       // test-mode expiries are dropped in SQL, before the LIMIT: filtering after it made ?limit=1 return []
       // whenever the latest settlements were test ones (same definition as testExpiries: every series is test)
-      let sql = "SELECT * FROM settlements WHERE 1=1";
+      let sql = `${SETTLEMENTS} WHERE 1=1`;
       if (!includeTest)
         sql += " AND NOT EXISTS (SELECT 1 FROM series x WHERE x.underlying = settlements.underlying AND x.expiry = settlements.expiry GROUP BY x.underlying, x.expiry HAVING MIN(x.test) = 1)";
       const p: any[] = [];
@@ -368,9 +383,10 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         .map((r) => ({ maker: r.maker as string, hosted: openMakerLabel(r.maker, r.rfq_url, ctx.hosted?.base).hosted }));
       const selfReg = outside.filter((r) => !r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
       const hosted = outside.filter((r) => r.hosted && !ctx.hosted?.tests.has(r.maker)).map((r) => r.maker);
+      const [real, testTakers] = realTakers(ctx);
       const agg = async (of: string[], not = "") => (await store.get<any>(
         `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, COUNT(DISTINCT taker) AS traders FROM positions
-         WHERE test = 0 AND ${not} (${of.length ? `maker IN (${of.map(() => "?").join(",")})` : "1 = 0"})`, ...of))!;
+         WHERE test = 0 AND ${real} AND ${not} (${of.length ? `maker IN (${of.map(() => "?").join(",")})` : "1 = 0"})`, ...testTakers, ...of))!;
       const all = await agg(outside.map((r) => r.maker), "NOT");
       const apart = async (of: string[]) => {
         const r = await agg(of);
@@ -454,6 +470,7 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
       const openRows = new Map((await store.all<any>("SELECT * FROM open_makers")).map((r) => [r.maker, r]));
       const cfg = ctx.makersConfig?.() ?? [];
       const addrs = [...new Set([...cfg.map((c) => c.address), ...chainRows.keys(), ...openRows.keys()])];
+      const [real, testTakers] = realTakers(ctx);
       const one = async (addr: string) => {
         const c = cfg.find((x) => x.address === addr);
         const onchain = chainRows.get(addr);
@@ -462,9 +479,9 @@ export async function handle(ctx: Ctx, url: URL): Promise<Response> {
         const label = selfRegistered ? openMakerLabel(addr, op.rfq_url, ctx.hosted?.base) : null;
         const vault = await store.all<any>("SELECT token, balance, updated_at FROM maker_balances WHERE maker = ? ORDER BY token", addr);
         const f = (await store.get<any>(
-          `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0`, addr))!;
+          `SELECT COUNT(*) AS n, COALESCE(SUM(CAST(premium AS BIGINT)), 0) AS prem, MAX(opened_at) AS last FROM positions WHERE maker = ? AND test = 0 AND ${real}`, addr, ...testTakers))!;
         const open = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 0 AND status = 'open'", addr))!;
-        const tests = (await store.get<any>("SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND test = 1", addr))!;
+        const tests = (await store.get<any>(`SELECT COUNT(*) AS n FROM positions WHERE maker = ? AND NOT (test = 0 AND ${real})`, addr, ...testTakers))!;
         // options it wrote that are now tokens: it holds SHORT, backed by its share of the pool, until redeemed
         const shorts = (await store.all<any>(
           `SELECT t.leg1, t.kind, t.collateral, t.short_token, b.balance FROM option_tokens t JOIN token_balances b ON b.token = t.short_token

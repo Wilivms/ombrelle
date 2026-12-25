@@ -39,6 +39,7 @@ export type OmbrelleEvent =
   | { kind: "maker_left"; maker: string; banned: boolean }
   | { kind: "fixing"; underlying: number; expiry: number; source: number; price: bigint; ts: number }
   | { kind: "settled"; underlying: number; expiry: number; price: bigint; rule: number; used: SourceValue[]; rejected: SourceValue[] }
+  | { kind: "settled_late"; underlying: number; expiry: number; price: bigint; priceFrom: number }
   // option tokens (market)
   | { kind: "tokens"; instrument: Instrument; long: string; short: string; underlying: number; expiry: number }
   | { kind: "tokenized"; positionId: bigint; instrument: Instrument; holder: string; writer: string; size: bigint; collateral: bigint; migrated: boolean }
@@ -124,6 +125,9 @@ export function decode(ev: RawEvent): OmbrelleEvent | null {
       return { kind: "fixing", underlying: num(t[1]), expiry: num(t[2]), source: num(d.source), price: big(d.price), ts: num(d.ts) };
     case "settled":
       return { kind: "settled", underlying: num(t[1]), expiry: num(t[2]), price: big(d.price), rule: num(d.rule), used: sv(d.used), rejected: sv(d.rejected) };
+    case "settled_late":
+      // the late rule (DECISIONS E23), in the same tx as "settled" and before it
+      return { kind: "settled_late", underlying: num(t[1]), expiry: num(t[2]), price: big(d.price), priceFrom: num(d.price_from) };
     case "tokens":
       return { kind: "tokens", instrument: instrument(d.instrument), long: String(d.long), short: String(d.short), underlying: num(d.underlying), expiry: num(d.expiry) };
     case "tokenized":

@@ -31,7 +31,7 @@ export interface Store {
 
 export const TABLES = [
   "events", "series", "positions", "settlements", "fixings", "payouts", "makers", "maker_balances",
-  "option_tokens", "token_balances", "token_moves", "early_exits", "redemptions", "open_makers",
+  "option_tokens", "token_balances", "token_moves", "early_exits", "redemptions", "open_makers", "late_settlements",
 ] as const;
 
 const SCHEMA = `
@@ -99,11 +99,19 @@ CREATE TABLE IF NOT EXISTS open_makers (
   joined_at TEXT NOT NULL, updated_at TEXT NOT NULL, tx_hash TEXT NOT NULL);
 `;
 
+/** Settlements by the late rule (DECISIONS E23): `price_from` is the expiry whose data gave the price. */
+const LATE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS late_settlements (
+  underlying INTEGER NOT NULL, expiry INTEGER NOT NULL, price_from INTEGER NOT NULL, tx_hash TEXT NOT NULL,
+  PRIMARY KEY (underlying, expiry));
+`;
+
 /** The same schema for Postgres: unix times, ledgers and ids as BIGINT; amounts stay TEXT (i128 as decimal strings). */
 export const PG_MIGRATIONS = [
   { name: "001_schema", sql: SCHEMA.replace(/ INTEGER/g, " BIGINT") },
   { name: "002_option_tokens", sql: TOKENS_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
   { name: "003_open_makers", sql: OPEN_MAKERS_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
+  { name: "004_late_settlements", sql: LATE_SCHEMA.replace(/ INTEGER/g, " BIGINT") },
 ];
 
 const j = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
@@ -131,6 +139,7 @@ export class SqliteStore implements Store {
     this.db.exec(SCHEMA);
     this.db.exec(TOKENS_SCHEMA);
     this.db.exec(OPEN_MAKERS_SCHEMA);
+    this.db.exec(LATE_SCHEMA);
   }
   private x: Exec = {
     run: async (sql, ...p) => Number(this.db.prepare(sql).run(...(p as any[])).changes),
@@ -254,6 +263,12 @@ async function derive(x: Exec, raw: RawEvent, ev: OmbrelleEvent): Promise<void> 
          ON CONFLICT (underlying, expiry) DO UPDATE SET price_14 = excluded.price_14, rule = excluded.rule, used = excluded.used,
            rejected = excluded.rejected, settled_at = excluded.settled_at, tx_hash = excluded.tx_hash`,
         ev.underlying, ev.expiry, ev.price.toString(), ev.rule, j(ev.used), j(ev.rejected), raw.closedAt, raw.txHash,
+      );
+      break;
+    case "settled_late":
+      await x.run(
+        "INSERT INTO late_settlements (underlying, expiry, price_from, tx_hash) VALUES (?,?,?,?) ON CONFLICT DO NOTHING",
+        ev.underlying, ev.expiry, ev.priceFrom, raw.txHash,
       );
       break;
     case "settle":
