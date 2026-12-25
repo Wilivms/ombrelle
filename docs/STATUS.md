@@ -8,6 +8,8 @@ _Last update: 2026-12-25 10:30 UTC (oracle guard upgraded: the late settlement r
 - **Condition met:** position 91 settled and paid (section below).
 - **Cost:** 32.04 XLM simulated, 28.10 charged: upload 2.45 [`9daa9fad…`](https://stellar.expert/explorer/testnet/tx/9daa9fad8ad987f667812950b9227d8e372dd922807f6ad4a947d40e3eef3c45), upgrade 0.0004 [`d03296a5…`](https://stellar.expert/explorer/testnet/tx/d03296a5ffa8e0d21cd1c8f8192fa102df3c7d90a56670f5be8fd3009b3321dd), code lifetime to 2027-03-15 25.65 [`b9cf0009…`](https://stellar.expert/explorer/testnet/tx/b9cf00097510d9c5db41f055c88b3e6dd29e1e968fb195755b937d2e525e7150).
 - **Guard before and after:** admin, config, both assets, 62 fixings and 62 settlement reads (21 settled): 128 of 128 identical.
+- **Everything else:** the full dump (709 series, 97 positions, vaults, balances, open interest) is byte-for-byte the same before and after.
+- **Checks:** CI green on `cd3148c`, `verify-build` included (it rebuilds `d1849201…`); `scripts/verify.ts` passes. Keeper redeployed on `cd3148c` (10:27 UTC), because it follows the lifetime of the guard's code by its hash; no other service reads it.
 - **New views:** `late` answers (none for normal settlements), `spot` works, and `preview` prices three old unrecorded expiries on the real feeds.
 - **Not done:** no late settlement has been stored on testnet, only previewed. The full path ran on the private network (section of 24 Dec).
 - **Rollback:** `upgrade` back to `a59b2214…`, live until 2027-03-15.
