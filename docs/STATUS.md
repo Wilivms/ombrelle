@@ -5,6 +5,7 @@ _Last update: 2026-12-25 11:30 UTC (oracle guard upgraded: the late settlement r
 ## Late flag in the indexer; a BTC put for the first settlements on the new guard (2026-12-25, from 11:10 UTC)
 - **Bought** through the public gateway with a fresh wallet: 0.001 BTC put, series 633, strike 54,000 (spot 50,208), expiry 26 Dec 08:00 UTC, 3.9031449 USDC from Sirocco [`a66c6516…`](https://stellar.expert/explorer/testnet/tx/a66c651682527f00738bc898a13b670711a174da80b10ed2f92fe5912d51442b). Without it no BTC position expired that day. Holder `GAK5WO44…HIZCZ`.
 - **Stats:** no buyer account was excluded before, only test series and test hosted makers. `test_takers` in `deployments/testnet-accounts.json` now is (fills, volume, traders). Earlier check purchases, position 91 included, are still counted.
+- **Deployed:** indexer on `fdd450c` (11:55 UTC). CI green; date sweep of the indexer suite 25 Dec → 28 Feb: 66 of 66 days.
 - **`/settlements`** has `late`, `price_from` and `price_from_iso`, read from the guard's `settled_late` event (`docs/api.md`).
 - **Next:** 26 Dec 08:07 UTC, check XLM and BTC settled and paid; if so, finalize ONE old expiry that nobody recorded, with no open position, and compare it with the preview.
 
