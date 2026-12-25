@@ -23,7 +23,7 @@
 - *"Protect half my XLM until March"* buys and manages your protection.
 - *"Sell XLM protection with 150 USDC"* opens your own market maker, which competes with ours.
 
-The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
+The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one, FAILED on purpose](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
 
 **What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
 
