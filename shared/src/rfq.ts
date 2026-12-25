@@ -162,8 +162,10 @@ export interface AggregatorOptions {
   fetchOpenQuote?: FetchQuote;
   /** self-registered makers: can the maker's vault back this quote? null = yes, else the reason */
   checkOpenQuote?: (m: Maker, res: RfqResponse) => Promise<string | null>;
-  /** self-registered makers asked per request (random among the healthy ones), default 4 */
+  /** self-registered makers that run their own program: asked per request (random among the healthy ones), default 4 */
   maxOpenPerRequest?: number;
+  /** makers whose program we host: their own places, so however many there are they never take the others', default 4 */
+  maxHostedPerRequest?: number;
   /** self-registered makers: the cooldown doubles per consecutive failure up to this, default 15 min */
   maxCooldownMs?: number;
   now?: () => number; // ms
@@ -198,6 +200,7 @@ export class RfqAggregator {
       cooldownMs: 30_000,
       fetchQuote: (req, url, signal) => requestQuote(req, url, signal),
       maxOpenPerRequest: 4,
+      maxHostedPerRequest: 4,
       maxCooldownMs: 15 * 60_000,
       now: () => Date.now(),
       random: Math.random,
@@ -218,7 +221,7 @@ export class RfqAggregator {
     this.health.set(id, h);
   }
 
-  /** The team's makers, plus at most maxOpenPerRequest healthy self-registered ones (random pick). */
+  /** The team's makers, plus a random pick of the healthy self-registered ones: separate places for hosted makers (DECISIONS E26). */
   private pick(makers: Maker[], t0: number): Maker[] {
     const own = makers.filter((m) => !m.open);
     const open = makers.filter((m) => m.open && !((this.health.get(m.id)?.downUntil ?? 0) > t0));
@@ -226,7 +229,7 @@ export class RfqAggregator {
       const j = Math.floor(this.opts.random() * (i + 1));
       [open[i], open[j]] = [open[j], open[i]];
     }
-    return [...own, ...open.slice(0, this.opts.maxOpenPerRequest)];
+    return [...own, ...open.filter((m) => !m.hosted).slice(0, this.opts.maxOpenPerRequest), ...open.filter((m) => m.hosted).slice(0, this.opts.maxHostedPerRequest)];
   }
 
   /** Fan the request out to every healthy maker in parallel; return the valid quotes ranked, and why the rest were dropped. */

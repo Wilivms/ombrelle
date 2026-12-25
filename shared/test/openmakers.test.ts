@@ -183,6 +183,23 @@ test("self-registered makers: fetched through the hostile-URL path, at most 4 pe
   assert.ok(r2.dropped.every((d) => /fetchOpenQuote/.test(d.reason)));
 });
 
+test("hosted makers have their own places in an RFQ: a crowd of them never takes an outside maker's", async () => {
+  const outside = Array.from({ length: 4 }, (_, i) => fake(`outside${i}`, true));
+  const hosted = Array.from({ length: 40 }, (_, i) => fake(`hosted${i}`, true));
+  for (const f of hosted) f.maker.hosted = true;
+  const all = [fake("team", false), ...hosted, ...outside], byUrl = new Map(all.map((f) => [f.maker.rfq_url, f]));
+  const quote = (async (_r, url) => byUrl.get(url)!.quote(1)) as FetchQuote;
+  const g = new RfqAggregator({ market: MARKET, makers: () => all.map((f) => f.maker), now: () => NOW, fetchQuote: quote, fetchOpenQuote: quote });
+  const seen = new Set<string>();
+  for (let n = 0; n < 100; n++) {
+    const ids = (await g.request(req)).quotes.map((q) => q.makerId);
+    assert.equal(ids.filter((x) => x.startsWith("outside")).length, 4, "every outside maker is asked every time");
+    assert.equal(ids.filter((x) => x.startsWith("hosted")).length, 4);
+    ids.forEach((x) => seen.add(x));
+  }
+  assert.ok(seen.size > 35, `hosted makers take turns: ${seen.size} makers seen`);
+});
+
 test("self-registered makers: unbacked quotes are dropped, and the cooldown doubles", async () => {
   const s = fake("stranger", true);
   let t = NOW;
@@ -257,6 +274,19 @@ test("discovery can't be crowded out: empty vaults skipped, the rest ranked by f
     readKey: async () => Buffer.alloc(32, 7), readUrl: async () => "https://liar.example", readVault: async () => ({ usdc: 0n, xlm: 0n }),
   });
   assert.deepEqual([r2.makers.length, r2.skipped[0]?.reason], [0, "vault can't back any quote"]);
+});
+
+test("discovery: richer hosted makers never push out those who run their own program", async () => {
+  const S = 10_000_000n, list = (n: number, url: (a: string) => string, usdc: bigint) =>
+    Array.from({ length: n }, () => Keypair.random().publicKey()).map((address) => ({ address, usdc, xlm: 0n, url: url(address) }));
+  const hosted = list(60, (a) => `https://hosted.example/h/${a}`, 500n * S), outside = list(5, (a) => `https://${a.slice(0, 9).toLowerCase()}.example`, 20n * S);
+  const by = new Map([...hosted, ...outside].map((x) => [x.address, x]));
+  const r = await loadOpenMakers({
+    list: async () => [...hosted, ...outside], readKey: async () => Buffer.alloc(32, 7), readUrl: async (a) => by.get(a)!.url,
+    readVault: async (a) => ({ usdc: by.get(a)!.usdc, xlm: 0n }), hostedBase: "https://hosted.example",
+  });
+  assert.deepEqual(r.makers.filter((m) => !m.hosted).map((m) => m.address).sort(), outside.map((x) => x.address).sort());
+  assert.equal(r.makers.filter((m) => m.hosted).length, 20);
 });
 
 test("a self-registered maker's rejection text is not relayed: only a short code survives", async () => {

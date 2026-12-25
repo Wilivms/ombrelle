@@ -185,6 +185,30 @@ test("working capital: once per account, only with rules registered, a few a day
   assert.equal(sent.length, 3);
 });
 
+test("a crowd gets its working capital, and someone taking every grant every day never reaches the faucet's reserve", async () => {
+  let t = NOW - (NOW % 86_400), treasury = 36_000, n = 0;
+  const g = new MakerGrant(DEFAULT_GRANT, new MemoryGrantStore(), async (_to, usdc) => ((treasury -= usdc), "tx"), async () => treasury, () => t);
+  const account = () => StrKey.encodeContract(Buffer.from((++n).toString(16).padStart(64, "0"), "hex"));
+  const perDay: number[] = [];
+  for (let day = 0; day < 60; day++, t += 86_400) {
+    let given = 0;
+    for (;;) {
+      const e = await g.claim(account()).then(() => null, (x) => x);
+      if (e) { assert.equal(e.status, 429); break; }
+      given++;
+    }
+    perDay.push(given);
+  }
+  assert.equal(perDay[0], 65, "36,000 USDC: half of the 26,000 above the reserve");
+  assert.ok(perDay.every((x, i) => !i || x <= perDay[i - 1]), "less each day");
+  assert.ok(treasury >= DEFAULT_GRANT.reserveUsdc, `${treasury} left`);
+  // a rich treasury still has a ceiling, and a day's cap doesn't fall as its own grants are paid
+  treasury = 1_000_000;
+  let given = 0;
+  while (await g.claim(account()).then(() => true, () => false)) given++;
+  assert.equal(given, DEFAULT_GRANT.perDay);
+});
+
 test("grants survive a restart (Postgres)", async () => {
   const { PGlite } = await import("@electric-sql/pglite");
   const { fromPglite } = await import("../../shared/src/db.ts");

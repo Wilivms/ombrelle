@@ -52,7 +52,7 @@ export const DEFAULT_LIMITS: Record<string, Bucket> = {
   intentDay: { capacity: 300, perMinute: 1000 / 1440 }, // everyone together: a burst of 300, then 1,000 a day
   relay: { capacity: 60, perMinute: 20 }, // spends the Channels fee budget, then our own XLM
   hosted: { capacity: 60, perMinute: 60 }, // hosted-maker previews, drafts and calls to sign
-  grant: { capacity: 10, perMinute: 1 }, // plus one per account ever, a daily cap and a treasury reserve (hosted.ts)
+  grant: { capacity: 20, perMinute: 5 }, // plus one per account ever, a daily cap and a treasury reserve (hosted.ts)
   faucet: { capacity: 60, perMinute: 1 }, // plus 1 grant per address per 24 h and the daily cap
 };
 

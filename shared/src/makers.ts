@@ -118,8 +118,15 @@ export function liveAggregator(market: string, source: string, opts: LiveOptions
     if (!cache || Date.now() - cache.at > (opts.refreshMs ?? 300_000)) cache = { at: Date.now(), reg: await loadRegistry(readKey) };
     return cache.reg;
   };
+  // one refresh at a time, shared by every request: up to ~160 reads. A list under 3 minutes old answers meanwhile
+  let refreshing: Promise<typeof open> | null = null;
   const openMakers = async () => {
-    if (!opts.openList || Date.now() - open.at < 60_000) return open;
+    const age = Date.now() - open.at;
+    if (!opts.openList || age < 60_000) return open;
+    refreshing ??= refreshOpen().finally(() => (refreshing = null));
+    return age < 180_000 ? open : refreshing;
+  };
+  const refreshOpen = async () => {
     try {
       const teamAddrs = new Set((await team()).makers.map((m) => m.address).concat(loadMakerConfig().map((c) => c.address)));
       const r = await loadOpenMakers({ list: async () => (await opts.openList!()).filter((x) => !teamAddrs.has(x.address)), readKey, readUrl, readVault: opts.readVault, hostedBase: opts.hostedBase });
@@ -142,6 +149,7 @@ export function liveAggregator(market: string, source: string, opts: LiveOptions
     fetchOpenQuote: (req, url, signal) => requestQuoteSafe(req, url, signal, { timeoutMs: Math.min(timeoutMs, OPEN_MAKER_LIMITS.timeoutMs) }),
     checkOpenQuote: opts.checkOpenQuote,
     maxOpenPerRequest: OPEN_MAKER_LIMITS.maxOpenPerRequest,
+    maxHostedPerRequest: OPEN_MAKER_LIMITS.maxHostedPerRequest,
     cooldownMs: OPEN_MAKER_LIMITS.cooldownMs,
     maxCooldownMs: OPEN_MAKER_LIMITS.maxCooldownMs,
   });

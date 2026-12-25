@@ -24,12 +24,16 @@ export const isAccount = (a: unknown): a is string => typeof a === "string" && (
 
 export interface GrantConfig {
   usdc: number;
+  /** most grants a day, whatever the treasury holds */
   perDay: number;
+  /** a day's grants spend at most this share of what the treasury holds above the reserve */
+  share: number;
   /** what the treasury keeps for the faucet: under it, no grant */
   reserveUsdc: number;
 }
-/** The faucet's 100 USDC is the bond; this is what the maker works with. 10 a day = 2,000 USDC at most. */
-export const DEFAULT_GRANT: GrantConfig = { usdc: 200, perDay: 10, reserveUsdc: 10_000 };
+/** The faucet's 100 USDC is the bond; this is what the maker works with. Accounts are free to create, so only the day's
+ *  total protects the treasury (DECISIONS E26): 75 a day is what its automatic refill can bring back. */
+export const DEFAULT_GRANT: GrantConfig = { usdc: 200, perDay: 75, share: 0.5, reserveUsdc: 10_000 };
 
 export interface GrantStore {
   get(address: string): Promise<{ at: number; tx: string | null } | null>;
@@ -61,7 +65,7 @@ export class PgGrantStore implements GrantStore {
   }
 }
 
-/** One grant per account, ever; a few a day; never the faucet's reserve. One at a time, so the caps can't be raced. */
+/** One grant per account, ever; a day's cap that shrinks with the treasury; never the faucet's reserve. One at a time, so the caps can't be raced. */
 export class MakerGrant {
   readonly cfg: GrantConfig;
   private store: GrantStore;
@@ -86,8 +90,11 @@ export class MakerGrant {
     const day = now - (now % 86_400);
     // a grant is recorded before it is sent. A send that failed or was never confirmed isn't retried: it may have gone through
     if (await this.store.get(address)) throw new HttpError(429, { error: "already_granted", detail: "one grant of working capital per account" });
-    if ((await this.store.startedSince(day)) >= this.cfg.perDay) throw new HttpError(429, { error: "daily_cap", detail: `${this.cfg.perDay} grants a day`, retry_at: new Date((day + 86_400) * 1000).toISOString() });
-    if ((await this.treasuryUsdc()) - this.cfg.usdc < this.cfg.reserveUsdc) throw new HttpError(429, { error: "treasury_low", detail: "the treasury keeps what is left for the faucet" });
+    const [today, left] = await Promise.all([this.store.startedSince(day), this.treasuryUsdc()]);
+    if (left - this.cfg.usdc < this.cfg.reserveUsdc) throw new HttpError(429, { error: "treasury_low", detail: "the treasury keeps what is left for the faucet" });
+    // from what the day started with, so the cap doesn't fall with each grant; at least one while there is money above the reserve
+    const cap = Math.min(this.cfg.perDay, Math.max(1, Math.floor(((left + today * this.cfg.usdc - this.cfg.reserveUsdc) * this.cfg.share) / this.cfg.usdc)));
+    if (today >= cap) throw new HttpError(429, { error: "daily_cap", detail: `${cap} grants today`, retry_at: new Date((day + 86_400) * 1000).toISOString() });
     await this.store.save(address, now, null);
     const tx = await this.send(address, this.cfg.usdc);
     await this.store.save(address, now, tx);
@@ -219,7 +226,7 @@ export function createHosted(d: HostedDeps) {
         asked: log.filter((r) => r.quotes.some((q) => q.maker === id) || r.dropped.some((x) => x.maker === id && x.kind !== "cooling_down")).length,
         quoted: log.filter((r) => r.quotes.some((q) => q.maker === id)).length,
         won: log.filter((r) => r.winner === id).length,
-        note: "RFQs of the public gateway. Each one asks at most 4 self-registered makers, picked at random.",
+        note: "RFQs of the public gateway. Each one asks at most 4 hosted makers, picked at random.",
       },
     };
   }

@@ -10,7 +10,8 @@
 //   - redirects (307/308 only, at most 2) are checked the same way;
 //   - 1.5 s for the whole exchange, 16 KiB response cap, JSON only.
 // The aggregator adds a cooldown that doubles on each failure and asks at most
-// `maxOpenPerRequest` of them per RFQ. Every quote is still verified against
+// `maxOpenPerRequest` of them per RFQ, plus `maxHostedPerRequest` of those whose
+// program we host. Every quote is still verified against
 // the key read from the contract (`maker_key`), like the team's own makers.
 import { lookup } from "node:dns/promises";
 import { request } from "node:https";
@@ -26,16 +27,17 @@ export const OPEN_MAKER_LIMITS = {
   timeoutMs: 1500,
   maxBytes: 16 * 1024,
   maxRedirects: 2,
-  /** self-registered makers asked per RFQ (the team's makers are always asked) */
+  /** self-registered makers asked per RFQ (the team's makers are always asked), and hosted ones, in their own places */
   maxOpenPerRequest: 4,
+  maxHostedPerRequest: 4,
   /** base cooldown after a failure; doubles per consecutive failure */
   cooldownMs: 30_000,
   maxCooldownMs: 15 * 60_000,
   /** URLs longer than the contract allows are refused anyway */
   maxUrlLength: 128,
-  /** discovery: on-chain vault reads per refresh (candidates, best indexer-reported vault first) */
+  /** discovery: on-chain vault reads per refresh (candidates, best indexer-reported vault first), for each of the two groups */
   maxReads: 25,
-  /** discovery: self-registered makers kept per refresh, ranked by on-chain free vault */
+  /** discovery: self-registered makers kept per refresh, ranked by on-chain free vault, for each of the two groups */
   maxTracked: 20,
   /** a vault under both can't back the smallest quote (10 XLM: a put needs ~1 USDC, a covered call 10 XLM) */
   minBackingUsdc: 10_000_000n,
@@ -274,6 +276,8 @@ export interface OpenListEntry {
   /** the indexer's vault balances (from maker_funds events): only orders which vaults are read on-chain */
   usdc?: bigint;
   xlm?: bigint;
+  /** the indexer's copy of the URL: only decides whose places the maker competes for */
+  url?: string;
 }
 
 export type VaultReader = (address: string) => Promise<{ usdc: bigint; xlm: bigint }>;
@@ -285,9 +289,9 @@ export interface OpenMakerSourceOptions {
   readUrl: UrlReader;
   /** the maker's free vault on-chain; omitted = no vault filter or ranking (tests, tools) */
   readVault?: VaultReader;
-  /** on-chain vault reads per refresh */
+  /** on-chain vault reads per refresh and group */
   maxReads?: number;
-  /** never more than this many self-registered makers are tracked */
+  /** never more than this many self-registered makers are tracked in each group */
   maxTracked?: number;
   /** base URL of the hosted-maker service: makers whose on-chain URL is under it are labelled as hosted */
   hostedBase?: string;
@@ -308,13 +312,20 @@ export const chainVaultReader = (market: string, source: string, tokens: { usdc:
  * Crowding: at most `maxReads` vaults are read on-chain per refresh (the
  * indexer's event-derived balances pick which), makers whose vault can't back
  * the smallest quote are skipped, and the `maxTracked` richest free vaults are
- * kept. Empty sybil registrations therefore can't push funded makers out.
+ * kept. Empty sybil registrations therefore can't push funded makers out, and
+ * hosted makers are ranked apart, so they can't push out those who run their own.
  */
 export async function loadOpenMakers(o: OpenMakerSourceOptions): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
+  const all = await o.list();
+  const isHosted = (x: OpenListEntry) => openMakerLabel(x.address, x.url ?? "", o.hostedBase).hosted;
+  const [own, hosted] = await Promise.all([all.filter((x) => !isHosted(x)), all.filter(isHosted)].map((list) => loadGroup(o, list)));
+  return { makers: [...own.makers, ...hosted.makers], skipped: [...own.skipped, ...hosted.skipped] };
+}
+
+async function loadGroup(o: OpenMakerSourceOptions, all: OpenListEntry[]): Promise<{ makers: Maker[]; skipped: { address: string; reason: string }[] }> {
   const L = OPEN_MAKER_LIMITS;
   const maxTracked = o.maxTracked ?? L.maxTracked;
   const skipped: { address: string; reason: string }[] = [];
-  const all = await o.list();
   const byHint = (a: OpenListEntry, b: OpenListEntry) =>
     (b.usdc ?? 0n) > (a.usdc ?? 0n) ? 1 : (b.usdc ?? 0n) < (a.usdc ?? 0n) ? -1
     : (b.xlm ?? 0n) > (a.xlm ?? 0n) ? 1 : (b.xlm ?? 0n) < (a.xlm ?? 0n) ? -1 : a.address < b.address ? -1 : 1;
@@ -379,7 +390,7 @@ export const indexerOpenList = (indexerUrl: string, f: typeof fetch = fetch) => 
   };
   return (j.makers ?? [])
     .filter((m: any) => typeof m?.address === "string" && /^[GC][A-Z2-7]{55}$/.test(m.address))
-    .map((m: any) => ({ address: m.address, usdc: amount(m.vault_usdc), xlm: amount(m.vault_xlm) }));
+    .map((m: any) => ({ address: m.address, usdc: amount(m.vault_usdc), xlm: amount(m.vault_xlm), ...(typeof m.rfq_url === "string" ? { url: m.rfq_url } : {}) }));
 };
 
 // ------------------------------------------------------------------ backing
