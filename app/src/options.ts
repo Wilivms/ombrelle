@@ -38,14 +38,19 @@ export const LABEL: Record<Strategy, { name: string; option: string }> = {
 
 /** Makers stop quoting 10 minutes before expiry. */
 export const TRADING_STOPS = 15 * 60;
-/** The dates to browse: those with a full ladder. The agent also lists single puts on the dates people ask it for;
- *  only the ladders have calls, which tells them apart. */
-export const expiries = (series: Series[], asset: Asset, now: number) =>
-  [
-    ...new Set(
-      series.filter((s) => s.asset === asset && s.kind === "call" && s.expiry - now > TRADING_STOPS).map((s) => s.expiry),
-    ),
-  ].sort((a, b) => a - b);
+/** Below this many strikes a date isn't a board: the agent lists single puts on the exact date a user asked for. */
+const MIN_STRIKES = 3;
+/** The dates to choose from. On BTC the makers publish puts only, so what counts is the number of strikes, whatever their kind. */
+export const expiries = (series: Series[], asset: Asset, now: number) => {
+  const strikes = new Map<number, Set<number>>();
+  for (const s of series)
+    if (s.asset === asset && s.expiry - now > TRADING_STOPS)
+      strikes.set(s.expiry, (strikes.get(s.expiry) ?? new Set()).add(s.strike));
+  return [...strikes]
+    .filter(([, k]) => k.size >= MIN_STRIKES)
+    .map(([x]) => x)
+    .sort((a, b) => a - b);
+};
 
 export const strikesFor = (series: Series[], asset: Asset, strategy: Strategy, expiry: number) =>
   series

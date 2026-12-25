@@ -254,7 +254,9 @@ test("spread keeps the first and last dates", () => {
 
 test("a date the agent listed for one person is not offered to browse", () => {
   const at = 1_800_000_000;
-  const row = (id: number, kind: "put" | "call", expiry: number) => ({ id, asset: "XLM", kind, strike: 0.1, expiry }) as Series;
-  const list = [row(1, "put", at + 90_000), row(2, "call", at + 90_000), row(3, "put", at + 180_000)];
+  const row = (asset: "XLM" | "BTC", strike: number, expiry: number) => ({ id: 0, asset, kind: "put", strike, expiry }) as Series;
+  const board = (asset: "XLM" | "BTC", expiry: number) => [1, 2, 3].map((k) => row(asset, k, expiry));
+  const list = [...board("XLM", at + 90_000), row("XLM", 1, at + 180_000), ...board("BTC", at + 90_000)];
+  assert.deepEqual(expiries(list, "BTC", at), [at + 90_000], "BTC has puts only: its dates must still show");
   assert.deepEqual(expiries(list, "XLM", at), [at + 90_000]);
 });
