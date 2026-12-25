@@ -1,6 +1,17 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-24 23:58 UTC (hosted makers live; late-settlement guard written, not on testnet). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 02:25 UTC (room for a crowd of makers; guard upgrade approved, planned after 10:00 UTC). Deadline: 2026-12-29 20:00 UTC._
+
+## Room for a crowd of makers (2026-12-25, 01:20–02:25 UTC)
+**Deployed:** mm-mistral and indexer on `a7d8f33` (01:23 UTC), gateway on `99dff9e` (02:21 UTC). Contracts untouched.
+
+- **Mistral's XLM surface** answered 502 (19 s of work, the gateway gives up at 10): now 200 in 0.5–0.7 s, same prices. 14 live RFQs: it won 6 and lost 8.
+- **Working capital:** a day's grants spend at most half of what the treasury holds above its 10,000 USDC reserve, at most 75 (65 a day at 36,000 USDC; it was 10). DECISIONS E26.
+- **Fair places:** an RFQ asks 4 outside makers and 4 hosted ones, and discovery ranks the two groups apart.
+- **Load, private network:** 20 hosted makers, 20 RFQs in parallel, 2,000 in all: p95 423 ms, max 1,757 ms, every RFQ quoted. The code before lost 193 of 200.
+- **After the gateway's deploy:** one request got the proxy's 502 at the second of the switch, then 100 of 100 polls and 14 of 14 RFQs answered 200.
+- **Tests:** 512; CI green on `99dff9e`; date sweep of the shared, gateway and indexer suites 25 Dec → 28 Feb: 66 of 66 days.
+- **Next:** 25 Dec 08:06 UTC position 91; after 10:00 UTC the guard upgrade approved by Wiliams (32 XLM simulated, stop above 200); 26 Dec after 08:00 UTC check both settlements on the new guard.
 
 ## Makers from one sentence, live; late settlement waiting for approval (2026-12-24, 23:38–23:58 UTC)
 **Deployed:** agent and the three makers on `e365c31`; indexer, gateway and the new `ombrelle-mm-hosted` (startup-20-512, `https://huge-meet-dinosaur.eur-1.aiven.app`) on `1111992`. Keeper stays at `24e6290`, mm-open at `162f699`. Contracts untouched.
@@ -12,7 +23,7 @@ _Last update: 2026-12-24 23:58 UTC (hosted makers live; late-settlement guard wr
   - final balance 288.5014295 USDC = 300 received − 11.50 locked until 25 Dec 08:00 + 0.0014295 premium. **The 11.50 is still to be claimed after that expiry.**
 - **`HOSTED_MASTER_SECRET`** is in `.env.aiven` on this Mac and on Aiven only. Losing it changes every hosted maker's quote key, so each owner would have to join again.
 - **Mistral** now prices XLM from real past returns (E25).
-- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. It needs Wiliams' approval, after the 25 December settlement is paid. Full drill on a private network passed on 25 Dec at 00:22 UTC (14 of 14 steps, 48 min, `scripts/drill-local.sh`): the guard testnet runs leaves an unrecorded expiry stuck; after the in-place upgrade (market state identical) it settles, flagged late, on the exact Chainlink round in force at expiry (26 s before it), and both sides are paid; a normal cycle then settles by the normal rule; after rolling back, the old guard still reads the late settlement. The drill's guard uses short delays; the 48 h delay itself is covered by the contract tests.
+- **Oracle guard, late settlement** (DECISIONS E23): on main, **not on testnet**. Approved by Wiliams on 25 Dec, to be done after the 25 December settlement is paid. Full drill on a private network passed on 25 Dec at 00:22 UTC (14 of 14 steps, 48 min, `scripts/drill-local.sh`): the guard testnet runs leaves an unrecorded expiry stuck; after the in-place upgrade (market state identical) it settles, flagged late, on the exact Chainlink round in force at expiry (26 s before it), and both sides are paid; a normal cycle then settles by the normal rule; after rolling back, the old guard still reads the late settlement. The drill's guard uses short delays; the 48 h delay itself is covered by the contract tests.
 - **Date sweep** 24 Dec → 28 Feb: passed. Two runs of 24 Dec failed at a time already past: `faketime` set to the past makes Python crawl on macOS. The script now skips past times, and one test freezes its clock.
 
 ## A write the agent lost, repaired before its restart (2026-12-24, 19:42–19:50 UTC)
