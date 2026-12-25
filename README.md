@@ -1,6 +1,6 @@
 # Ombrelle: shade for your XLM
 
-[![tests](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml) · **[ombrelle.vercel.app](https://ombrelle.vercel.app)** · Stellar testnet · Stellar Hacks: Full Orbit, category **Wild**
+[![tests](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml) [![live site](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml) · **[ombrelle.vercel.app](https://ombrelle.vercel.app)** · Stellar testnet · Stellar Hacks: Full Orbit, category **Wild**
 
 **An options venue on Stellar where market makers compete to price every trade, and an agent can keep you covered from one sentence.**
 
@@ -71,7 +71,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 |---|---|---|
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
-| **Someone with a view on the price** | Buys a call spread | A gain if XLM or BTC rises, with a known maximum loss |
+| **Someone with a view on the price** | Buys a call spread | A gain if XLM rises, with a known maximum loss |
 | **A market maker** | Joins by itself with a 100 USDC bond (plus working capital) and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
@@ -92,16 +92,18 @@ We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, wi
 **Why Protect buys one put to the date.** Over 70 days, fourteen rolled 5-day puts kept the first day's floor in 23 % of the falls beyond 10 %; one put to the date always keeps it, premium aside, and cost 13.7 % on average against 24.3 %. It is cover against a crash, not a way to earn: in those falls the median result was −24.0 % with the put against −26.2 % without, and the worst −46.4 % against −68.5 % ([replay](docs/replay.md#why-protect-buys-one-put-to-the-date-not-a-new-one-every-week)).
 
 ## What is different here
-Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 22 December 2026:
+Options on XLM already exist on Stellar testnet, and we are not the first. This is how they compare, from their public READMEs on 25 December 2026:
 
-| | [Lusty](https://github.com/utkurock/Lusty) | [Writ](https://github.com/caxtonacollins/writ) | **Ombrelle** |
-|---|---|---|---|
-| What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | **Buy puts and spreads, sell covered calls** |
-| Where the price comes from | One quote engine | Asks posted by writers on an order book | **Several makers answer each request; the best signed price wins** |
-| If nobody has posted an offer | The engine quotes | Wait for a writer | **The reference maker quotes** |
-| Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
-| Automation | – | – | **An agent with limits enforced by the user's account** |
-| Underlyings | XLM, BTC | XLM | XLM, BTC |
+| | [Lusty](https://github.com/utkurock/Lusty) | [Writ](https://github.com/caxtonacollins/writ) | [Kairos](https://github.com/Teolhyn/kairos) | **Ombrelle** |
+|---|---|---|---|---|
+| What a user can do | Sell covered calls and puts | Write, buy and trade calls and puts | Trade options and spreads, deposit in vaults | **Buy puts and spreads, sell covered calls, open a maker** |
+| Where the price comes from | One quote engine | Asks posted by writers on an order book | On-chain order book, quote requests, vault auctions | **Several makers answer each request; the best signed price wins** |
+| Who quotes today | The engine | Writers | One demo market maker | **Three makers with their own models and vaults (ours), plus any maker a visitor opens** |
+| Settlement price | Reflector | Reflector, cross-checked by RedStone | Reflector | **Median of Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
+| Automation | – | – | Vaults that sell options every round | **An agent with limits enforced by the user's account** |
+| Underlyings | XLM, BTC | XLM | **XLM, BTC, ETH, SOL, XRP** | XLM, BTC |
+
+Kairos covers more assets and has an order book, which we don't. What we add is competition between makers on each request, a settlement price that doesn't rest on one oracle, and two ways in for people who don't know options: a sentence to be protected, a sentence to become a maker. [Flint](https://github.com/moudybk1/flint) takes another road: options on tokenised assets, with no expiry.
 
 ## Built on what Stellar shipped in 2026
 | New this year | What it does here |
@@ -390,7 +392,7 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-512 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml).
+513 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -398,7 +400,7 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 223 |
-| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 21 |
+| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 22 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 124 |
 
 - 3 of the 223, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.

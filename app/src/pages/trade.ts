@@ -6,6 +6,7 @@ import {
   expiries,
   INSTRUMENT,
   LABEL,
+  STRATEGIES,
   makerIndex,
   MAKERS,
   readOffers,
@@ -63,7 +64,7 @@ function toIdle(error?: string) {
 }
 /** Keep the ticket on something listed. */
 function settle() {
-  if (t.asset === "BTC") t.strategy = "protect"; // calls need the coin itself as collateral: XLM only
+  if (!STRATEGIES[t.asset].includes(t.strategy)) t.strategy = STRATEGIES[t.asset][0];
   const dates = expiries(live.series, t.asset, Date.now() / 1000);
   if (!dates.includes(t.expiry)) t.expiry = dates[Math.min(2, dates.length - 1)];
   const s = current();
@@ -441,9 +442,7 @@ export function drawTrade() {
       drawTrade();
     },
   );
-  const strategies: [Strategy, string][] = (t.asset === "BTC" ? ["protect" as const] : (["protect", "earn", "bet"] as const)).map(
-    (s) => [s, LABEL[s].name],
-  );
+  const strategies: [Strategy, string][] = STRATEGIES[t.asset].map((s) => [s, LABEL[s].name]);
   segmented($("#tStrat"), strategies, t.strategy, (v) => {
     if (signing()) return drawTrade();
     Object.assign(t, { strategy: v, strike: 0 });

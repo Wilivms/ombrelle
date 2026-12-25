@@ -6,6 +6,7 @@
     "dev": "vite",
     "typecheck": "tsc",
     "test": "node --test 'test/*.test.ts'",
+    "check:live": "node test/live.check.ts",
     "build": "tsc && vite build",
     "preview": "vite preview"
   },

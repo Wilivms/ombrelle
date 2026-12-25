@@ -2,7 +2,7 @@
 import { get } from "./api.ts";
 import { CUSTODIAN_ACCOUNT, DEMO_ACCOUNT } from "./config.ts";
 import type { Asset } from "./format.ts";
-import { MAKERS, openMakerName, payoffAt, readPositions, soldBack, type Position, type Series } from "./options.ts";
+import { MAKERS, openMakerName, payoffAt, readPositions, readSurfaces, soldBack, type Position, type Series } from "./options.ts";
 
 export interface Fixing {
   asset: Asset;
@@ -77,30 +77,10 @@ async function loadPrices() {
       surface: await get(`/api/makers/${m.id}/surface?asset=${asset}`).catch(() => null),
     })),
   );
-  const byId = new Map<number, Series>();
-  for (const { i, asset, surface } of await Promise.all(asked)) {
-    if (!surface) continue; // that maker is offline: the others still quote
-    live.spot[asset] = Number(surface.spot);
-    for (const s of surface.series) {
-      let row = byId.get(s.series);
-      if (!row) {
-        row = {
-          id: s.series,
-          asset,
-          kind: s.kind,
-          strike: Number(s.strike),
-          expiry: s.expiry,
-          delta: s.delta,
-          vol: s.vol,
-          quotes: MAKERS.map(() => ({ bid: 0, ask: 0 })),
-        };
-        byId.set(s.series, row);
-      }
-      row.quotes[i] = { bid: Number(s.bid ?? 0), ask: Number(s.ask ?? 0) };
-    }
-  }
-  if (!byId.size) throw new Error("No maker is quoting right now.");
-  live.series = [...byId.values()];
+  const { series, spot } = readSurfaces(await Promise.all(asked));
+  if (!series.length) throw new Error("No maker is quoting right now.");
+  Object.assign(live.spot, spot);
+  live.series = series;
 }
 
 /** Early exits, kept from the last good answer: without them a trade sold back would look open. */

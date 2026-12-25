@@ -1,0 +1,17 @@
+name: live site
+# The unit tests can't see a live service that changed. Once a day, after the 08:00 UTC settlement,
+# read the site's real data through the site's own code: dates, prices, signed quotes, the day's settlements.
+on:
+  schedule: [{ cron: "23 9 * * *" }]
+  workflow_dispatch:
+permissions: { contents: read }
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: app } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: npm run check:live

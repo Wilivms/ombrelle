@@ -11,6 +11,8 @@ import {
   readOffers,
   readPositions,
   readSize,
+  readSurfaces,
+  STRATEGIES,
   withBudget,
   result,
   soldBack,
@@ -259,4 +261,21 @@ test("a date the agent listed for one person is not offered to browse", () => {
   const list = [...board("XLM", at + 90_000), row("XLM", 1, at + 180_000), ...board("BTC", at + 90_000)];
   assert.deepEqual(expiries(list, "BTC", at), [at + 90_000], "BTC has puts only: its dates must still show");
   assert.deepEqual(expiries(list, "XLM", at), [at + 90_000]);
+});
+
+test("the makers' real price lists fill the Trade page: puts and calls on XLM, puts only on BTC", () => {
+  const at = 1_800_000_000;
+  const row = (series: number, kind: string, strike: number) => ({ series, kind, strike, expiry: at + 90_000, vol: 0.6, delta: 0, bid: null, ask: "0.0010000" }); // prettier-ignore
+  const surface = (spot: string, kinds: string[]) => ({ spot, series: kinds.flatMap((k, i) => [9, 10, 11].map((x) => row(i * 100 + x, k, x))) }); // prettier-ignore
+  const board = (asset: "XLM" | "BTC", kinds: string[]) => readSurfaces([{ i: 0, asset, surface: surface("10", kinds) }, { i: 1, asset, surface: null }]); // prettier-ignore
+  for (const [asset, kinds] of [
+    ["XLM", ["put", "call"]],
+    ["BTC", ["put"]],
+  ] as const) {
+    const { series, spot } = board(asset, [...kinds]);
+    const dates = expiries(series, asset, at);
+    assert.equal(dates.length, 1, asset);
+    for (const strategy of STRATEGIES[asset].filter((x) => x !== "earn"))
+      assert.ok(defaultStrike(strikesFor(series, asset, strategy, dates[0]), strategy, spot[asset]!), `${asset} ${strategy}`);
+  }
 });

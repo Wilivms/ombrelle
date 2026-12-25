@@ -36,6 +36,34 @@ export const LABEL: Record<Strategy, { name: string; option: string }> = {
   bet: { name: "Bet up", option: "call spread" },
 };
 
+/** What each asset can be traded for. A call locks the coin itself, and there is no BTC to lock: puts only. */
+export const STRATEGIES: Record<Asset, Strategy[]> = { XLM: ["protect", "earn", "bet"], BTC: ["protect"] };
+
+/** The makers' price lists (GET /api/makers/:id/surface), as one board. `surface` is null for a maker that didn't answer. */
+export function readSurfaces(answers: { i: number; asset: Asset; surface: any }[]) {
+  const byId = new Map<number, Series>();
+  const spot: Partial<Record<Asset, number>> = {};
+  for (const { i, asset, surface } of answers) {
+    if (!surface) continue; // that maker is offline: the others still quote
+    spot[asset] = Number(surface.spot);
+    for (const s of surface.series) {
+      const row: Series = byId.get(s.series) ?? {
+        id: s.series,
+        asset,
+        kind: s.kind,
+        strike: Number(s.strike),
+        expiry: s.expiry,
+        delta: s.delta,
+        vol: s.vol,
+        quotes: MAKERS.map(() => ({ bid: 0, ask: 0 })),
+      };
+      row.quotes[i] = { bid: Number(s.bid ?? 0), ask: Number(s.ask ?? 0) };
+      byId.set(row.id, row);
+    }
+  }
+  return { series: [...byId.values()], spot };
+}
+
 /** Makers stop quoting 10 minutes before expiry. */
 export const TRADING_STOPS = 15 * 60;
 /** Below this many strikes a date isn't a board: the agent lists single puts on the exact date a user asked for. */

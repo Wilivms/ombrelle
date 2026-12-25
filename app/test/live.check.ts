@@ -1,0 +1,94 @@
+/**
+ * Does the live site have something to show and to trade, right now? The unit tests run on made-up prices; this reads the
+ * real ones through the page's own code, so a change on either side that empties a page fails here.
+ *   node test/live.check.ts        (read-only: it asks for quotes and buys nothing)
+ */
+import type { Asset } from "../src/format.ts";
+import {
+  bestPrice,
+  defaultStrike,
+  expiries,
+  INSTRUMENT,
+  MAKERS,
+  readOffers,
+  readSurfaces,
+  STRATEGIES,
+  strikesFor,
+  upperLeg,
+  type Ask,
+} from "../src/options.ts";
+
+const SITE = process.env.SITE_URL ?? "https://ombrelle.vercel.app";
+const GATEWAY = process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app";
+const DAY = 86_400;
+const now = Date.now() / 1000;
+
+let failed = 0;
+const check = (ok: boolean, text: string) => {
+  if (!ok) failed++;
+  console.log(`${ok ? "ok  " : "FAIL"}  ${text}`);
+};
+async function get(path: string, body?: unknown): Promise<any> {
+  const init = body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {};
+  for (let tries = 0; ; tries++) {
+    try {
+      const r = await fetch(GATEWAY + path, { ...init, signal: AbortSignal.timeout(20_000) });
+      if (r.ok || tries === 2) return r.ok ? await r.json() : null;
+    } catch {
+      if (tries === 2) return null;
+    }
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+}
+
+const html = await fetch(SITE, { signal: AbortSignal.timeout(20_000) }).then((r) => r.text());
+const script = html.match(/\/assets\/index[^"]*\.js/)?.[0];
+check(!!script && (await fetch(SITE + script)).ok, "the site and its script load");
+
+const status = await get("/api/status");
+check(status?.ok === true && status?.services_ok === true, `every service is up, makers online: ${status?.makers_online}`);
+
+const assets: Asset[] = ["XLM", "BTC"];
+const asked = MAKERS.flatMap((m, i) =>
+  assets.map(async (asset) => ({ i, asset, surface: await get(`/api/makers/${m.id}/surface?asset=${asset}`) })),
+);
+const { series, spot } = readSurfaces(await Promise.all(asked));
+
+for (const asset of assets) {
+  const dates = expiries(series, asset, now);
+  check(dates.length >= 5, `${asset}: ${dates.length} dates on the Trade page`);
+  check(dates.length > 0 && dates[0] - now < 2 * DAY, `${asset}: the first date is within two days`);
+  for (const strategy of STRATEGIES[asset]) {
+    const name = `${asset} ${strategy}`;
+    const empty = dates.filter((x) => !defaultStrike(strikesFor(series, asset, strategy, x), strategy, spot[asset]!));
+    check(!empty.length, `${name}: every date has a price${empty.length ? `, except ${empty.length}` : ""}`);
+
+    // the trade the page opens on, asked for real
+    const chain = strikesFor(series, asset, strategy, dates[Math.min(2, dates.length - 1)]);
+    const s = chain.find((x) => x.strike === defaultStrike(chain, strategy, spot[asset]!));
+    if (!s || !bestPrice(chain, s, strategy)) {
+      check(false, `${name}: nothing to ask a quote for`);
+      continue;
+    }
+    const up = strategy === "bet" ? upperLeg(chain, s.strike) : undefined;
+    const ask: Ask = {
+      instrument: { type: INSTRUMENT[strategy], legs: up ? [s.id, up.id] : [s.id] },
+      side: strategy === "earn" ? "sell" : "buy",
+      size: asset === "XLM" ? "1000" : "0.002",
+      worth: up ? up.strike - s.strike : s.strike,
+    };
+    const offers = readOffers(await get("/api/rfq", ask), ask);
+    check(offers.length > 0, `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}`);
+  }
+}
+
+// expiries are at 08:00 UTC; from 09:00 the day's one must be settled
+const last = Math.floor((now - 9 * 3600) / DAY) * DAY + 8 * 3600;
+const settlements = (await get("/api/indexer/settlements?limit=60"))?.settlements ?? [];
+for (const asset of assets) {
+  const done = settlements.find((s: any) => s.asset === asset && s.expiry >= last);
+  check(!!done, `${asset}: the ${new Date(last * 1000).toISOString().slice(0, 10)} expiry is settled`);
+}
+
+console.log(failed ? `\n${failed} failed` : "\nThe site has something to show and to trade");
+process.exit(failed ? 1 : 0);
