@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-25 14:20 UTC (our own checks are out of the public stats; oracle guard with the late settlement rule live since 10:16 UTC). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-25 14:40 UTC (our own checks are out of the public stats; oracle guard with the late settlement rule live since 10:16 UTC). Deadline: 2026-12-29 20:00 UTC._
 
 ## Our own checks are out of the public stats (2026-12-25, 14:16 UTC, DECISIONS E28)
 Our own checks are excluded from the public counts and still visible on-chain.
@@ -9,7 +9,10 @@ Our own checks are excluded from the public counts and still visible on-chain.
 - **Live `/stats`, before → after:** fills 74 → 21, premium 73.1352408 → 36.0386891 USDC, traders 38 → 1; self-registered makers' fills 9 → 0; hosted makers 1 → 0 (the one running is Wiliams's own test, not stopped). Open interest, open positions and collateral unchanged.
 - **New field** `fills_by` (`agent_demo` 21, `others` 0) in `/stats` (`docs/api.md`).
 - **From position 100 on**, a buyer counts by default; the rule for our checks is in `AGENTS.md`, and the check scripts print the entry to add.
-- **Deployed:** indexer on `2d6dca4`. CI green; date sweep of the changed suites 25 Dec → 28 Feb: 66 of 66 days. The gateway was not redeployed: its `/api/status` still says one hosted maker listed.
+- **Deployed:** indexer on `2d6dca4`. CI green; date sweep of the changed suites 25 Dec → 28 Feb: 66 of 66 days.
+- **Gateway** on `0ae273a` (14:36 UTC, only its copy of the list changed): `/api/status` hosted makers 1 → 0, Wiliams's maker `ours: true`, still live under the same rules version and still quoting a covered call next to our three makers.
+- **`fills_by`, `test_takers` and `/positions` feed the site's ledger page** (`c79d148`): keep those fields as they are.
+- **Next:** two friends of the team will trade on their own accounts. They count as users and go in no test list. Once they have (positions from 100 on, `fills_by.others` above 0), change the README line "All trades so far are ours" and say that they are friends of the team.
 
 ## Late flag in the indexer; a BTC put for the first settlements on the new guard (2026-12-25, from 11:10 UTC)
 - **Bought** through the public gateway with a fresh wallet: 0.001 BTC put, series 633, strike 54,000 (spot 50,208), expiry 26 Dec 08:00 UTC, 3.9031449 USDC from Sirocco [`a66c6516…`](https://stellar.expert/explorer/testnet/tx/a66c651682527f00738bc898a13b670711a174da80b10ed2f92fe5912d51442b). Without it no BTC position expired that day. Holder `GAK5WO44…HIZCZ`.
