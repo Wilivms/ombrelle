@@ -6,7 +6,7 @@ import { loadPolicies, loadPositions, type Policy } from "../store.ts";
 import type { Balances, Progress, Wallet } from "./types.ts";
 
 const KEY = "ombrelle.wallet";
-type Saved = { kind: "passkey" } | { kind: "classic"; address: string; module: string };
+type Saved = { kind: "passkey" } | { kind: "instant" } | { kind: "classic"; address: string; module: string };
 
 export const session = {
   wallet: null as Wallet | null,
@@ -82,7 +82,9 @@ export async function restoreSession(triesLeft = 5) {
     const w =
       s.kind === "passkey"
         ? await (await import("./passkey.ts")).restore()
-        : (await import("./classic.ts")).restore(s.address, s.module);
+        : s.kind === "instant"
+          ? (await import("./instant.ts")).restore()
+          : (await import("./classic.ts")).restore(s.address, s.module);
     if (w) await adopt(w);
     else save(null);
   } catch (e) {
@@ -91,10 +93,15 @@ export async function restoreSession(triesLeft = 5) {
   }
 }
 
-export type Method = "create" | "signin" | "classic";
+export type Method = "instant" | "create" | "signin" | "classic";
 /** Connect, then make sure the account has something to trade with. */
 export async function connect(method: Method, progress: Progress) {
-  if (method === "classic") {
+  if (method === "instant") {
+    progress("Creating your test account");
+    const wallet = (await import("./instant.ts")).create();
+    save({ kind: "instant" });
+    await adopt(wallet);
+  } else if (method === "classic") {
     const classic = await import("./classic.ts");
     progress("Choose your wallet");
     const { wallet, module } = await classic.connect();

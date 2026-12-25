@@ -14,7 +14,7 @@ export const invocation = (contract: string, fn: string, args: xdr.ScVal[]) =>
   );
 
 /** The contract said no. Anything else that goes wrong is the network. */
-class SimulationError extends Error {}
+export class SimulationError extends Error {}
 
 async function simulate(func: xdr.HostFunction) {
   const tx = new TransactionBuilder(new Account(NOBODY, "0"), { fee: "100", networkPassphrase: PASSPHRASE })
@@ -26,8 +26,9 @@ async function simulate(func: xdr.HostFunction) {
   return sim;
 }
 /** Read-only call. */
-export const read = async (contract: string, fn: string, args: xdr.ScVal[]) =>
-  scValToNative((await simulate(invocation(contract, fn, args))).result!.retval);
+export const readRaw = async (contract: string, fn: string, args: xdr.ScVal[]) =>
+  (await simulate(invocation(contract, fn, args))).result!.retval;
+export const read = async (contract: string, fn: string, args: xdr.ScVal[]) => scValToNative(await readRaw(contract, fn, args));
 
 /** What has to be signed for this call. (The kit's own builder can't carry testnet's current fees: they overflow a uint32.) */
 export async function authFor(func: xdr.HostFunction): Promise<Prepared> {

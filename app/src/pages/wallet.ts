@@ -32,8 +32,9 @@ const failure = (text?: string) => (text ? `<p class="err" role="alert">${esc(te
 
 function drawChoice(error?: string) {
   $("#dlgBody").innerHTML =
-    `<h3 id="dt" style="font-size:23px">Choose a wallet</h3><p class="mute" style="margin:8px 0 14px">This is testnet. You get 20 XLM and 100 test USDC, once a day.</p>${failure(error)}
-<button class="btn" data-do="create">Create an account with a passkey</button>
+    `<h3 id="dt" style="font-size:23px">Choose an account</h3><p class="mute" style="margin:8px 0 14px">This is testnet. You get 20 XLM and 100 test USDC, once a day. The test account opens in one click and stays in this browser; the AI agent needs a passkey.</p>${failure(error)}
+<button class="btn" data-do="instant">Try it now with a test account</button>
+<button class="btn ghost" data-do="create">Create an account with a passkey</button>
 <button class="btn ghost" data-do="signin">I already have a passkey here</button>
 <button class="btn ghost" data-do="classic">Varial (Freighter), xBull, Albedo or Lobstr</button>${quiet("close", "Cancel")}`;
 }
@@ -43,7 +44,7 @@ function drawAccount(error?: string, note?: string) {
   const b = session.balances;
   $("#dlgBody").innerHTML =
     `<h3 id="dt" style="font-size:23px">Your account</h3><p class="addr mute" style="margin:8px 0 14px">${link(contractUrl(w.address), w.address)}</p>
-<dl class="kv"><div><dt>USDC</dt><dd>${b ? usd(b.USDC) : "…"}</dd></div><div><dt>XLM</dt><dd>${b ? num(b.XLM) : "…"}</dd></div><div><dt>Network fees</dt><dd>${w.kind === "passkey" ? "paid for you" : "paid in XLM by your wallet"}</dd></div></dl>${failure(error)}${note ? `<p class="mute" role="status" style="margin-bottom:12px">${esc(note)}</p>` : ""}
+<dl class="kv"><div><dt>USDC</dt><dd>${b ? usd(b.USDC) : "…"}</dd></div><div><dt>XLM</dt><dd>${b ? num(b.XLM) : "…"}</dd></div><div><dt>Network fees</dt><dd>paid for you</dd></div></dl>${failure(error)}${note ? `<p class="mute" role="status" style="margin-bottom:12px">${esc(note)}</p>` : ""}
 <button class="btn" data-do="fund">Get test funds</button><button class="btn ghost" data-do="disconnect">Disconnect</button>${quiet("close", "Close")}`;
 }
 
@@ -76,6 +77,7 @@ async function run(
 }
 
 const TITLE: Record<Method, string> = {
+  instant: "Opening your test account",
   create: "Creating your account",
   signin: "Signing in",
   classic: "Connecting your wallet",
@@ -102,7 +104,7 @@ export function mountWallet() {
     if (busy) return;
     const action = (e.target as Element).closest<HTMLElement>("[data-do]")?.dataset.do;
     if (e.target === d || action === "close") return d.close();
-    if (action === "create" || action === "signin" || action === "classic") {
+    if (action === "instant" || action === "create" || action === "signin" || action === "classic") {
       // connected but not funded (daily limit reached…): keep the account and say why
       const failed = (text: string) => (session.wallet ? drawAccount(text) : drawChoice(text));
       const connecting = (progress: (text: string) => void) =>

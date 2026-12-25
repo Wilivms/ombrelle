@@ -14,7 +14,8 @@ export interface Balances {
 export type Progress = (text: string) => void;
 
 export interface Wallet {
-  kind: "passkey" | "classic";
+  /** `instant`: a throwaway key made in this browser */
+  kind: "passkey" | "classic" | "instant";
   address: string;
   /** sign and submit a prepared market call; resolves with the transaction hash once it is on the ledger */
   send(prepared: Prepared, progress: Progress): Promise<string>;

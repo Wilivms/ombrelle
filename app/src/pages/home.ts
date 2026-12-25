@@ -1,3 +1,4 @@
+import { drawCheat, mountCheat } from "./cheat.ts";
 import { CONTRACTS, contractUrl, txUrl } from "../config.ts";
 import { day, esc, price, short, shortDay, strike, usd, utcTime, type Asset } from "../format.ts";
 import { bestPrice, defaultStrike, expiries, MAKERS, strikesFor, type Series, spread } from "../options.ts";
@@ -260,6 +261,7 @@ const ON_CHAIN: [string, string, string][] = [
 ];
 
 export function mountHome() {
+  mountCheat();
   $("#ct").innerHTML = ON_CHAIN.map(
     ([name, text, id]) => `<li><h3>${name}</h3><p class="mute">${text}</p>${link(contractUrl(id), short(id))}</li>`,
   ).join("");
@@ -296,5 +298,6 @@ export function drawHome(fresh: boolean) {
   drawStrip();
   drawFixings();
   if (fresh || !$("#plot").firstChild) drawFixing(fresh);
+  drawCheat();
   drawTowels();
 }

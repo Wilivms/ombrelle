@@ -177,7 +177,7 @@ function sizes(): number[] {
   // a covered call can only be as large as what the account holds (a classic wallet also keeps XLM for its reserve and fees)
   const b = session.balances;
   if (t.strategy !== "earn" || !b) return SIZES[t.asset];
-  const free = Math.floor(b.XLM - (session.wallet?.kind === "classic" ? 4 : 0));
+  const free = Math.floor(b.XLM - (session.wallet && session.wallet.kind !== "passkey" ? 4 : 0));
   return free > 0 ? [free] : SIZES[t.asset];
 }
 

@@ -7,7 +7,7 @@ Read `README.md` (what the product is and claims), then `docs/STATUS.md` (curren
 - **Secrets** stay in `.env` (git-ignored) or the `stellar keys` store. Never print, log or commit them. `.env.example` lists the variable names.
 - Verify tool and SDK versions against the official docs before using them. Stellar docs pages are available as markdown by appending `.md` to the URL.
 - Make small, meaningful commits. Push once the tests pass. After each piece of work, update `docs/STATUS.md` (done / IDs / tx hashes / next).
-- Every transaction hash added to README.md must pass `node scripts/verify.ts` (a row for a rejected transaction says FAILED). Never claim to be the first options venue on Stellar: Lusty and Writ exist.
+- Every transaction hash added to README.md or docs/PROOF.md must pass `node scripts/verify.ts` (a row for a rejected transaction says FAILED). Never claim to be the first options venue on Stellar: Lusty and Writ exist.
 - `docs/api.md` is a contract with the front-end: change the code and the doc together.
 
 ## Layout and toolchains
