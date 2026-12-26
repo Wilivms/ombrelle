@@ -1187,6 +1187,7 @@ fn expiry_position_list_is_paged() {
     assert_eq!(m.market.claim(&ids[449]), (9_100_000, 900_000));
 }
 
+mod limits;
 mod makers;
 mod tokens;
 

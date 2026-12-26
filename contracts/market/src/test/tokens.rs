@@ -623,3 +623,74 @@ fn netting_does_not_free_a_self_registered_makers_share_of_the_cap() {
         Err(Ok(Error::OpenMakerCapExceeded))
     );
 }
+
+/// Selling back and buying back have their own copy of the size and series checks, and of the vault's events.
+#[test]
+fn early_exit_limits_and_vault_events() {
+    let m = tsetup();
+    let ins = Instrument::Put(m.put(1_100_000));
+    for _ in 0..2 {
+        m.fill(&m.quote(ins.clone(), Side::TakerBuys, 100_000 * S, 2 * S));
+    }
+    let said = |delta: i128, balance: i128| {
+        let e = MakerFunds { maker: m.maker.clone(), token: m.usdc.address.clone(), delta, balance };
+        m.env.events().all().events().contains(&e.to_xdr(&m.env, &m.market.address))
+    };
+    let sell = |size: i128, premium: i128| m.quote(ins.clone(), Side::TakerSellsLong, size, premium);
+    assert_eq!(m.try_fill(&sell(10 * S - 1, S)), Err(Ok(Error::SizeOutOfRange)));
+    assert_eq!(m.try_fill(&sell(100_000 * S + 1, S)), Err(Ok(Error::SizeOutOfRange)));
+    // signed for another asset or another day than the option's: the agent's limits are checked on these two fields
+    for f in [|q: &mut Quote| q.underlying = Underlying::Btc, |q: &mut Quote| q.expiry = EXP + 86_400] {
+        let mut q = sell(10 * S, S);
+        f(&mut q);
+        assert_eq!(m.try_fill(&q), Err(Ok(Error::InvalidInstrument)));
+    }
+    let v = m.vault(&m.usdc);
+    m.fill(&sell(10 * S, S));
+    assert!(said(-S, v - S));
+    m.fill(&sell(100_000 * S, 0));
+    assert!(!said(0, v - S), "an event for nothing");
+
+    // the other way: the taker wrote the put, and buys its obligation back
+    m.fill(&m.quote(ins.clone(), Side::TakerSells, 1000 * S, S));
+    let v = m.vault(&m.usdc);
+    m.fill(&m.quote(ins.clone(), Side::TakerBuysBack, 1000 * S, 3 * S));
+    assert!(said(-110 * S, v - 110 * S));
+    assert!(said(3 * S, v - 107 * S));
+}
+
+#[test]
+fn the_keeper_can_keep_a_pool_alive_and_the_wasm_is_public() {
+    let m = tsetup();
+    assert_eq!(m.market.token_wasm(), Some(m.env.deployer().upload_contract_wasm(TOKEN_WASM)));
+    let ins = Instrument::Put(m.put(1_100_000));
+    m.fill(&m.quote(ins.clone(), Side::TakerBuys, 1000 * S, 2 * S));
+    let ttl = || m.env.as_contract(&m.market.address, || m.env.storage().persistent().get_ttl(&DataKey::Tokens(ins.clone())));
+    at(&m.env, EXP + 8 * 86_400);
+    assert!(ttl() < 7 * 17_280);
+    m.market.extend_token_ttl(&soroban_sdk::vec![&m.env, ins.clone()]);
+    assert_eq!(ttl(), 14 * 17_280);
+}
+
+/// The date in a token's name, checked day by day against a calendar that is counted, not computed.
+#[test]
+fn token_dates_follow_the_calendar_until_2110() {
+    let (mut y, mut month, mut d) = (1970i64, 1u32, 1u32);
+    for days in 0..51_500 {
+        assert_eq!(crate::tokens::names::civil(days), (y, month, d));
+        let leap = y % 4 == 0 && (y % 100 != 0 || y % 400 == 0);
+        let last = match month {
+            2 => 28 + leap as u32,
+            4 | 6 | 9 | 11 => 30,
+            _ => 31,
+        };
+        d += 1;
+        if d > last {
+            (d, month) = (1, month + 1);
+        }
+        if month > 12 {
+            (month, y) = (1, y + 1);
+        }
+    }
+    assert!(y > 2110, "past 2100, which is not a leap year");
+}
