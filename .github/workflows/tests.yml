@@ -20,6 +20,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 24 }
       - run: npm ci
+      - run: npm audit --omit=dev --audit-level=high
       - run: npx tsc -p tsconfig.json
       - run: npm test
         env: { TEST_DATABASE_URL: "postgres://postgres:test@localhost:5432/ombrelle_test" }
@@ -31,7 +32,7 @@ jobs:
     env: { STELLAR_CLI: 30.1.0 }
     steps:
       - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --target wasm32v1-none && rustup default stable
+      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32v1-none && rustup default stable
       - name: Stellar CLI
         run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
       - run: cargo test
@@ -39,21 +40,12 @@ jobs:
         working-directory: contracts/ombrelle_policy
       - run: cargo test
         working-directory: contracts/option_token
-
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 24 }
-      - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32v1-none && rustup default stable
       # the two lints left out would need an edit of deployed code, and the repo must keep building the deployed WASM
       - run: cargo clippy --all-targets -- -D warnings -A clippy::empty_line_after_doc_comments -A clippy::enum_variant_names
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: contracts/ombrelle_policy
       - run: cargo clippy --all-targets -- -D warnings
         working-directory: contracts/option_token
-      - run: npm ci --ignore-scripts && npm audit --omit=dev --audit-level=high
 
   # the built site in a real browser, on live testnet data
   browser:
