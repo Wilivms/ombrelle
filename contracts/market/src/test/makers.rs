@@ -460,7 +460,7 @@ fn a_removed_maker_cannot_rejoin_but_still_settles_and_withdraws() {
     m.market.maker_withdraw(&b, &m.usdc.address, &vb);
     // removing an admin-registered maker bans it from self-registering too
     m.market.remove_maker(&m.maker);
-    fund(&m, &Address::generate(&m.env), 0 + MAKER_MIN_USDC);
+    fund(&m, &Address::generate(&m.env), MAKER_MIN_USDC);
     assert_eq!(
         m.market
             .try_join_as_maker(&m.maker, &pk(&m, &m.key), &url(&m, URL)),

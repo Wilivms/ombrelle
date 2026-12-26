@@ -74,6 +74,7 @@ class Inputs:
         self.xlm: XlmSurface | EmpiricalSurface | None = None
         self.btc: BtcSurface | None = None
         self.xlm_model = "garch"
+        self.xlm_other: XlmSurface | EmpiricalSurface | None = None  # the other makers' XLM model: our bids stay under it
         self.spot: dict[str, tuple[float, float]] = {}
         self.book = Book()
         self.listed: dict[int, Series] = {}  # every live series, in the indexer's order
@@ -93,6 +94,15 @@ class Inputs:
         if self.btc is None:
             raise QuoteRejected("model_unavailable", "BTC vol model not loaded")
         return self.btc.vol_at(K, F, expiry, now)
+
+    def street(self, asset: str) -> list:
+        """The other models our makers quote this asset with. BTC has one model for all three."""
+        return [self.other_vol] if asset == "XLM" else []
+
+    def other_vol(self, asset: str, K: float, F: float, expiry: int, now: float) -> float:
+        if self.xlm_other is None:
+            raise QuoteRejected("model_unavailable", "the other XLM model is not loaded")
+        return self.xlm_other.vol(K, F, max((expiry - now) / YEAR_SECS, 1e-6))
 
     def spot_of(self, asset: str, max_age: float = SPOT_MAX_AGE) -> float:
         v = self.spot.get(asset)
@@ -151,9 +161,12 @@ class Inputs:
         return self.params[asset]
 
     # --- background ---------------------------------------------------------
+    def models(self) -> tuple:
+        return (("xlm", XLM_EVERY, self._load_xlm), ("btc", BTC_EVERY, self._load_btc))
+
     def load_models(self) -> None:
         now = chain.now()
-        for name, every, fn in (("xlm", XLM_EVERY, self._load_xlm), ("btc", BTC_EVERY, self._load_btc)):
+        for name, every, fn in self.models():
             surf = getattr(self, name)
             if surf is None or now - surf.asof > every:
                 try:
@@ -181,8 +194,11 @@ class Inputs:
             self.refresh(inputs)
             time.sleep(2)
 
+    def build_xlm(self, model: str) -> XlmSurface | EmpiricalSurface:
+        return marketdata.build_xlm_empirical() if model == "empirical" else marketdata.build_xlm_surface(self.src)
+
     def _load_xlm(self) -> None:
-        self.xlm = marketdata.build_xlm_empirical() if self.xlm_model == "empirical" else marketdata.build_xlm_surface(self.src)
+        self.xlm = self.build_xlm(self.xlm_model)
         chain.log("model_loaded", model="xlm", **{k: v for k, v in self.xlm.describe().items() if k != "model"})
 
     def _load_btc(self) -> None:
@@ -202,7 +218,7 @@ class State(Inputs):
         env = "MM_SIGNER_SECRET" if self.profile["id"] == "reference" else "MAKER_SIGNER_SECRET"
         self.signer = chain.secret_keypair(env, self.profile["signer_identity"])
         self.book_at = 0.0
-        self.engine = Engine(self.vol, scaled_params(strat.get("spread_mult"), strat.get("cap_mult")))
+        self.engine = Engine(self.vol, scaled_params(strat.get("spread_mult"), strat.get("cap_mult")), street=self.street)
         # hedging: the strategy says whether this maker hedges; HEDGE_ENABLED=0 turns it off
         self.hedge_wanted = bool(strat.get("hedge", False)) and os.environ.get("HEDGE_ENABLED", "1") == "1"
         venues = []
@@ -211,6 +227,12 @@ class State(Inputs):
             venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json", state))
         self.hedger = Hedger(venues)
         self.hedge_at = 0.0
+
+    def models(self) -> tuple:
+        return (*super().models(), ("xlm_other", XLM_EVERY, self._load_xlm_other))
+
+    def _load_xlm_other(self) -> None:
+        self.xlm_other = self.build_xlm("garch" if self.xlm_model == "empirical" else "empirical")
 
     def refresh_book(self, force: bool = False, max_age: float = BOOK_MAX_AGE) -> None:
         if not force and chain.now() - self.book_at < max_age:
@@ -374,13 +396,13 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
             if s.expiry - now < 600:
                 continue
             try:
-                inst = validate("Put" if s.kind == "put" else "CoveredCall", [s]) if (s.kind == "put" or asset == "XLM") else None
-                if inst is None:
-                    continue
+                # a BTC call can't be sold alone (no BTC to lock): it is priced as the leg of a call spread, and says so
+                alone = s.kind == "put" or asset == "XLM"
+                inst = validate("Put" if s.kind == "put" else "CoveredCall", [s]) if alone else Instrument("CoveredCall", (s,))
                 p = st.engine.price(inst, spot, now, st.book)
             except QuoteRejected:
                 continue
-            out.append({"series": s.id, "kind": s.kind, "strike": f"{s.strike:.7f}", "expiry": s.expiry,
+            out.append({"series": s.id, "kind": s.kind, "strike": f"{s.strike:.7f}", "expiry": s.expiry, "leg_only": not alone,
                         "vol": round(p.vols[0], 4), "delta": round(p.greeks.delta, 4),
                         "bid": None if p.bid is None else f"{p.bid:.7f}", "mid": f"{p.mid:.7f}", "ask": f"{p.ask:.7f}"})
         return {"asset": asset, "spot": f"{spot:.7f}", "asof": int(now), "indicative": True, "series": out}

@@ -925,6 +925,10 @@ body[data-p="ledger"] #ledger {
 .foot {
   color: #fff;
 }
+/* without WebGL there is no sea behind the white text */
+body:not(.live) .foot {
+  background: linear-gradient(transparent, var(--deep) 200px);
+}
 .foot .wrap {
   padding-block: clamp(210px, 24vw, 330px) 28px;
 }
@@ -1455,6 +1459,37 @@ body:not(.live) .under {
   font-size: 22px;
   letter-spacing: -0.02em;
   margin-bottom: 4px;
+}
+.lnin,
+.lnout {
+  padding: 24px;
+}
+.lnin label {
+  font-weight: 500;
+}
+.lnin .size {
+  margin: 8px 0 18px;
+}
+.lnin .size:last-child {
+  margin-bottom: 0;
+}
+#lnWho {
+  height: 48px;
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: 0;
+  text-overflow: ellipsis;
+}
+@media (max-width: 860px) {
+  #loan {
+    padding-top: 128px;
+  }
+}
+.lnout h3 {
+  font-size: 26px;
+}
+.lnout .tabs {
+  margin: 18px 0;
 }
 #protect .head,
 #past .head {

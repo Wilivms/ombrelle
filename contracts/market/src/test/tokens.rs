@@ -153,12 +153,12 @@ fn transferred_long_is_redeemed_by_its_new_holder() {
     m.settle_only(10_000_000_000_000);
     let got = m
         .market
-        .redeem_long(&friend, &ins, &(400 * S), &m.plain(&friend));
+        .redeem_long(&friend, &ins, &(400 * S), m.plain(&friend));
     assert_eq!(got, 4 * S);
     assert_eq!(m.usdc.balance(&friend), 4 * S);
     let got = m
         .market
-        .redeem_long(&m.taker, &ins, &(600 * S), &m.plain(&m.taker));
+        .redeem_long(&m.taker, &ins, &(600 * S), m.plain(&m.taker));
     assert_eq!(got, 6 * S);
     // the maker's SHORT through the keeper path goes back to its vault
     let v0 = m.vault(&m.usdc);
@@ -179,14 +179,14 @@ fn redeem_needs_the_holder_signature_and_its_own_address() {
     // paying anyone else is refused, muxed or not
     assert_eq!(
         m.market
-            .try_redeem_long(&m.taker, &ins, &(10 * S), &m.plain(&thief)),
+            .try_redeem_long(&m.taker, &ins, &(10 * S), m.plain(&thief)),
         Err(Ok(Error::InvalidPayoutAddress))
     );
     // the holder must sign
     m.env.set_auths(&[]);
     assert!(m
         .market
-        .try_redeem_long(&m.taker, &ins, &(10 * S), &m.plain(&m.taker))
+        .try_redeem_long(&m.taker, &ins, &(10 * S), m.plain(&m.taker))
         .is_err());
 }
 
@@ -287,7 +287,7 @@ fn redeem_pair_returns_collateral_before_expiry() {
     let before = m.usdc.balance(&m.taker);
     let got = m
         .market
-        .redeem_pair(&m.taker, &ins, &(300 * S), &m.plain(&m.taker));
+        .redeem_pair(&m.taker, &ins, &(300 * S), m.plain(&m.taker));
     assert_eq!(got, 33 * S);
     assert_eq!(m.usdc.balance(&m.taker), before + 33 * S);
     assert_eq!(m.market.open_interest(&series), oi0 - 300 * S);
@@ -307,7 +307,7 @@ fn redeem_pair_after_settlement_pays_both_legs() {
     // 300 pairs: LONG pays 3, SHORT pays 30, together the 33 of collateral
     let got = m
         .market
-        .redeem_pair(&m.taker, &ins, &(300 * S), &m.plain(&m.taker));
+        .redeem_pair(&m.taker, &ins, &(300 * S), m.plain(&m.taker));
     assert_eq!(got, 33 * S);
 }
 
@@ -331,7 +331,7 @@ fn taker_sells_long_back_and_the_maker_nets_its_short() {
     assert_eq!(m.vault(&m.usdc), v0 - S / 2 + 44 * S);
     let p = m.pool(&ins);
     assert_eq!((p.collateral, p.long_supply), (66 * S, 600 * S));
-    m.usdc_conserved(&[ins.clone()]);
+    m.usdc_conserved(core::slice::from_ref(&ins));
     // only the taker signed, and only the market call: no token auth needed
     let q = m.quote(ins.clone(), Side::TakerSellsLong, 100 * S, 0);
     m.fill(&q);
@@ -534,12 +534,12 @@ proptest! {
             let mut left = sz * S + 3;
             for c in &cuts {
                 let a = (left * c / 1000).max(1).min(left);
-                paid += m.market.redeem_long(h, &ins, &a, &m.plain(h));
+                paid += m.market.redeem_long(h, &ins, &a, m.plain(h));
                 left -= a;
                 if left == 0 { break; }
             }
             if left > 0 {
-                paid += m.market.redeem_long(h, &ins, &left, &m.plain(h));
+                paid += m.market.redeem_long(h, &ins, &left, m.plain(h));
             }
         }
         let (_, short) = m.market.redeem_for(&m.maker, &ins);

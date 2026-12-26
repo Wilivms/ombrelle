@@ -181,6 +181,30 @@
           </div>
           <div class="under"><div class="slip lay" id="slip" data-shade></div></div>
         </div>
+        <div class="wrap sec" id="loan">
+          <div class="head">
+            <h2>Borrowing against XLM? Cover the loan</h2>
+            <p>
+              If XLM falls far enough, a lending pool sells your collateral at a discount. One put can pay the debt down before
+              that. Paste an address to read a real Blend loan on mainnet, or type the amounts. The put itself is on testnet.
+            </p>
+          </div>
+          <div class="fix">
+            <div class="lay lnin">
+              <label for="lnWho">Address with a Blend loan</label>
+              <div class="size">
+                <input id="lnWho" placeholder="G… or C…" autocomplete="off" spellcheck="false" />
+                <button type="button" id="lnFind">Read it</button>
+              </div>
+              <p class="err" id="lnErr" role="alert" hidden></p>
+              <label for="ln-xlm">XLM you posted</label>
+              <div class="size"><input id="ln-xlm" inputmode="decimal" /><span class="mute">XLM</span></div>
+              <label for="ln-usdc">What you owe</label>
+              <div class="size"><input id="ln-usdc" inputmode="decimal" /><span class="mute">USDC</span></div>
+            </div>
+            <div class="lay lnout" id="lnOut"></div>
+          </div>
+        </div>
         <div class="wrap sec">
           <div class="head">
             <h2>Running on testnet now</h2>

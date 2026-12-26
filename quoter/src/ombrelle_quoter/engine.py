@@ -158,14 +158,15 @@ class Priced:
 
 
 class Engine:
-    def __init__(self, vol_fn, params: dict[str, AssetParams] | None = None):
-        """vol_fn(asset, K, F, expiry, now) -> annualised vol."""
+    def __init__(self, vol_fn, params: dict[str, AssetParams] | None = None, street=None):
+        """vol_fn(asset, K, F, expiry, now) -> annualised vol. street(asset): the vol_fns of the other models quoting it here."""
         self.vol_fn = vol_fn
+        self.street = street or (lambda asset: ())
         self.params = params or DEFAULT_PARAMS
 
-    def leg_greeks(self, s: Series, spot: float, now: float) -> tuple[Greeks, float]:
+    def leg_greeks(self, s: Series, spot: float, now: float, vol_fn=None) -> tuple[Greeks, float]:
         T = max((s.expiry - now) / YEAR_SECS, 0.0)
-        vol = self.vol_fn(s.asset, s.strike, spot, s.expiry, now)
+        vol = (vol_fn or self.vol_fn)(s.asset, s.strike, spot, s.expiry, now)
         return black76(spot, s.strike, T, vol, s.kind == "call"), vol
 
     def value(self, inst: Instrument, spot: float, now: float) -> tuple[Greeks, tuple[float, ...]]:
@@ -175,6 +176,15 @@ class Engine:
             g = g + lg.scale(w)
             vols.append(v)
         return g, tuple(vols)
+
+    def street_low(self, inst: Instrument, spot: float, now: float) -> float | None:
+        """The lowest value another model gives this instrument (inf without another model, None if one can't answer).
+        Every maker sells at its own model's value or above, so a bid at or below this one can't be sold a maker's ask."""
+        try:
+            return min((sum(w * self.leg_greeks(s, spot, now, fn)[0].price for s, w in inst.components())
+                        for fn in self.street(inst.asset)), default=math.inf)
+        except QuoteRejected:
+            return None
 
     def book_delta(self, book: Book, asset: str, spot: float, now: float) -> float:
         """Maker option delta per asset (underlying units), before hedges."""
@@ -202,7 +212,9 @@ class Engine:
         bid = r - hs
         cap = inst.max_payoff()
         ask = min(ask, cap)
-        bid = bid if bid > 0 and bid < ask else None
+        low = self.street_low(inst, spot, now)
+        bid = None if low is None else min(bid, low)
+        bid = bid if bid is not None and 0 < bid < ask else None
         T = max((inst.expiry - now) / YEAR_SECS, 0.0)
         return Priced(mid=mid, bid=bid, ask=max(ask, 0.0), half_spread=hs, skew=skew, greeks=g, vols=vols, spot=spot, T=T)
 

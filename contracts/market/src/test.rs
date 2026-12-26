@@ -899,7 +899,7 @@ fn claim_to_writer_side_and_plain_address() {
     let t0 = m.usdc.balance(&m.taker);
     // a plain address is a valid MuxedAddress with no id
     assert_eq!(
-        m.market.claim_to(&pos, &MuxedAddress::from(&m.taker)),
+        m.market.claim_to(&pos, MuxedAddress::from(&m.taker)),
         (0, 100 * S)
     );
     assert!(has_event(
@@ -923,7 +923,7 @@ fn claim_to_zero_payout_still_records_the_payout() {
     m.settle_at(11_000_000_000_000); // OTM: holder gets 0
     let t0 = m.usdc.balance(&m.taker);
     assert_eq!(
-        m.market.claim_to(&pos, &MuxedAddress::new(&m.taker, 3)),
+        m.market.claim_to(&pos, MuxedAddress::new(&m.taker, 3)),
         (0, 100 * S)
     );
     assert!(has_event(
@@ -968,7 +968,7 @@ fn claim_to_requires_the_owner_signature() {
     m.env.set_auths(&[]); // nobody signs
     assert!(m
         .market
-        .try_claim_to(&pos, &MuxedAddress::new(&m.taker, 1))
+        .try_claim_to(&pos, MuxedAddress::new(&m.taker, 1))
         .is_err());
     assert_eq!(m.market.position(&pos).status, PositionStatus::Open);
     // plain claim stays permissionless
@@ -1138,7 +1138,7 @@ fn every_day_until_2027_01_29() {
             m.market.claim(&pos)
         } else {
             let t0 = m.usdc.balance(&m.taker);
-            let r = m.market.claim_to(&pos, &MuxedAddress::new(&m.taker, settled as u64));
+            let r = m.market.claim_to(&pos, MuxedAddress::new(&m.taker, settled as u64));
             assert_eq!(m.usdc.balance(&m.taker), t0 + r.0);
             r
         };

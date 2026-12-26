@@ -6,7 +6,7 @@ import {
   expiries,
   INSTRUMENT,
   LABEL,
-  STRATEGIES,
+  offered,
   makerIndex,
   MAKERS,
   readOffers,
@@ -66,7 +66,8 @@ function toIdle(error?: string) {
 }
 /** Keep the ticket on something listed. */
 function settle() {
-  if (!STRATEGIES[t.asset].includes(t.strategy)) t.strategy = STRATEGIES[t.asset][0];
+  const possible = offered(live.series, t.asset);
+  if (!possible.includes(t.strategy)) t.strategy = possible[0] ?? "protect";
   const dates = expiries(live.series, t.asset, Date.now() / 1000);
   if (!dates.includes(t.expiry)) t.expiry = dates[Math.min(2, dates.length - 1)];
   const s = current();
@@ -446,7 +447,7 @@ export function drawTrade() {
       drawTrade();
     },
   );
-  const strategies: [Strategy, string][] = STRATEGIES[t.asset].map((s) => [s, LABEL[s].name]);
+  const strategies: [Strategy, string][] = offered(live.series, t.asset).map((s) => [s, LABEL[s].name]);
   segmented($("#tStrat"), strategies, t.strategy, (v) => {
     if (signing()) return drawTrade();
     Object.assign(t, { strategy: v, strike: 0 });

@@ -42,6 +42,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **AI protection agent** (passkey accounts) | *Protect* | Keep the sentence, press *Write the rule*, read the limits, sign | Its first trade within a minute or so. *Revoke* ends it |
 | **Earn on your XLM** | *Trade* → *Earn* | Press *Get quotes*, then *Sell for … USDC* | You are paid now, and your XLM stays locked until expiry |
 | **Bet on a rise or a fall** | *Trade* → *Bet up* or *Bet down* | Press *Get quotes*, then *Buy for … USDC* | The most you can win and lose, before you sign |
+| **Cover a loan** (no account needed to look) | *Protect*, *Cover the loan* | Type what you posted and what you owe, or paste an address with a Blend loan | The price where the loan is liquidated, and the put that prevents it. *Get quotes* prices it for real |
 | **Bitcoin** | *Trade* → *BTC* | Same as step 2 | A BTC put, settled in USDC |
 | **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
 | **Try to cheat it** (no account) | Home, *Try to cheat it* | Halve a maker's price, reuse an old quote, settle too early, overspend as the agent | The live contracts refuse, in their own words |
@@ -61,7 +62,7 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 |---|---|
 | **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
 | **Innovation** (25) | [What is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
-| **Market fit** (25) | [Who it is for](#who-it-is-for) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) |
+| **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) |
 | **Code quality** (20) | [Tests](#tests) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
@@ -70,13 +71,14 @@ To rebuild the contracts and compare them with the deployed ones: [`scripts/veri
 ## Who it is for
 | Who | What they do here | What they get |
 |---|---|---|
+| **Someone who borrowed against XLM** | Pastes their address: the site reads the loan on mainnet and finds the put that covers it | Enough USDC at expiry to keep the loan healthy, however low XLM is ([how](docs/blend-xlm.md#what-ombrelle-does-for-them)) |
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
 | **Someone with a view on the price** | Buys a call spread or a put spread | A gain if XLM rises, or if XLM or BTC falls, with a known maximum loss |
 | **A market maker** | Joins by itself with a 100 USDC bond (plus working capital) and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
-On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)).
+On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)). **702 million XLM (84 million USD) sits in Blend's lending pools**, nearly all of it as collateral. One account is 99.5 % of that; of the 12 other loans active this week, 8 would be liquidated if XLM fell by 40 % ([every figure](docs/blend-xlm.md), reproducible with `node scripts/blend-xlm.ts`).
 
 ## Would it have helped? Seven years replayed
 We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, with the live quoter's code and only the data known that day. The XLM prices are real; the premiums are our model's, since no XLM option traded then.
@@ -286,7 +288,7 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-514 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, and the day's options are settled.
+523 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, no maker buys above another's selling price, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
@@ -294,9 +296,10 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 223 |
-| Front: option logic, positions, maker page | `cd app && npm install && npm test` | 23 |
-| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 124 |
+| Front: option logic, positions, loans, maker page | `cd app && npm install && npm test` | 28 |
+| Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 128 |
 
+- **In a real browser**, on every push: each page on a computer and a phone, with live data, for script errors, overflow and accessibility ([`browser.check.ts`](app/test/browser.check.ts)).
 - 3 of the 223, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.

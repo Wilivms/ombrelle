@@ -117,6 +117,7 @@ mod test {
     fn invalid_inputs() {
         assert_eq!(Payoff::Put { k: 0 }.collateral(S), None);
         assert_eq!(Payoff::CallSpread { k1: 5, k2: 5 }.collateral(S), None);
+        assert_eq!(Payoff::PutSpread { k1: 0, k2: 5 }.collateral(S), None);
         assert_eq!(Payoff::Put { k: 5 }.collateral(0), None);
         assert_eq!(Payoff::Put { k: 5 }.payoff(S, 0), None);
         assert_eq!(Payoff::Put { k: i128::MAX }.collateral(i128::MAX), None);

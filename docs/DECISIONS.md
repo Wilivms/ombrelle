@@ -745,3 +745,22 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Shown.** `/stats` gives `fills_by` (`agent_demo`, `others`), so the demo account can't pass for a user either.
 - **Not touched:** open interest, open positions and locked collateral. The contract really holds that money.
 - **The limit of it:** the list is kept by hand. A check whose wallet we forget to add counts as a user; the scripts print the entry to make that harder.
+
+### E29. A maker never buys above what another maker's model says (2026-12-26)
+- **Found** by buying and selling in the same minute: one maker's bid was above another's ask on 156 of 286 XLM options (0 of 76 on BTC). We bought a put at 1.44 USDC and sold it back at 1.61. With real money, anyone could have emptied a vault that way. It appeared when Mistral got its own XLM model (E25): two opinions, further apart than the spreads.
+- **Rule.** A bid is at most the lowest value that our models give the option. Each maker sells at its own model's value or above (the inventory skew is never larger than the half-spread), so no bid can be above an ask.
+- **Selling prices don't change**, so buyers keep the same competition. What gives is the bid: the maker with the dearer opinion buys at the other's value at most.
+- **If the other model isn't loaded**, a maker sells but doesn't buy XLM options.
+- **Tested** (`quoter/tests/test_street.py`) with the real price history, the three makers as they are configured, every put, call and spread from 1 to 45 days, and inventories pushed to opposite extremes. The same test fails without the rule. The daily check of the live site counts crossed options and must find none.
+- **Rejected:** widening every spread until they stop crossing (buyers would pay for it); one shared model (that was the problem E25 fixed); reading each other's live quotes (a maker would depend on its competitors being up).
+- **The limit of it.** It covers one option, or one spread, at a time. Buying a spread from one maker and selling its legs to others can still pay when the models disagree on the skew. Makers with other owners set their own prices.
+
+### E30. The makers publish BTC calls (2026-12-26)
+A BTC call can't be sold alone, because there is no BTC to lock here. It was therefore missing from the price list, and so was the call spread that the contract and the makers already accept. The list now gives it, marked `leg_only`, and the site offers *Bet up* on BTC as soon as it sees it.
+
+### E31. Cover a loan (2026-12-26)
+- **Who.** People who borrow against XLM lose their collateral in a fall. They are the clearest users of a put on Stellar, and their loans are public: [docs/blend-xlm.md](blend-xlm.md) measures them on mainnet.
+- **The size.** With a strike at or above the liquidation price, a put on debt / strike XLM keeps the loan healthy at expiry at any XLM price, once its payout is used to repay. The worst case is a price of zero.
+- **Read on mainnet, bought on testnet.** The site says so. It asks for an address, never a signature.
+- **Said next to the button:** the put pays on its date, not before.
+- **Not done:** repaying the loan automatically. It needs the borrower's account to give that right to a contract, on mainnet.

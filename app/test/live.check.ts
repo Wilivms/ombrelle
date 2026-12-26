@@ -12,7 +12,7 @@ import {
   MAKERS,
   readOffers,
   readSurfaces,
-  STRATEGIES,
+  offered,
   strikesFor,
   contractLegs,
   farLeg,
@@ -59,7 +59,7 @@ for (const asset of assets) {
   const dates = expiries(series, asset, now);
   check(dates.length >= 5, `${asset}: ${dates.length} dates on the Trade page`);
   check(dates.length > 0 && dates[0] - now < 2 * DAY, `${asset}: the first date is within two days`);
-  for (const strategy of STRATEGIES[asset]) {
+  for (const strategy of offered(series, asset)) {
     const name = `${asset} ${strategy}`;
     const empty = dates.filter((x) => !defaultStrike(strikesFor(series, asset, strategy, x), strategy, spot[asset]!));
     check(!empty.length, `${name}: every date has a price${empty.length ? `, except ${empty.length}` : ""}`);
@@ -82,6 +82,16 @@ for (const asset of assets) {
     check(offers.length > 0, `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}`);
   }
 }
+
+// nobody can buy from one of our makers and sell to another at a profit at the same moment
+const crossed = series.filter((s) => {
+  const asks = s.quotes.map((q) => q.ask).filter((x) => x > 0);
+  return Math.max(...s.quotes.map((q) => q.bid)) > Math.min(...asks);
+});
+check(
+  !crossed.length,
+  `no maker buys above another's selling price${crossed.length ? `, except on ${crossed.length} of ${series.length} options` : ""}`,
+);
 
 // expiries are at 08:00 UTC; from 09:00 the day's one must be settled
 const last = Math.floor((now - 9 * 3600) / DAY) * DAY + 8 * 3600;

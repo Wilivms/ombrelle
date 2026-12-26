@@ -12,7 +12,7 @@ import {
   readPositions,
   readSize,
   readSurfaces,
-  STRATEGIES,
+  offered,
   withBudget,
   result,
   soldBack,
@@ -276,9 +276,16 @@ test("the makers' real price lists fill the Trade page: puts and calls on XLM, p
     const { series, spot } = board(asset, [...kinds]);
     const dates = expiries(series, asset, at);
     assert.equal(dates.length, 1, asset);
-    for (const strategy of STRATEGIES[asset].filter((x) => x !== "earn"))
+    for (const strategy of offered(series, asset).filter((x) => x !== "earn"))
       assert.ok(defaultStrike(strikesFor(series, asset, strategy, dates[0]), strategy, spot[asset]!), `${asset} ${strategy}`);
   }
+});
+
+test("BTC: Bet up appears when the makers publish calls, a covered call never does", () => {
+  const btc = (kind: "put" | "call") => ({ ...PUTS[0], asset: "BTC" as const, kind });
+  assert.deepEqual(offered([btc("put")], "BTC"), ["protect", "fall"]);
+  assert.deepEqual(offered([btc("put"), btc("call")], "BTC"), ["protect", "bet", "fall"]);
+  assert.deepEqual(offered([], "BTC"), []);
 });
 
 test("bet down: a put spread, own strike on the page, lower strike first for the contract", () => {

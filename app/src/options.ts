@@ -47,8 +47,11 @@ export const LABEL: Record<Strategy, { name: string; option: string }> = {
   fall: { name: "Bet down", option: "put spread" },
 };
 
-/** What each asset can be traded for. The makers publish no prices for BTC calls: puts only. */
-export const STRATEGIES: Record<Asset, Strategy[]> = { XLM: ["protect", "earn", "bet", "fall"], BTC: ["protect", "fall"] };
+/** What each asset can be traded for. No covered call on BTC: a call is backed by the coin itself, and there is no BTC to lock here. */
+export const STRATEGIES: Record<Asset, Strategy[]> = { XLM: ["protect", "earn", "bet", "fall"], BTC: ["protect", "bet", "fall"] };
+/** The ones the makers have prices for right now. */
+export const offered = (series: Series[], asset: Asset) =>
+  STRATEGIES[asset].filter((x) => series.some((s) => s.asset === asset && s.kind === (usesPuts(x) ? "put" : "call")));
 const usesPuts = (s: Strategy) => s === "protect" || s === "fall";
 export const isSpread = (s: Strategy) => s === "bet" || s === "fall";
 /** The page puts a spread's own strike first, the contract wants the lower strike first. */
@@ -83,7 +86,7 @@ export function readSurfaces(answers: { i: number; asset: Asset; surface: any }[
 export const TRADING_STOPS = 15 * 60;
 /** Below this many strikes a date isn't a board: the agent lists single puts on the exact date a user asked for. */
 const MIN_STRIKES = 3;
-/** The dates to choose from. On BTC the makers publish puts only, so what counts is the number of strikes, whatever their kind. */
+/** The dates to choose from. What counts is the number of strikes, whatever their kind. */
 export const expiries = (series: Series[], asset: Asset, now: number) => {
   const strikes = new Map<number, Set<number>>();
   for (const s of series)
