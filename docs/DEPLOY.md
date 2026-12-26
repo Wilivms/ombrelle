@@ -43,6 +43,7 @@ avn service logs ombrelle-keeper -n 100            # logs (avn reads AIVEN_AUTH_
 ### Deploy a commit (no deploy-on-push)
 1. Push to `origin main` with all tests green (`npm test`, `cd quoter && uv run pytest`, `cargo test`).
 2. `node scripts/aiven.ts deploy HEAD <apps|all>`. The apps are pinned to that sha. A later push changes nothing until you deploy it.
+   If Aiven answers `403 Operation would exceed service node quota`, use `node scripts/aiven.ts roll HEAD <apps>`: a deploy needs one spare node, and `roll` borrows the example maker's.
 3. Wait for `status` RUNNING, then `node scripts/gateway-smoke.ts --base https://merry-measured-bulldog.eur-1.aiven.app`.
 
 Keeper and agent restart with the new code. While the new container starts, the old one keeps its lease, and the new one waits for it (`lease_acquired` in the logs). So there are never two.

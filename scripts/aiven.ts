@@ -4,6 +4,8 @@
 //   node scripts/aiven.ts create <app…|all>        create missing apps (+ Postgres integration)
 //   node scripts/aiven.ts env <app…|all>           (re)write env vars, secrets as kind "secret"
 //   node scripts/aiven.ts deploy <sha|HEAD> <app…|all>   pin a commit (no deploy-on-push); rollback = an older sha
+//   node scripts/aiven.ts roll <sha|HEAD> <app…>   deploy one app after the other when the project has no spare node: the
+//                                                  example maker (mm-open) is off meanwhile, and always turned on again
 //   node scripts/aiven.ts power <on|off> <app…>    start/stop an app (keeper/agent cutover and rollback)
 //
 // Variables come from the spec below (Aiven redacts values read back, so every
@@ -211,6 +213,39 @@ async function update(a: App, extra: { commit?: string | null; env?: any[] }) {
   await api("PUT", `/project/${PROJECT}/service/${a.name}`, { user_config: await appConfig(a, extra, s) });
 }
 
+const power = (name: string, on: boolean) => api("PUT", `/project/${PROJECT}/service/${name}`, { powered: on });
+const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
+/** Aiven says RUNNING on the new commit before it starts rebuilding: wait for the change, then for RUNNING and a healthy answer. */
+async function settled(name: string, state: "RUNNING" | "POWEROFF", changed = false) {
+  for (let i = 0; i < 90; i++, await wait(5)) {
+    const s = await svc(name);
+    if (s?.state !== state) changed = true;
+    else if (state === "POWEROFF") return;
+    else if (changed || i > 11) {
+      const ok = await fetch(`${publicUrl(s)}/health`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.json()).then((j: any) => j.ok !== false).catch(() => false);
+      if (ok) return;
+    }
+  }
+  throw new Error(`${name} is not ${state} after 8 minutes`);
+}
+async function roll(full: string, apps: App[]) {
+  const SPARE = "ombrelle-mm-open"; // a maker nobody depends on
+  if (apps.some((a) => a.name === SPARE || a.singleton)) throw new Error("mm-open, keeper and agent are deployed on their own");
+  await power(SPARE, false);
+  try {
+    await settled(SPARE, "POWEROFF");
+    for (const a of apps) {
+      await update(a, { commit: full });
+      console.log(`${a.name}: deploying ${full.slice(0, 7)}`);
+      await settled(a.name, "RUNNING");
+      console.log(`${a.name}: running and healthy`);
+    }
+  } finally {
+    await power(SPARE, true);
+    console.log(`${SPARE}: on again`);
+  }
+}
+
 const [cmd, ...rest] = process.argv.slice(2);
 if (cmd === "status") {
   for (const a of APPS) {
@@ -234,20 +269,22 @@ if (cmd === "status") {
     await update(a, { env: await envList(a, u) });
     console.log(`${a.name}: env written (${Object.keys(a.vars(u)).length} variables, ${Object.keys(a.secrets).length} secrets)`);
   }
-} else if (cmd === "deploy") {
+} else if (cmd === "deploy" || cmd === "roll") {
   const [sha, ...names] = rest;
   const full = sha === "HEAD" ? headSha() : sha;
-  if (!/^[0-9a-f]{40}$/.test(full)) throw new Error("deploy needs a full 40-char sha or HEAD");
-  for (const a of pick(names)) {
-    await update(a, { commit: full });
-    console.log(`${a.name}: deploying ${full.slice(0, 7)}`);
-  }
+  if (!/^[0-9a-f]{40}$/.test(full)) throw new Error(`${cmd} needs a full 40-char sha or HEAD`);
+  if (cmd === "roll") await roll(full, pick(names));
+  else
+    for (const a of pick(names)) {
+      await update(a, { commit: full });
+      console.log(`${a.name}: deploying ${full.slice(0, 7)}`);
+    }
 } else if (cmd === "power") {
   const [state, ...names] = rest;
   for (const a of pick(names)) {
-    await api("PUT", `/project/${PROJECT}/service/${a.name}`, { powered: state === "on" });
+    await power(a.name, state === "on");
     console.log(`${a.name}: powered ${state}`);
   }
 } else {
-  console.log("usage: node scripts/aiven.ts status | create <app…|all> | env <app…|all> | deploy <sha|HEAD> <app…|all> | power <on|off> <app…>");
+  console.log("usage: node scripts/aiven.ts status | create <app…|all> | env <app…|all> | deploy <sha|HEAD> <app…|all> | roll <sha|HEAD> <app…> | power <on|off> <app…>");
 }
