@@ -1,6 +1,13 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 11:50 UTC (hosted makers, gateway and our three makers redeployed on `a98bb4b`). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 14:10 UTC (competing prices on the home page, *Check us*, contracts built and signed by GitHub). Deadline: 2026-12-29 20:00 UTC._
+
+## Competing prices on the home page, *Check us*, attested builds (2026-12-26, from 13:00 UTC)
+- **Home:** the first card shows each maker's price, the best one first. README opens on the same promise.
+- **Ledger, *Check us*:** eight claims compared with Stellar's public RPC, Horizon and GitHub from the visitor's browser (`app/src/proof.ts`): code of three contracts, build record, collateral, last two settlements, the agent's refused trade.
+- **`.github/workflows/attest.yml`** rebuilds the contracts, compares the hashes with `deployments/testnet.json` and has GitHub sign where they came from.
+- **README:** the details of muxed payouts moved to `docs/PROOF.md`.
+- **Next, to decide with Wiliams:** a mandatory delay before any contract or oracle change (it changes the deployed contracts).
 
 ## Hosted makers, gateway and our three makers on `a98bb4b` (2026-12-26, 11:39–11:49 UTC)
 - **Deployed** with `aiven.ts roll`, one at a time, `mm-open` off meanwhile and on again: mm-hosted 11:41, gateway 11:42, Reference 11:44, Mistral 11:46, Sirocco 11:48. `HOSTED_MASTER_SECRET` was on the Mac and is unchanged.

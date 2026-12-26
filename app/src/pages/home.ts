@@ -84,7 +84,15 @@ function drawQuick(from?: number) {
   roll($("#qk"), strike("XLM", s.strike));
   roll($("#qp"), usd(best.price * QUICK_SIZE));
   $("#qs").textContent = live.spot.XLM.toFixed(4);
-  $("#qm").textContent = `best of ${s.quotes.filter((q) => q.ask).length}, from ${MAKERS[best.index].name}`;
+  $("#qm").textContent = "the best price wins";
+  $("#qk3").innerHTML = s.quotes
+    .map((q, i) => ({ q, i }))
+    .filter(({ q }) => q.ask)
+    .sort((a, b) => a.q.ask - b.q.ask)
+    .map(
+      ({ q, i }) => `<li${i === best.index ? ' class="on"' : ""}><small>${MAKERS[i].name}</small>${usd(q.ask * QUICK_SIZE)}</li>`,
+    )
+    .join("");
   $("#shade").innerHTML = `${strike("XLM", s.strike)} floor<small>until ${day(quick.expiry)}</small>`;
   $("#qx").innerHTML = dates
     .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === quick.expiry}">${shortDay(x)}</button>`)

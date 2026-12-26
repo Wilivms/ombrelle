@@ -5,6 +5,7 @@ import { drawLedger, mountLedger } from "./pages/ledger.ts";
 import { drawLoan, mountLoan } from "./pages/loan.ts";
 import { drawMaker, mountMaker } from "./pages/maker.ts";
 import { drawPositions, mountPositions, tickPositions } from "./pages/positions.ts";
+import { mountProof } from "./pages/proof.ts";
 import { drawProtect, mountProtect } from "./pages/protect.ts";
 import { drawTrade, mountTrade } from "./pages/trade.ts";
 import { mountWallet } from "./pages/wallet.ts";
@@ -32,6 +33,7 @@ mountLoan();
 mountMaker();
 mountPositions();
 mountLedger();
+mountProof();
 mountWallet();
 
 startRouter((p) => draw(p, true));

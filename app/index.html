@@ -43,7 +43,7 @@
             <div>
               <h1>When XLM falls,<br />you're covered</h1>
               <p class="sub" style="margin-top: 18px">
-                Options on XLM and BTC, on Stellar. Pick a floor price and a date: if the market ends lower, you're paid the
+                Pick a floor price and a date. Market makers compete to cover you: if the market ends lower, you're paid the
                 difference in USDC.
               </p>
             </div>
@@ -57,6 +57,7 @@
                 <svg id="lad" aria-hidden="true"></svg><input id="strike" type="range" step="1" aria-label="Floor price" />
               </div>
               <div class="ex" id="qx" role="group" aria-label="Expiry"></div>
+              <ul class="mks" id="qk3" aria-label="What each maker asks, in USDC"></ul>
               <div class="out">
                 <div>
                   <div class="big"><span id="qp"></span><small>USDC</small></div>
@@ -252,6 +253,16 @@
         <div class="wrap led">
           <h1>Public ledger</h1>
           <dl class="strip lay" id="lstrip" style="margin-top: 24px"></dl>
+        </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>Check us</h2>
+            <p>
+              Your browser compares what this site says with Stellar's public servers and GitHub. Our own servers aren't asked.
+            </p>
+          </div>
+          <div class="pfb"><button class="btn" id="pfgo">Run the checks</button><strong id="pfs"></strong></div>
+          <div id="pf"></div>
         </div>
         <div class="wrap sec">
           <div class="head">

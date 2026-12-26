@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml) [![live site](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml) · **[ombrelle.vercel.app](https://ombrelle.vercel.app)** · Stellar testnet · Stellar Hacks: Full Orbit, category **Wild**
 
-**An options venue on Stellar where market makers compete to price every trade, and an agent can keep you covered from one sentence.**
+**Pick a floor price for your XLM. Market makers compete to give it to you, and a contract pays you if the market ends below.**
 
 [![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
@@ -47,6 +47,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
 | **Try to cheat it** (no account) | Home, *Try to cheat it* | Halve a maker's price, reuse an old quote, settle too early, overspend as the agent | The live contracts refuse, in their own words |
 | **Oracle guard** | Home, *The last fixings* | Pick a past expiry | The price each oracle gave, and the one used |
+| **Check us** (no account) | *Ledger*, *Check us* | Press *Run the checks* | Contract code, collateral, last settlements and a refused trade, read from Stellar by your browser |
 | **Public ledger** | *Ledger* | Open any proof | Every trade, and what the makers earned |
 
 **Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet. Everything except the agent works without a passkey.
@@ -56,7 +57,9 @@ This checks every transaction, contract and service named in this README, with n
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
-To rebuild the contracts and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
+**Or without installing anything:** open [*Ledger*](https://ombrelle.vercel.app/#ledger) and press *Run the checks*. Your browser asks Stellar's public servers and GitHub, not ours.
+
+The deployed contracts are built and signed by GitHub: `gh attestation verify <file.wasm> --repo Wilivms/ombrelle` ([build job](.github/workflows/attest.yml)). To rebuild the contracts yourself and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
 
 | Criterion | Where to look |
 |---|---|
@@ -218,27 +221,7 @@ Options are listed for the next five days, the next four Fridays and the last Fr
 ## Built on Bell (Protocol 30): payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.
 
-- **How it works:**
-  - `claim_to(position, to)` takes a CAP-84 `MuxedAddress`: the owner's own `C…` (or `G…`) plus a u64 client id, written `W…` (or `M…`).
-  - It pays through the USDC SAC `transfer`, so the standard SAC event carries `to_muxed_id`. That is the same signal an exchange already uses to credit a tagged deposit.
-- **Limits:**
-  - Only the position's owner can call it, and only to its own address (`InvalidPayoutAddress` otherwise).
-  - Nothing muxed is stored.
-  - `claim` is unchanged.
-- **Indexer:** it exposes the per-client statement at `GET /custodians/:address/payouts`.
-
-Demo on testnet: the "Ombrelle Custodian demo" smart account is operated by us. It bought 100 XLM puts for client ids 1, 2 and 3 through the normal RFQ, each with its own floor (102 / 100 / 98 % of spot). After settlement it claimed each payout to `W…:id`:
-
-| Step | Tx |
-|---|---|
-| Settlement, XLM 09:15 UTC = 0.11707609 (median of 3 sources) | [`d7e2e273…`](https://stellar.expert/explorer/testnet/tx/d7e2e273c90686835f1ac91bf8af11de8dd94d0c2180671baa692c28b05a3688) |
-| `claim_to` client 1: 0.2524 USDC, SAC event `to_muxed_id: 1` | [`67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) |
-| `claim_to` client 2: 0.0124 USDC | [`edfd8740…`](https://stellar.expert/explorer/testnet/tx/edfd8740183174d5b3da60ccc035131c4bf105a6b1f73590c0df45ce6d669563) |
-| `claim_to` client 3: 0 (out of the money), payout still recorded for id 3 | [`9f5e092f…`](https://stellar.expert/explorer/testnet/tx/9f5e092fed537848f2d18a277103bdbbc1dbee39d68674ad4bd3a5a8d99dfb35) |
-
-Replay it with `node scripts/custodian-demo.ts --new`. All the transactions (deploy, fund, listings, fills) are in `docs/STATUS.md`.
-
-**Why it matters:** exchange-tagged accounts on mainnet hold **4.03 B XLM, 11.31 % of circulating supply**: a lower bound, from the stellar.expert directory and Horizon (`docs/market-data.md`, reproducible with `node scripts/exchange-xlm.ts`). That is the XLM that custodians, not end users, would hedge.
+Demo on testnet: one smart account bought puts for three clients, each with its own floor, and claimed each payout to that client's address. [How it works, its limits and the transactions](docs/PROOF.md#payouts-to-muxed-contract-addresses).
 
 ## How to run
 **The front only, against the live testnet services** (Node ≥ 24):

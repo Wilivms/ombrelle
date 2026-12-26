@@ -503,6 +503,36 @@ body[data-p="ledger"] #ledger {
   background: var(--ink);
   color: #fff;
 }
+.mks {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: 1fr;
+  gap: 6px;
+  margin: 0 0 16px;
+  padding: 0;
+  list-style: none;
+}
+.mks li {
+  padding: 7px 11px 8px;
+  border: 1.5px solid var(--line);
+  border-radius: 10px;
+  font-weight: 500;
+  line-height: 1.25;
+}
+.mks small {
+  display: block;
+  color: var(--mute);
+  font-weight: 400;
+  font-size: 14px;
+}
+.mks .on {
+  border-color: var(--sun);
+  background: var(--sun);
+  font-weight: 600;
+}
+.mks .on small {
+  color: inherit;
+}
 .quick .out {
   display: flex;
   align-items: center;
@@ -1656,6 +1686,49 @@ body:not(.live) .shoreend {
 .vb .b i {
   height: 16px;
   border-radius: 4px;
+}
+.pfb {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.pf {
+  margin: 20px 0 0;
+  padding: 8px 22px;
+  list-style: none;
+}
+.pf li {
+  display: grid;
+  grid-template-columns: 92px 1fr auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 0;
+}
+.pf li + li {
+  border-top: 1px solid var(--line);
+}
+.pf .pill {
+  justify-self: start;
+}
+.pf b {
+  font-weight: 600;
+}
+.pf small {
+  display: block;
+  color: var(--mute);
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .pf {
+    padding: 4px 16px;
+  }
+  .pf li {
+    grid-template-columns: 1fr auto;
+  }
+  .pf li > div {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
 }
 .pill {
   display: inline-block;

@@ -51,6 +51,13 @@ export async function balances(address: string): Promise<Balances> {
   return { XLM, USDC };
 }
 
+/** SHA-256 of the code a contract runs. */
+export async function codeHash(contract: string): Promise<string> {
+  const entry = await server.getContractData(contract, xdr.ScVal.scvLedgerKeyContractInstance());
+  const code: Uint8Array = (entry.val as any).contractData.val.instance.executable.wasmHash.value;
+  return [...code].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export const address = (a: string) => new Address(a).toScVal();
 export const i128 = (units: number) => nativeToScVal(BigInt(Math.ceil(Number((units * 1e7).toFixed(3)))), { type: "i128" });
 export const u32 = (n: number) => nativeToScVal(n, { type: "u32" });

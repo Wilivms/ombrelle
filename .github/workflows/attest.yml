@@ -1,0 +1,27 @@
+# Builds the contracts exactly as deployed, checks the hashes against deployments/testnet.json, and has GitHub sign a record that
+# these files came from this repository. Anyone can check it: gh attestation verify <file.wasm> --repo Wilivms/ombrelle
+name: attested build
+on:
+  push:
+    branches: [main]
+    paths: ["contracts/**", "Cargo.*", "deployments/testnet.json", "scripts/verify-build.sh", ".github/workflows/attest.yml"]
+  workflow_dispatch:
+permissions: { contents: read, id-token: write, attestations: write }
+
+jobs:
+  attest:
+    runs-on: ubuntu-latest
+    env: { STELLAR_CLI: 30.0.1 } # the version the deployed contracts name in their metadata
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stellar CLI
+        run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
+      - run: scripts/verify-build.sh
+      - run: |
+          mkdir wasm
+          cp target/wasm32v1-none/release/{market,oracle_guard}.wasm contracts/option_token/target/wasm32v1-none/release/option_token.wasm \
+            contracts/ombrelle_policy/target/wasm32v1-none/release/{market_limits,transfer_to}_policy.wasm wasm/
+      - uses: actions/attest-build-provenance@v2
+        with: { subject-path: "wasm/*.wasm" }
+      - uses: actions/upload-artifact@v4
+        with: { name: contracts, path: wasm }
