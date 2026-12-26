@@ -16,6 +16,7 @@ import {
   strikesFor,
   contractLegs,
   farLeg,
+  hasRoom,
   type Ask,
 } from "../src/options.ts";
 
@@ -80,10 +81,21 @@ for (const asset of assets) {
       worth: far ? Math.abs(far.strike - s.strike) : s.strike,
     };
     const offers = readOffers(await get("/api/rfq", ask), ask);
-    const silent = MAKERS.filter((m) => !offers.some((o) => o.maker === m.name)).map((m) => m.name);
+    // a maker that says it is full may stay silent; one that shows room must sign
+    const silent = MAKERS.filter((m) => !offers.some((o) => o.maker === m.name));
+    const room = (m: (typeof MAKERS)[number]) => hasRoom(chain, s, strategy, MAKERS.indexOf(m), Number(ask.size));
+    const list = (makers: typeof silent, what: string) =>
+      makers.length ? `, ${what}: ${makers.map((m) => m.name).join(", ")}` : "";
+    const [full, missing] = [silent.filter((m) => !room(m)), silent.filter(room)];
     check(
-      !silent.length,
-      `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}${silent.length ? `, none from ${silent.join(", ")}` : ""}`,
+      offers.length > 0 && !missing.length,
+      `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}${list(full, "full")}${list(missing, "none from")}`,
+    );
+    const shown = bestPrice(chain, s, strategy, Number(ask.size))!.price * Number(ask.size);
+    const signed = offers[0]?.premium ?? 0;
+    check(
+      Math.abs(signed / shown - 1) < 0.1,
+      `${name}: the price shown (${shown.toFixed(4)}) is the one signed (${signed.toFixed(4)})`,
     );
   }
 

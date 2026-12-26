@@ -1,12 +1,14 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 16:50 UTC (loan guard live; three makers to redeploy). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 17:45 UTC (loan guard and makers live). Deadline: 2026-12-29 20:00 UTC._
 
 ## Two faults found by following unknown visitors (2026-12-26, 16:10–16:50 UTC)
 - **Four puts from accounts we don't know** (positions 111, 112, 117, 118), and four accounts that stopped before buying: `docs/users.md`. They count in `fills_by.others`; don't add them to `test_takers`.
 - **Phone:** the page scrolls to *Buy* when the quotes arrive.
 - **Full makers:** `/surface` gives `ask_size` and `bid_size` (`Engine.room`, tested against `Engine.check`); the site passes over a maker with no room. The site works with or without the fields.
-- **To deploy, from the Mac:** `node scripts/aiven.ts roll HEAD mm-reference mm-mistral mm-sirocco`. Until then the site shows a full maker's price.
+- **Deployed on `b264d6f`:** mm-reference (17:06 UTC), mm-mistral (17:08), mm-sirocco (17:11). Mistral is full on the 0.110 put of 29 December: the site now shows Reference's price, and it is the one signed.
+- **`check:live`** accepts a maker that says it is full, and now fails when a price shown is more than 10 % from the one signed. It found spreads shown up to 48 % too dear (nine quotes in ten): the site added the margins of both legs, the makers take one. Fixed (`spreadAsk`): 1.9 % on 117 signed quotes.
+- **At the next gateway roll, no hurry:** `/api/status` stops repeating an error a self-registered maker has recovered from.
 
 ## The loan guard: a put that repays a Blend loan (2026-12-26, 13:20–14:25 UTC)
 [docs/loan-guard.md](loan-guard.md), DECISIONS E33 and E34.

@@ -15,6 +15,8 @@ export const makerIndex = (id: string) => MAKERS.findIndex((m) => m.id === id);
 export interface Quote {
   bid: number;
   ask: number;
+  /** the maker's own value, between the two */
+  mid?: number;
   /** what the maker can still buy and sell of it; unknown (no limit shown) when it doesn't say */
   bidSize?: number;
   askSize?: number;
@@ -81,6 +83,7 @@ export function readSurfaces(answers: { i: number; asset: Asset; surface: any }[
       row.quotes[i] = {
         bid: Number(s.bid ?? 0),
         ask: Number(s.ask ?? 0),
+        mid: s.mid === undefined ? undefined : Number(s.mid),
         bidSize: Number(s.bid_size ?? Infinity),
         askSize: Number(s.ask_size ?? Infinity),
       };
@@ -119,13 +122,24 @@ export const farLeg = (chain: Series[], strike: number, strategy: Strategy): Ser
   return far.strike === strike ? undefined : far;
 };
 
+/**
+ * What a maker asks for a spread. It is one option to the maker, with one margin, not the sum of two: the margin of its own leg in
+ * proportion to the spread's value, and at least the difference between the legs' margins. Without the makers' values, the dearest it can be.
+ */
+export function spreadAsk(own: Quote, far: Quote, width: number): number {
+  if (own.mid === undefined || far.mid === undefined || !own.mid) return own.ask - far.bid;
+  const mid = own.mid - far.mid;
+  const [a, b] = [own.ask - own.mid, far.ask - far.mid];
+  return Math.min(mid + Math.max((a * mid) / own.mid, Math.abs(a - b)), width);
+}
+
 /** Each maker's indicative unit price for opening the strategy at this strike (null = no price). */
 export function unitPrices(chain: Series[], s: Series, strategy: Strategy): (number | null)[] {
   const far = farLeg(chain, s.strike, strategy);
   return s.quotes.map((q, i) => {
     if (strategy === "protect") return q.ask || null;
     if (strategy === "earn") return q.bid || null;
-    return far && q.ask ? q.ask - far.quotes[i].bid : null;
+    return far && q.ask ? spreadAsk(q, far.quotes[i], Math.abs(far.strike - s.strike)) : null;
   });
 }
 export function bestOf(prices: (number | null)[], wantHigh: boolean): { index: number; price: number } | null {

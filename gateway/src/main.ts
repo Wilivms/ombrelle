@@ -309,7 +309,7 @@ const handler = createGateway(
         return {
           id: m.id, name: m.name, address: m.address, rfq_url: m.rfq_url, hosted: m.hosted, ours: ours.has(m.address),
           online: !(h && h.downUntil > now) && (recent || (!!m.rfq_url && (await openHealth.up(m.rfq_url)))),
-          last_ok_at: iso(h?.lastOkAt), failures: h?.failures ?? 0, cooling_down_until: h && h.downUntil > now ? iso(h.downUntil) : null, last_error: h?.lastError ?? null,
+          last_ok_at: iso(h?.lastOkAt), failures: h?.failures ?? 0, cooling_down_until: h && h.downUntil > now ? iso(h.downUntil) : null, last_error: h?.failures ? h.lastError : null, // an error it has recovered from is not its state
         };
       }));
     },

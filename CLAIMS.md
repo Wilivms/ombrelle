@@ -116,7 +116,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 ## Code quality
 
-**623 automated tests run on every push, and the live site is checked once a day.**
+**624 automated tests run on every push, and the live site is checked once a day.**
 
 - `workflow_runs.0.conclusion` in [/repos/Wilivms/ombrelle/actions/workflows/tests.yml/runs](https://api.github.com/repos/Wilivms/ombrelle/actions/workflows/tests.yml/runs?branch=main&status=completed&per_page=1) is `success`
 - See: [.github/workflows/tests.yml](.github/workflows/tests.yml), <https://github.com/Wilivms/ombrelle/actions>

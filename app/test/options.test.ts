@@ -17,6 +17,7 @@ import {
   result,
   soldBack,
   strikesFor,
+  spreadAsk,
   unitPrices,
   farLeg,
   contractLegs,
@@ -66,6 +67,16 @@ test("best price: a maker with no room left is passed over, unless nobody has ro
   assert.equal(bestPrice([], put, "protect", 1000)!.index, 0);
   put.quotes[0].askSize = 0;
   assert.equal(bestPrice([], put, "protect", 1000)!.index, 1); // too large for everyone: still a price to start from
+});
+
+test("a spread's price carries one margin, not the sum of its legs' (prices read live on 26 December 2026)", () => {
+  const own = { bid: 0.0062035, mid: 0.0065303, ask: 0.0068566 };
+  const far = { bid: 0.0012321, mid: 0.0013322, ask: 0.0014322 };
+  const price = spreadAsk(own, far, 0.01);
+  assert.ok(price > own.mid - far.mid && price < own.ask - far.bid);
+  assert.ok(Math.abs(price / (own.mid - far.mid) - 1.05) < 0.001); // this maker's margin is 5 % of the value
+  assert.equal(spreadAsk(own, far, 0.004), 0.004); // never more than it can pay
+  assert.equal(spreadAsk({ bid: 1, ask: 3 }, { bid: 0.5, ask: 1 }, 9), 2.5); // a maker that doesn't publish its value
 });
 
 test("best price: lowest ask to buy, highest bid to sell, makers without a price are skipped", () => {
