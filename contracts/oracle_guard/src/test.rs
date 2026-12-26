@@ -1008,3 +1008,5 @@ proptest! {
         prop_assert_eq!(after.map(|v| v.ts), all.iter().find(|t| **t > T).copied());
     }
 }
+
+mod limits;

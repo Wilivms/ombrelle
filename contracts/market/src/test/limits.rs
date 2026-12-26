@@ -159,6 +159,10 @@ fn vault_events_say_what_moved() {
     events(&[(&m.usdc, -110 * S, v - 218 * S)]);
     m.fill(&m.quote(ins.clone(), Side::TakerSells, 1000 * S, 3 * S)); // the maker buys: pays 3
     events(&[(&m.usdc, -3 * S, v - 221 * S)]);
+    m.fill(&m.quote(ins.clone(), Side::TakerSells, 1000 * S, 0)); // the maker is given it: nothing moves in its vault
+    let nothing = MakerFunds { maker: m.maker.clone(), token: m.usdc.address.clone(), delta: 0, balance: v - 221 * S };
+    assert!(!m.env.events().all().events().contains(&nothing.to_xdr(&m.env, &m.market.address)));
+    assert_eq!(m.vault(&m.usdc), v - 221 * S);
     m.market.maker_withdraw(&m.maker, &m.usdc.address, &(21 * S));
     events(&[(&m.usdc, -21 * S, v - 242 * S)]);
     m.market.maker_withdraw(&m.maker, &m.xlm.address, &S);

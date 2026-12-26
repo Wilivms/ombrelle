@@ -288,11 +288,11 @@ node scripts/calibration.ts                        # rebuild the pricing report 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-538 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, no maker buys above another's selling price, and the day's options are settled.
+559 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, makers return signed quotes, no maker buys above another's selling price, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
-| `market`, `oracle_guard`, shared types | `cargo test` | 139 |
+| `market`, `oracle_guard`, shared types | `cargo test` | 160 |
 | Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 223 |
@@ -301,6 +301,7 @@ Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs
 
 - **In a real browser**, on every push: each page on a computer and a phone, with live data, for script errors, overflow and accessibility ([`browser.check.ts`](app/test/browser.check.ts)).
 - 3 of the 223, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- **The tests are tested.** We broke the two contracts' code in 1,014 ways with `cargo mutants`: 20 go unnoticed, and none of them changes a price, a payout or who gets paid ([what we found](docs/DECISIONS.md#e32-breaking-the-contracts-on-purpose-to-find-untested-behaviour-2026-12-26)).
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
 

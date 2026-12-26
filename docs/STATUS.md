@@ -1,12 +1,13 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 02:45 UTC (makers no longer cross each other, in the code; the makers' redeploy is pending). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 04:00 UTC (makers no longer cross each other, in the code; the makers' redeploy is pending). Deadline: 2026-12-29 20:00 UTC._
 
 ## Crossed makers, Cover a loan, BTC calls, measured costs (2026-12-26, 00:20–02:45 UTC)
 - **Our makers crossed each other** on 156 of 286 XLM options: buy from one, sell to another, keep the difference. Fixed in the quoter (DECISIONS E29). **Not live yet:** the three makers still run `e365c31` / `a7d8f33`. Until then `npm run check:live` (in `app/`) fails on that line, on purpose.
 - **BTC calls** are in the makers' price list (E30). The site shows *Bet up* on BTC once the makers are redeployed.
 - **Cover a loan** is live on the Protect page: it reads a Blend loan on mainnet and finds the put (E31). Measured demand: `docs/blend-xlm.md`.
 - **Costs of every operation:** `docs/costs.md`. **First outside user:** `docs/users.md` (position 100; `fills_by.others` = 1).
+- **Tests:** 559. The two contracts were mutation-tested (E32).
 - **CI** also runs clippy, `npm audit` and the site in a real browser (accessibility included). The daily live check looks for crossed prices.
 - **Deployed:** indexer on `1754a79` (01:24 UTC; our new test accounts are out of the stats).
 - **The Aiven project has no spare node:** another project (`filigrane-keep`) runs in it. `deploy` answers 403; use `roll` (`docs/DEPLOY.md`).

@@ -694,3 +694,29 @@ fn token_dates_follow_the_calendar_until_2110() {
     }
     assert!(y > 2110, "past 2100, which is not a leap year");
 }
+
+#[test]
+fn a_pool_ends_empty_once_everyone_is_paid() {
+    let m = tsetup();
+    let ins = Instrument::Put(m.put(1_100_000));
+    m.fill(&m.quote(ins.clone(), Side::TakerBuys, 1000 * S, 2 * S));
+    m.settle_only(10_000_000_000_000); // 0.10: pays 10 of the 110 locked
+    assert_eq!(m.market.redeem_long(&m.taker, &ins, &(400 * S), m.plain(&m.taker)), 4 * S);
+    let p = m.pool(&ins);
+    assert_eq!((p.collateral, p.long_pool, p.short_pool), (106 * S, 6 * S, 100 * S));
+    m.market.redeem_for(&m.taker, &ins);
+    m.market.redeem_for(&m.maker, &ins);
+    let p = m.pool(&ins);
+    assert_eq!((p.collateral, p.long_pool, p.short_pool, p.long_supply, p.short_supply), (0, 0, 0, 0, 0));
+}
+
+#[test]
+fn upgrade_replaces_the_code_and_only_the_admin_can() {
+    let m = setup();
+    let hash = m.env.deployer().upload_contract_wasm(TOKEN_WASM);
+    m.env.set_auths(&[]);
+    assert!(m.market.try_upgrade(&hash).is_err());
+    m.env.mock_all_auths();
+    m.market.upgrade(&hash);
+    assert!(m.market.try_config().is_err(), "the market's functions are gone: the new code answers");
+}
