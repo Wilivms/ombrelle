@@ -1,4 +1,7 @@
-from ombrelle_quoter.hedge import HedgeConfig, HedgePosition, Hedger, HedgeVenue, VenueStatus
+from stellar_sdk import Keypair
+
+from ombrelle_quoter import chain
+from ombrelle_quoter.hedge import HedgeConfig, HedgePosition, Hedger, HedgeVenue, NoetherVenue, VenueStatus
 
 
 class FakeVenue(HedgeVenue):
@@ -92,3 +95,21 @@ def test_mixed_sides_are_unwound_before_opening():
     Hedger([v], CFG).rebalance("XLM", 5_000.0)  # current -7000, target -5000
     assert all(p.delta < 0 for p in v.pos)
     assert sum(p.delta for p in v.pos) == -5_000.0
+
+
+def test_noether_claims_from_the_faucet_only_when_low_and_not_twice_in_a_row(monkeypatch):
+    free, asked = [812.0], []
+    v = NoetherVenue.__new__(NoetherVenue)
+    v.kp, v.usdc, v._claimed = Keypair.random(), "C", 0.0
+
+    class Http:
+        def post(self, url, json, timeout):
+            asked.append(json)
+            return type("R", (), {"json": lambda _: {"success": True, "txHash": "ab"}})()
+
+    v.http = Http()
+    monkeypatch.setattr(chain, "read", lambda *a: int(free[0] * 1e7))
+    assert v.refill() is None and not asked
+    free[0] = 120.0
+    assert "ab" in v.refill() and asked == [{"address": v.kp.public_key, "amount": 1000}]
+    assert v.refill() is None and len(asked) == 1  # the payment may still be on its way

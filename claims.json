@@ -415,7 +415,7 @@
     {
       "id": "tests",
       "criterion": "Code quality",
-      "claim": "625 automated tests run on every push, and the live site is checked once a day.",
+      "claim": "626 automated tests run on every push, and the live site is checked once a day.",
       "see": [
         ".github/workflows/tests.yml",
         "https://github.com/Wilivms/ombrelle/actions"

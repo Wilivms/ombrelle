@@ -69,6 +69,14 @@
     {
       "id": "One-click test account check, 26 Dec 2026",
       "address": "GDL5W6FDKF5OFX72CSTKBB2TIUG7RLTGQ75AO2XY2UAXPC263NFLZD3L"
+    },
+    {
+      "id": "our full check of the live site, 26 Dec 2026",
+      "address": "CAGN5OZR5WJRTIF6FNHOJESRDHPIKHUURTKEPR7FRSM6U7FXL5DKZ2CG"
+    },
+    {
+      "id": "our full check of the live site, 26 Dec 2026",
+      "address": "GCK5P7TG7LZUHC3PJ463ZSFAXQ5G54PP424VMNUECI2OVIAOLVQKOAUO"
     }
   ],
   "test_takers": [
@@ -283,6 +291,18 @@
     {
       "id": "our check of the live Loans page, 26 Dec 2026",
       "address": "CAQ435NAGONA7I7FNOVNYORUPL63DJKSK6ALSFK6BDGP4A3PZT3DXLKB"
+    },
+    {
+      "id": "our full check of the live site, 26 Dec 2026",
+      "address": "GCJOAZGTDIHTBPFQRSUORT35QP33WVVRCDCB7HB57W54X5W4SNYLZUTU"
+    },
+    {
+      "id": "our full check of the live site, 26 Dec 2026",
+      "address": "CBIRCRTWPNNTKC4SM3O4V3OTOAKVZHN6YWMKIGPINEJD2462LEDLBSYZ"
+    },
+    {
+      "id": "our full check of the live site, 26 Dec 2026",
+      "address": "CAGN5OZR5WJRTIF6FNHOJESRDHPIKHUURTKEPR7FRSM6U7FXL5DKZ2CG"
     }
   ]
 }

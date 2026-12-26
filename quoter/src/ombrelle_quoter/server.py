@@ -258,6 +258,12 @@ class State(Inputs):
         self.load_models()
         if self.hedger.venues and now - self.hedge_at > HEDGE_EVERY:
             self.hedge_at = now
+            for v in self.hedger.venues:
+                try:
+                    if done := v.refill():
+                        chain.log("hedge_refill", venue=v.name, result=done)
+                except Exception as e:  # noqa: BLE001 - hedging goes on with what is left
+                    chain.log("hedge_refill_failed", venue=v.name, error=str(e)[:300])
             for asset in ("XLM", "BTC"):
                 try:
                     spot = self.spot_of(asset)

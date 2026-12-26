@@ -20,7 +20,7 @@ import { hostFn, prepareAuth, submitChannels, submitDirect, type Invocation } fr
 import { createGateway, decodeInvocation, DEFAULT_ACCOUNT_FNS, DEFAULT_MARKET_FNS } from "./app.ts";
 import { MemoryRfqLog, PgRfqLog } from "./rfqlog.ts";
 import { createHosted, DEFAULT_GRANT, MakerGrant, MemoryGrantStore, PgGrantStore } from "./hosted.ts";
-import { compact as compactCalibration, computeCalibration, gatherCalibration, noetherHedge, type Asset, type Calibration, type Candle } from "../../shared/src/calibration.ts";
+import { compact as compactCalibration, computeCalibration, gatherCalibration, noetherEquity, noetherHedge, type Asset, type Calibration, type Candle } from "../../shared/src/calibration.ts";
 import { nativeToScVal, scValToNative } from "@stellar/stellar-sdk";
 import { DEFAULT_FAUCET, Faucet, MemoryFaucetStore, PgFaucetStore, type FaucetConfig } from "./faucet.ts";
 import { prepareWalletTx, submitWalletTx, swapXlmToUsdc, treasuryChain, trustlineXdr, USDC_ASSET_ID } from "./treasury.ts";
@@ -98,6 +98,12 @@ const hosted = hostedUrl
         : undefined,
     })
   : undefined;
+const NOETHER_MARKET = "CBHHWFAYLB3SXJCE232DC6WNSK74IBEOROAGCI2AFBA2H5NQOH2KYKNN";
+const noetherReader = {
+  read: async (c: string, fn: string, args: any[]) => scValToNative(await simulateRaw(c, fn, args, feePayerAddress)),
+  toAddressArg: (a: string) => new Address(a).toScVal(),
+  toU64Arg: (n: number) => nativeToScVal(BigInt(n), { type: "u64" }),
+};
 let runway: Runway | null = null;
 let memTopUps: Record<string, TopUpRecord> = {};
 async function refreshRunway() {
@@ -117,6 +123,9 @@ async function refreshRunway() {
       })),
       now,
     });
+    // margin moved into a hedge isn't spent: count it, or every new hedge looks like a leak
+    if (obs.noether && obs.noether.balance !== null)
+      obs.noether.balance = await noetherEquity({ address: obs.noether.address, market: NOETHER_MARKET, ...noetherReader }).then((x) => obs.noether!.balance! + x.equity, () => null);
     // last automatic top-up per address: a failed one turns the row from "auto" into "short" (needs a human)
     const topUpLog: Record<string, TopUpRecord> = (await kv?.get<Record<string, TopUpRecord>>("top_up_log")) ?? memTopUps;
     runway = computeRunway({ ...obs, topUps: topUpLog });
@@ -198,10 +207,7 @@ async function refreshCalibration() {
         ? () =>
             noetherHedge({
               address: accounts.noether!.address, asset: { code: "USDC", issuer: "GCKIUOTK3NWD33ONH7TQERCSLECXLWQMA377HSJR4E2MV7KPQFAQLOLN" },
-              market: "CBHHWFAYLB3SXJCE232DC6WNSK74IBEOROAGCI2AFBA2H5NQOH2KYKNN", maker: "reference",
-              read: async (c, fn, args) => scValToNative(await simulateRaw(c, fn, args, feePayerAddress)),
-              toAddressArg: (a) => new Address(a).toScVal(),
-              toU64Arg: (n) => nativeToScVal(BigInt(n), { type: "u64" }),
+              market: NOETHER_MARKET, maker: "reference", ...noetherReader,
             })
         : undefined,
     });

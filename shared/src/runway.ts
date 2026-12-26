@@ -7,7 +7,7 @@
 //   maker vaults       realised option P&L over the last 7 days (premiums in, payouts out), when negative
 //   agent accounts     the weekly premium caps of its active policies (worst case), / 7; a total budget counts
 //                      as total / weeks left
-//   Noether collateral balance change since a snapshot ≥ 20 h old (gateway database), else unmeasured
+//   Noether collateral free balance + equity of open hedges, change since a snapshot ≥ 20 h old (gateway database), else unmeasured
 //   faucet treasury    what the faucet sent over the last 72 h (gateway database) / 3, per asset
 //
 // XLM fee payers are topped up automatically from friendbot (a throwaway
@@ -175,8 +175,8 @@ export function computeRunway(o: Observations, target = TARGET): Runway {
         basis: measured ? `balance change since ${new Date(n.before!.at * 1000).toISOString()}` : "not measured yet (needs a snapshot ≥ 20 h old)",
       },
       n.balance,
-      (short) => (short ? "claim Noether test USDC from Noether's faucet for the hedge account (B5)" : null),
-      { unreadable: n.balance === null ? "Noether USDC balance could not be read" : undefined },
+      (short) => (short ? "automatic claim from Noether's faucet (reference maker, when under 500)" : null),
+      { automatic: true, unreadable: n.balance === null ? "Noether USDC balance could not be read" : undefined },
     );
   }
   if (o.treasury) {

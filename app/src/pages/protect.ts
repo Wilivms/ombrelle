@@ -12,7 +12,7 @@ import { openWallet } from "./wallet.ts";
 const EXAMPLES = [
   "Protect half my XLM until March",
   "Sell a covered call every week on 10 XLM, 5% above the price",
-  "I hold 0.002 BTC on an exchange. Protect it until January 31",
+  `I hold 0.002 BTC on an exchange. Protect it until ${new Date(Date.now() + 35 * 864e5).toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" })}`,
 ];
 
 /** The agent's answer to a sentence (POST /api/agent/intent). */

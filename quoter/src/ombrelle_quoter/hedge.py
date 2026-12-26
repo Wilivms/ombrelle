@@ -12,6 +12,7 @@ spreads and lowers caps.
 from __future__ import annotations
 
 import json
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, asdict
 from pathlib import Path
@@ -61,6 +62,10 @@ class HedgeVenue(ABC):
     @abstractmethod
     def close(self, pos: HedgePosition, price: float) -> str: ...
 
+    def refill(self) -> str | None:
+        """Top up the collateral when it runs low, if the venue has a way to. Returns what was done."""
+        return None
+
 
 class NoetherVenue(HedgeVenue):
     """Noether perps (testnet). Isolated positions opened directly on the market
@@ -72,6 +77,8 @@ class NoetherVenue(HedgeVenue):
     FEE_BPS = 10.0  # measured: 0.1 % of notional on open
     LEVERAGE = 2
     SLIPPAGE = 0.01
+    FAUCET = "https://testnet.noether.exchange/api/faucet/claim"  # the one their faucet page uses: 1,000 USDC a day
+    LOW = 500.0  # free collateral under which we claim
 
     def __init__(self, kp: Keypair, state_file: Path, state: JsonState | None = None):
         self.kp = kp
@@ -81,6 +88,7 @@ class NoetherVenue(HedgeVenue):
         self.market = ""
         self.usdc = ""
         self._ids: list[int] = list(self.state.get([]))
+        self._claimed = 0.0
 
     def _save(self) -> None:
         self.state.set(self._ids)
@@ -108,6 +116,17 @@ class NoetherVenue(HedgeVenue):
             return VenueStatus(True, "", bal, self.FEE_BPS)
         except Exception as e:  # noqa: BLE001 - any failure means unavailable
             return VenueStatus(False, f"unreachable: {str(e)[:160]}")
+
+    def refill(self) -> str | None:
+        if not self.usdc:
+            self._contracts()
+        pk = self.kp.public_key
+        free = int(chain.read(self.usdc, "balance", [Address(pk).to_xdr_sc_val()], pk)) / 1e7
+        if free >= self.LOW or time.monotonic() - self._claimed < 6 * 3600 and self._claimed:
+            return None
+        self._claimed = time.monotonic()  # one try every six hours, whatever the answer
+        j = self.http.post(self.FAUCET, json={"address": pk, "amount": 1000}, timeout=60.0).json()
+        return f"claimed 1000 USDC, tx {j.get('txHash')}" if j.get("success") else f"refused: {str(j.get('error'))[:160]}"
 
     def price(self, asset: str) -> float:
         j = self.http.get(f"{self.GATEWAY}/v1/markets/{asset}/price").json()

@@ -40,10 +40,10 @@ test("computeRunway: days, target check, actions and manual refills", () => {
   // fee payers refill themselves; a missing account and the others need a human
   assert.equal(by("gateway").state, "auto");
   assert.equal(by("gone").state, "short");
-  assert.equal(r.manual_refills.length, 3);
+  assert.equal(r.manual_refills.length, 2);
   assert.ok(r.manual_refills.some((m) => m.startsWith("gone (GGONE)")));
   assert.ok(r.manual_refills.some((m) => m.startsWith("ref vault (CREF)")));
-  assert.ok(r.manual_refills.some((m) => m.startsWith("noether collateral")));
+  assert.equal(by("noether collateral").state, "auto"); // the reference maker claims from the faucet
   assert.deepEqual(needsTopUp(r).map((x) => x.id), ["gateway"], "missing accounts are not topped up blindly");
 });
 

@@ -360,6 +360,17 @@ export async function gatherCalibration(s: GatherSources): Promise<CalInputs> {
   return { now, positions: pos.positions ?? [], settlements: sets.settlements ?? [], makers, candles, rfqs, svi, hedge };
 }
 
+/** What an account has in open Noether positions: ids and total equity, in Noether USDC. */
+export async function noetherEquity(o: {
+  address: string; market: string;
+  read: (contract: string, fn: string, args: any[]) => Promise<any>; toAddressArg: (a: string) => any; toU64Arg: (n: number) => any;
+}): Promise<{ ids: any[]; equity: number }> {
+  const ids: any[] = (await o.read(o.market, "get_trader_position_ids", [o.toAddressArg(o.address)])) ?? [];
+  let equity = 0;
+  for (const id of ids) equity += Number(await o.read(o.market, "get_position_equity", [o.toU64Arg(Number(id))])) / 1e7;
+  return { ids, equity };
+}
+
 /** Reference maker's Noether hedge: free balance + open position equity − net deposits (Horizon payments). */
 export async function noetherHedge(o: {
   address: string; asset: { code: string; issuer: string }; market: string; maker: string;
@@ -381,8 +392,6 @@ export async function noetherHedge(o: {
     }
     url = recs.length === 200 ? j._links?.next?.href : "";
   }
-  const ids: any[] = (await o.read(o.market, "get_trader_position_ids", [o.toAddressArg(o.address)])) ?? [];
-  let equity = 0;
-  for (const id of ids) equity += Number(await o.read(o.market, "get_position_equity", [o.toU64Arg(Number(id))])) / 1e7;
+  const { ids, equity } = await noetherEquity(o);
   return { maker: o.maker, deposits_net: deposits, free, open_equity: Math.round(equity * 1e7) / 1e7, open_positions: ids.length, asof: Math.floor(Date.now() / 1000) };
 }

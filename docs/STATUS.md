@@ -1,6 +1,14 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 17:45 UTC (loan guard and makers live). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 19:15 UTC (full check of the live site; gateway and mm-reference to redeploy). Deadline: 2026-12-29 20:00 UTC._
+
+## Full check of the live site (2026-12-26, 17:35–19:15 UTC)
+Every flow, on the live site, to the end: the four trades with a test account and with a passkey, the four early exits, a sentence to the agent up to its purchase (position 128), a maker opened and closed. All worked. Fixed on the way:
+- **Hedge collateral** (Noether test USDC): claimed 1,000 (`d0930f97e4899b6eaecd7735c5cff5495d27c725e3f826bbec96c884e68902f4`), and the reference maker now claims by itself when it has under 500 free (`NoetherVenue.refill`, one try every six hours). `/api/status` counted margin moved into a hedge as spent, so it announced an empty reserve on 30 December: it now counts free balance plus the equity of open hedges.
+- **Maker page:** between the two signatures it said "Closed" and offered to withdraw the deposit.
+- **Protect page:** an example named a fixed date (January 31); it is now five weeks ahead.
+- **README:** a dead link.
+- **To deploy, from the Mac:** `node scripts/aiven.ts roll HEAD gateway mm-reference`.
 
 ## Two faults found by following unknown visitors (2026-12-26, 16:10–16:50 UTC)
 - **Four puts from accounts we don't know** (positions 111, 112, 117, 118), and four accounts that stopped before buying: `docs/users.md`. They count in `fills_by.others`; don't add them to `test_takers`.

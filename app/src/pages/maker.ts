@@ -258,7 +258,9 @@ function drawMine() {
   const el = $("#mine");
   const s = mine;
   const vault = Number(s?.vault_usdc ?? 0);
-  if (!s || !session.wallet || (!isMaker(s) && vault === 0 && !leftNote))
+  // between the two signatures the deposit is in the vault and the maker doesn't exist yet: neither "Closed" nor to withdraw
+  const opening = state.name === "busy" && !!s && !isMaker(s);
+  if (!s || !session.wallet || opening || (!isMaker(s) && vault === 0 && !leftNote))
     return paint(
       el,
       `<div class="head intro"><h2>What a maker does</h2><p>Someone asks for a price. Your maker answers within a second and a half, against ours. If its price is the best, the trade settles against your vault and the premium is yours.</p></div>
