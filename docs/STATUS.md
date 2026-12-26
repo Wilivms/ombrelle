@@ -10,6 +10,7 @@ _Last update: 2026-12-26 11:35 UTC (stricter live check, hosted makers capped in
 - **`aiven.ts roll`** waits for a program started after the deploy (`started_at` in `/health`), healthy and with no error.
 - **`aiven.ts`** no longer makes a new `HOSTED_MASTER_SECRET` when it is missing, except in `create`.
 - **Hosted makers** never buy above our models (DECISIONS E29); their image has the price history. Run locally from the files of the image: both models load, 132 MB.
+- **Deployed:** indexer on `b221d31` with the new `roll` (one outside user in the stats).
 - **To deploy, from the Mac** (it has the secrets): `node scripts/aiven.ts roll HEAD mm-hosted gateway mm-reference mm-mistral mm-sirocco`. Only `mm-hosted` changes a price; the others gain `started_at`.
 
 ## Makers and gateway redeployed, no more crossed prices (2026-12-26, 10:32–11:05 UTC)
