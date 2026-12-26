@@ -303,6 +303,22 @@
     {
       "id": "our full check of the live site, 26 Dec 2026",
       "address": "CAGN5OZR5WJRTIF6FNHOJESRDHPIKHUURTKEPR7FRSM6U7FXL5DKZ2CG"
+    },
+    {
+      "id": "loan guard demo (guarded, Blend v2.1), 2026-12-26",
+      "address": "CAKRVHPENDMBPJ2XDQOXGFBWBR5QQ6SG6F2BPR2HH5W67HCFIFADE4B7"
+    },
+    {
+      "id": "loan guard demo (late, Blend v2.1), 2026-12-26",
+      "address": "CDQNIKU2FXKF3HJQO63AP7XOOWPFEUNQA73FQXANADPTZNXJLRBD3OAM"
+    },
+    {
+      "id": "loan guard demo (alone, Blend v2.1), 2026-12-26",
+      "address": "CAIS45QPLV7LFHD7MY7U7EWMCICCQGVBOWHFK5TSARDL2XT5UDF2WBS2"
+    },
+    {
+      "id": "our check of the Loans page on Blend v2.1, 26 Dec 2026",
+      "address": "CCDBER7OSI3QXNHSV4WASXOIOJGYFSMMARH7DKXEKMIEGLEB3Q3KR7ZI"
     }
   ]
 }
