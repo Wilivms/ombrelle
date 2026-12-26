@@ -1,6 +1,13 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 11:35 UTC (stricter live check, hosted makers capped in the code). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 11:50 UTC (hosted makers, gateway and our three makers redeployed on `a98bb4b`). Deadline: 2026-12-29 20:00 UTC._
+
+## Hosted makers, gateway and our three makers on `a98bb4b` (2026-12-26, 11:39–11:49 UTC)
+- **Deployed** with `aiven.ts roll`, one at a time, `mm-open` off meanwhile and on again: mm-hosted 11:41, gateway 11:42, Reference 11:44, Mistral 11:46, Sirocco 11:48. `HOSTED_MASTER_SECRET` was on the Mac and is unchanged.
+- **Hosted makers:** `/health` has `started_at` (11:41:04) and no errors. The maker that was live still is: same rules version, same quote key, same vault, and it still bids on a covered call.
+- **`npm run check:live`** passes, each maker's buying prices included (XLM: 272, 276 and 269 of 282; BTC: 138, 140 and 140 of 147). No crossed price.
+- **`/stats`:** `fills_by.others` = 1, 22 fills.
+- **Seen:** `roll` announced Sirocco 5 s before its new program answered, because the old one had no `started_at` to compare. All the apps rolled here have it now.
 
 ## Bought and sold back for real; stricter checks; hosted makers capped (2026-12-26, 11:08–11:35 UTC)
 - **On the live site**, with a new one-click account (`GAGUFOKN…ZE5AWA`, in `test_takers`), a minute between the two:
@@ -22,7 +29,7 @@ _Last update: 2026-12-26 11:35 UTC (stricter live check, hosted makers capped in
 - **RFQs:** each of the three makers signs in 41 to 123 ms (XLM and BTC puts). A BTC call spread gets three signed quotes, and each maker's BTC list has 71 calls marked `leg_only`.
 - **`gateway-smoke.ts`** crashed before asking for a quote: it looked for a live XLM put in the first 200 series of every kind. It now asks for live XLM series.
 - **Unchanged:** one outside user in the stats, every service healthy, `filigrane-keep` untouched.
-- **Known then:** `roll` could call the old program healthy (fixed, section above). The hosted makers' program still runs `1111992`, without E29.
+- **Known then:** `roll` could call the old program healthy (fixed, section above). The hosted makers' program was updated at 11:41 UTC (section above).
 
 ## First settlements on the new guard, first late settlement (2026-12-26, 08:02–10:20 UTC)
 Read from the contracts and checked on Horizon. The guard runs `d1849201…`.
