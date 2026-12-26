@@ -9,7 +9,6 @@ _Last update: 2026-12-26 15:15 UTC (loan guard live: contract, pool, agent, gate
 - **Replay** (`scripts/replay-loans.py`, 900,000 prices): 278 of 2,722 loans liquidated alone, 16 guarded.
 - **Agent:** `agent/src/loans.ts` (what to do), `loanchain.ts` (reads and sends), a pass every 60 s, `GET`/`POST /guards`. **Gateway:** relays `submit` on our pool, and `/api/agent/guards`.
 - **Deployed on `0149eaf`:** indexer (14:34 UTC), gateway (14:42) and agent (14:50; mm-open was off for three minutes to free a node). Makers stay at `a98bb4b`, keeper at `cd3148c`, mm-open at `45f26c7`. The loan that settles on 27 December at 08:00 UTC is watched by the hosted agent since 14:55 (`GET /api/agent/guards?account=CCDSUZRF…3QRVQ`).
-- **After that:** push the front (the Loans page), README and CLAIMS.md.
 
 ## Competing prices on the home page, *Check us*, attested builds (2026-12-26, 12:10–12:55 UTC)
 - **Home:** the first card shows each maker's price, the best one first. README opens on the same promise.
