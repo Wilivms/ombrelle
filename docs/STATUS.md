@@ -1,6 +1,17 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 10:25 UTC (first settlements on the new guard, first late settlement stored; the makers' redeploy is still pending). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 11:05 UTC (makers and gateway redeployed: no more crossed prices). Deadline: 2026-12-29 20:00 UTC._
+
+## Makers and gateway redeployed, no more crossed prices (2026-12-26, 10:32–11:05 UTC)
+- **Deployed** with `aiven.ts roll`, `mm-open` off meanwhile and on again both times:
+  - 10:32–10:37: Mistral, Reference, Sirocco and the gateway on `64a2415`;
+  - 10:51–10:53: Reference and Sirocco again, on `ba36598`.
+- **Why twice.** After the first pass Reference and Sirocco bought no XLM option at all (0 bids on 282), so nobody could sell to them. The rule of E29 needs both XLM models, and the price history of the second one was only in Mistral's image. `/health` said so under `errors`, with `ok: true`. Fixed by one `COPY` line in each image; `quoter/tests/test_containers.py` checks the three of them.
+- **Crossed prices:** 165 of 358 options before; now 0 of 282 on XLM and 0 of 147 on BTC, with all three makers buying (274, 276 and 268 bids on XLM). `npm run check:live` passed three times on the final code, about four minutes apart.
+- **RFQs:** each of the three makers signs in 41 to 123 ms (XLM and BTC puts). A BTC call spread gets three signed quotes, and each maker's BTC list has 71 calls marked `leg_only`.
+- **`gateway-smoke.ts`** crashed before asking for a quote: it looked for a live XLM put in the first 200 series of every kind. It now asks for live XLM series.
+- **Unchanged:** one outside user in the stats, every service healthy, `filigrane-keep` untouched.
+- **Known:** `roll` calls an app healthy after a minute if it never sees it restart, so check what the new code answers, not only its output. The hosted makers' program still runs `1111992`, without E29.
 
 ## First settlements on the new guard, first late settlement (2026-12-26, 08:02–10:20 UTC)
 Read from the contracts and checked on Horizon. The guard runs `d1849201…`.
@@ -12,15 +23,14 @@ Read from the contracts and checked on Horizon. The guard runs `d1849201…`.
 - **Next:** 29 December, 08:06 UTC, position 87.
 
 ## Crossed makers, Cover a loan, BTC calls, measured costs (2026-12-26, 00:20–02:45 UTC)
-- **Our makers crossed each other** on 156 of 286 XLM options: buy from one, sell to another, keep the difference. Fixed in the quoter (DECISIONS E29). **Not live yet:** the three makers still run `e365c31` / `a7d8f33`. Until then `npm run check:live` (in `app/`) fails on that line, on purpose.
-- **BTC calls** are in the makers' price list (E30). The site shows *Bet up* on BTC once the makers are redeployed.
+- **Our makers crossed each other** on 156 of 286 XLM options: buy from one, sell to another, keep the difference. Fixed in the quoter (DECISIONS E29). Live since 26 December (section above).
+- **BTC calls** are in the makers' price list (E30). Live since 26 December.
 - **Cover a loan** is live on the Protect page: it reads a Blend loan on mainnet and finds the put (E31). Measured demand: `docs/blend-xlm.md`.
 - **Costs of every operation:** `docs/costs.md`. **First outside user:** `docs/users.md` (position 100; `fills_by.others` = 1).
-- **Tests:** 559. The two contracts were mutation-tested (E32).
+- **Tests:** 559 that night. The two contracts were mutation-tested (E32).
 - **CI** also runs clippy, `npm audit` and the site in a real browser (accessibility included). The daily live check looks for crossed prices.
 - **Deployed:** indexer on `1754a79` (01:24 UTC; our new test accounts are out of the stats).
 - **The Aiven project has no spare node:** another project (`filigrane-keep`) runs in it. `deploy` answers 403; use `roll` (`docs/DEPLOY.md`).
-- **Next:** on the Mac that holds the makers' keys: `git pull && node scripts/aiven.ts roll HEAD mm-mistral mm-reference mm-sirocco gateway`, outside 07:30–10:00 UTC. Then `cd app && npm run check:live`.
 - **26 Dec, settlements on the new guard:** done, section above.
 
 ## Our own checks are out of the public stats (2026-12-25, 14:16 UTC, DECISIONS E28)
