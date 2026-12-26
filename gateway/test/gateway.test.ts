@@ -348,3 +348,11 @@ test("series check: concurrent misses share one indexer read, a new listing is s
   t += 3_600_000;
   assert.equal(await live([7]), false);
 });
+
+test("the relay pays for a loan on our Blend pool, and for nothing else there", () => {
+  const POOL = StrKey.encodeContract(Buffer.alloc(32, 7));
+  const cfg = { market: MARKET, marketFns: DEFAULT_MARKET_FNS, accountFns: DEFAULT_ACCOUNT_FNS, loanPool: POOL };
+  assert.equal(checkRelay(invokeB64(POOL, "submit"), cfg).fn, "submit");
+  for (const fn of ["flash_loan", "new_auction", "set_status", "add_context_rule"]) assert.throws(() => checkRelay(invokeB64(POOL, fn), cfg), /HTTP 403/);
+  assert.throws(() => checkRelay(invokeB64(POOL, "submit"), { ...cfg, loanPool: undefined }), /HTTP 403/);
+});

@@ -1,6 +1,15 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 12:55 UTC (competing prices on the home page, *Check us*, contracts built and signed by GitHub). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 14:25 UTC (loan guard: contract, pool, agent and proofs done; agent and gateway to deploy, then the front). Deadline: 2026-12-29 20:00 UTC._
+
+## The loan guard: a put that repays a Blend loan (2026-12-26, 13:20–14:25 UTC)
+[docs/loan-guard.md](loan-guard.md), DECISIONS E33 and E34.
+- **On testnet:** `loan_guard` policy `CCKVUKCE…DFULI`, `loan_oracle`, and a Blend v2 pool of our own, `CBGSWC4G…2IJK2` (Blend's code by hash; 6,000 test USDC lent; ids and transactions in `deployments/testnet-loans.json`; rent paid to 15 March 2027). No deployed contract changed.
+- **Proven with XLM's real price** (`deployments/testnet-loan-demo.json`): a guarded loan sold part of its put and repaid ([`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f)); a guard started after a liquidation had opened closed it ([`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae)); the agent's key repaying with the user's own USDC was refused on-chain ([`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb), FAILED on purpose).
+- **Replay** (`scripts/replay-loans.py`, 900,000 prices): 278 of 2,722 loans liquidated alone, 16 guarded.
+- **Agent:** `agent/src/loans.ts` (what to do), `loanchain.ts` (reads and sends), a pass every 60 s, `GET`/`POST /guards`. **Gateway:** relays `submit` on our pool, and `/api/agent/guards`.
+- **To deploy, from the Mac:** `node scripts/aiven.ts roll HEAD gateway`, then `node scripts/aiven.ts deploy agent` (a singleton). Then register the loan that settles on 27 December at 08:00 UTC: `POST /api/agent/guards {"account":"CCDSUZRFHVON7CSOEUIXKJAGTW3BMMZTW4RPZLRNH4NLTCUMM7A3QRVQ","rule":1}`.
+- **After that:** push the front (the Loans page), README and CLAIMS.md.
 
 ## Competing prices on the home page, *Check us*, attested builds (2026-12-26, 12:10–12:55 UTC)
 - **Home:** the first card shows each maker's price, the best one first. README opens on the same promise.

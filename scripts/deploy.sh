@@ -136,7 +136,7 @@ fi
 log "policies: building"
 (cd "$ROOT/contracts/ombrelle_policy" && stellar contract build >/dev/null 2>&1)
 PWASM="$ROOT/contracts/ombrelle_policy/target/wasm32v1-none/release"
-for p in market_limits transfer_to; do
+for p in market_limits transfer_to loan_guard; do
   hash=$(stellar contract upload --network "$NETWORK" --source "$ADMIN" --wasm "$PWASM/${p}_policy.wasm" 2>/dev/null | tail -1)
   id=$(state "policy_$p")
   if [ -n "$id" ] && [ "$(state "policy_${p}_wasm")" = "$hash" ] && stellar contract info interface --network "$NETWORK" --id "$id" >/dev/null 2>&1; then
@@ -170,5 +170,6 @@ save admin "$ADMIN_ADDR"
 save maker "$MM_ADDR"
 save usdc "$USDC_SAC"
 save xlm "$XLM_SAC"
+if [ "$NETWORK" = testnet ]; then log "loans: scripts/loan-pool.ts 6000 --keep deploys the Blend pool (after a reset, delete deployments/testnet-loans.json first), then copy pool, oracle and oracle_wasm to loan_pool, loan_oracle and loan_oracle_wasm in $OUT"; fi
 log "done -> $OUT"
 cat "$OUT"

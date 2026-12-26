@@ -70,7 +70,7 @@ jobs:
 
   # Is the code in this repo the code running on testnet? Build with the
   # toolchain the deployed WASM report (Rust 1.100.0, stellar CLI 30.0.1),
-  # SHA-256 compared with deployments/testnet.json for all five contracts.
+  # SHA-256 compared with deployments/testnet.json for every contract.
   # The deployed hashes are x86_64 Linux builds (this runner).
   verify-build:
     runs-on: ubuntu-latest
@@ -91,4 +91,6 @@ jobs:
             contracts/option_token/target/wasm32v1-none/release/option_token.wasm
             contracts/ombrelle_policy/target/wasm32v1-none/release/market_limits_policy.wasm
             contracts/ombrelle_policy/target/wasm32v1-none/release/transfer_to_policy.wasm
+            contracts/ombrelle_policy/target/wasm32v1-none/release/loan_guard_policy.wasm
+            target/wasm32v1-none/release/loan_oracle.wasm
 

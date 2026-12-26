@@ -49,3 +49,4 @@ CLAUDE.md
 
 # examples/maker-min key, created on first run
 examples/maker-min/.maker-secret
+.cache/

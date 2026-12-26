@@ -90,6 +90,8 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 - The owner `Default` rule (passkey) stays, so there's no lockout. The user can revoke at any time by removing the rules.
 - These limits are enforced on-chain. The LLM never holds a key that can move funds freely.
 
+- **Loan guard** (DECISIONS E33): one rule of type `Default` + `LoanGuardPolicy`. It lets the agent sell the one put that covers a Blend loan and repay with what it earned, and refuses every other call. Described in [loan-guard.md](loan-guard.md).
+
 ## Off-chain flows
 
 ### RFQ → fill → settle
@@ -222,7 +224,7 @@ The admin is `ombrelle-admin`, a single testnet key. It can:
 - **No price override.** Settlement is permissionless (`record_fixing`, `finalize`, `settle_series`) and uses only the configured sources plus the documented fallback chain (median → drop outlier → extend window → delayed → degraded after 24 h on the Reflector CEX feed).
 
 ### Smart-account policies (`ombrelle_policy`)
-- `MarketLimitsPolicy` and `TransferToPolicy` have **no admin and no upgrade**: they are immutable contracts. Limits are installed per account by the account's owner (passkey) and can only be changed or removed by that owner.
+- `MarketLimitsPolicy`, `TransferToPolicy` and `LoanGuardPolicy` have **no admin and no upgrade**: they are immutable contracts. Limits are installed per account by the account's owner (passkey) and can only be changed or removed by that owner.
 - The agent's key can only act inside rules A/B/C. Phase 3 proves the alternatives fail on-chain: over size, over premium, a disallowed side, USDC to anyone but the market, and use of the owner's rule.
 
 ### Off-chain components

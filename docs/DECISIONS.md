@@ -765,7 +765,7 @@ A BTC call can't be sold alone, because there is no BTC to lock here. It was the
 - **The size.** With a strike at or above the liquidation price, a put on debt / strike XLM keeps the loan healthy at expiry at any XLM price, once its payout is used to repay. The worst case is a price of zero.
 - **Read on mainnet, bought on testnet.** The site says so. It asks for an address, never a signature.
 - **Said next to the button:** the put pays on its date, not before.
-- **Not done:** repaying the loan automatically. It needs the borrower's account to give that right to a contract, on mainnet.
+- **Repaying the loan automatically:** done on testnet the same day (E33).
 
 ### E32. Breaking the contracts on purpose, to find untested behaviour (2026-12-26)
 - **How.** `cargo mutants` changes one thing at a time in the source (a `<` into `<=`, a function into nothing) and runs the tests. If they still pass, nobody would have noticed that bug. 1,014 changes on `market` and `oracle_guard`.
@@ -775,3 +775,16 @@ A BTC call can't be sold alone, because there is no BTC to lock here. It was the
   - `release_bond` with a bond of zero, which does nothing twice;
   - the guard's `upgrade`, not tested here but [run on testnet](https://stellar.expert/explorer/testnet/tx/d03296a5ffa8e0d21cd1c8f8192fa102df3c7d90a56670f5be8fd3009b3321dd) on 25 December.
 - **Again:** `cargo install cargo-mutants && cargo mutants -p market -p oracle-guard` (a few hours). It isn't in CI because of that.
+
+### E33. The loan guard: the put repays the loan by itself (2026-12-26)
+Full description: [loan-guard.md](loan-guard.md).
+- **One contract, one rule, one signature.** First version: three rules (repay, pay the pool, sell the put), three contracts, four signatures. A batching contract would have grouped them, but Smart Account Kit refuses to sign several account changes at once, and that refusal protects users. So one policy on a `Default` rule, which must then refuse every call it doesn't list; a test tries 16 others.
+- **Only the put's money.** A cap on repayments would still have let the agent spend the user's USDC. The contract counts what the sales brought in, reads the payout from the market's settlement, and allows nothing above.
+- **It reads the oracle when it sells and the market when it repays.** Never the contract being called: Soroban forbids it.
+- **Settings from data, not taste.** 90 runs over 2,722 start days ([replay](replay-loans.md)). The obvious one (strike at the liquidation price, exact size, sell at the first alert) saved four loans in ten. The one kept saves more than nine in ten, and costs almost three times as much.
+- **Our own Blend pool.** Blend's public test pool lends a different test USDC. Same code, by hash; Reflector's prices.
+- **The proof uses no staged price.** Three identical loans opened a hair above their limit, and XLM's real price decides.
+- **Rejected:** a reserve the user locks (it has to be 37 % of the debt to do as well); rolling the put down after each sale (more trades, each paying the makers' spread); the agent buying the put (a second, wider right for something the user signs once).
+
+### E34. Every claim comes with its check (2026-12-26)
+[`claims.json`](../claims.json) lists what we claim, the judging criterion it bears on, the evidence, and a check a program can run: a transaction and its expected outcome, a contract and its code hash, a URL and a value. `scripts/verify.ts` runs them all. The site serves the same file and an `llms.txt`, so a reviewer, human or not, doesn't have to look for the evidence or take our word.

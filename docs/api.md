@@ -557,6 +557,12 @@ Every candidate series is quoted by every maker through the shared aggregator ([
 - `migrated`: a rolling put policy was moved to a fixed floor (the demo account), with its total budget.
 - `activated`, `paused`, `cancelled`, `ended`
 
+### `POST /guards` { account, rule }
+Start watching a loan ([loan-guard.md](loan-guard.md)). `account` is the borrower's smart account, `rule` the id of the `loan_guard` rule its owner signed. Everything else is read from the chain, so anyone may call it: 409 `not_a_guard` (with `detail`) unless the rule is on the account, names this agent, and describes a put, a pool and a market that are ours. Called again for a known guard, the agent looks at the loan at once. Returns the guard. Through the gateway: `POST /api/agent/guards`.
+
+### `GET /guards[?account=C...]`
+`{ guards: [{ id, account, rule, status: "active" | "ended" | "cancelled", series, strike, expiry, health, price, owed, liquidation_price, held, sold, earned, repaid, saying, checked_at, events: [{ at, kind, text, tx?, usdc?, size?, health?, price? }] }] }`, newest first, 50 at most. `kind`: `started`, `sold`, `repaid`, `refused` (no maker, or a bid too low), `error` (tried again a minute later), `ended`, `cancelled`. Through the gateway: `GET /api/agent/guards`.
+
 ### `GET /health`
 ```json
 { "ok": true, "started_at": "...", "last_cycle": "...", "active_policies": 2, "default_account": "C...",

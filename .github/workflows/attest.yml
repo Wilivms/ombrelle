@@ -19,8 +19,8 @@ jobs:
       - run: scripts/verify-build.sh
       - run: |
           mkdir wasm
-          cp target/wasm32v1-none/release/{market,oracle_guard}.wasm contracts/option_token/target/wasm32v1-none/release/option_token.wasm \
-            contracts/ombrelle_policy/target/wasm32v1-none/release/{market_limits,transfer_to}_policy.wasm wasm/
+          cp target/wasm32v1-none/release/{market,oracle_guard,loan_oracle}.wasm contracts/option_token/target/wasm32v1-none/release/option_token.wasm \
+            contracts/ombrelle_policy/target/wasm32v1-none/release/{market_limits,transfer_to,loan_guard}_policy.wasm wasm/
       - uses: actions/attest-build-provenance@v2
         with: { subject-path: "wasm/*.wasm" }
       - uses: actions/upload-artifact@v4

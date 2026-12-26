@@ -48,6 +48,8 @@ export interface GatewayConfig {
   allowedOrigins?: string;
   /** smart-account functions the relay accepts (owner-signed rule management) */
   accountFns: string[];
+  /** the Blend pool the loan guard works on: a passkey account may post, borrow and repay there, gasless */
+  loanPool?: string;
   /** market functions the relay accepts */
   marketFns: string[];
   /** classic USDC asset the trustline helper and /api/tx/submit accept ("USDC:G...") */
@@ -164,9 +166,11 @@ export function isAccountDeploy(funcB64: string, wasmHash = SAK.accountWasmHash)
 }
 
 /** Decode a base64 HostFunction and check it is a call the relay accepts. */
-export function checkRelay(funcB64: string, cfg: Pick<GatewayConfig, "market" | "marketFns" | "accountFns">): { contract: string; fn: string } {
+export function checkRelay(funcB64: string, cfg: Pick<GatewayConfig, "market" | "marketFns" | "accountFns" | "loanPool">): { contract: string; fn: string } {
   const { contract, fn } = decodeInvocation(funcB64);
-  if (contract === cfg.market) {
+  if (cfg.loanPool && contract === cfg.loanPool) {
+    if (fn !== "submit") throw new HttpError(403, { error: "not_allowed", detail: `pool.${fn} is not relayed` });
+  } else if (contract === cfg.market) {
     if (!cfg.marketFns.includes(fn)) throw new HttpError(403, { error: "not_allowed", detail: `market.${fn} is not relayed` });
   } else if (!contract.startsWith("C") || !cfg.accountFns.includes(fn)) {
     throw new HttpError(403, { error: "not_allowed", detail: `only market (${cfg.marketFns.join(", ")}) and smart-account rule management (${cfg.accountFns.join(", ")}) are relayed` });
@@ -342,6 +346,11 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         }
         // pause/resume are the operator's (agent API with the internal token): a policy id is public, so anyone
         // could switch someone else's policy off. cancel is accepted by the agent only once the owner removed the rule.
+        if (rest[0] === "guards" && rest.length === 1) {
+          limit("write", ip);
+          const b = await readBody(req, cfg.maxBody); // { account, rule }: the agent reads the rest from the chain
+          return upstream(cfg.agentUrl, "/guards", { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
+        }
         if (rest[0] === "policies" && rest.length === 3 && ["activate", "cancel"].includes(rest[2])) {
           limit("write", ip);
           const b = await readBody(req, cfg.maxBody); // activate: { rules } = the context rules the owner just signed
@@ -375,6 +384,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
       if (!base) throw new HttpError(404, { error: "unknown_maker" });
       return upstream(base, `/${rest[1]}${url.search}`);
     }
+    if (area === "agent" && rest[0] === "guards" && rest.length === 1) return upstream(cfg.agentUrl, "/guards" + url.search, { headers: internal });
     if (area === "agent" && rest[0] === "policies" && rest.length <= 3 && (rest.length < 3 || rest[2] === "decisions"))
       return upstream(cfg.agentUrl, "/" + rest.map(encodeURIComponent).join("/") + url.search, { headers: internal });
     throw new HttpError(404, { error: "not_found" });

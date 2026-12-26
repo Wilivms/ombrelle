@@ -307,3 +307,34 @@ export async function submitChannels(inv: Invocation | xdr.HostFunction, auth: x
 }
 
 export { Account };
+
+// ------------------------------------------------------------ the loan guard (contracts/ombrelle_policy/loan_guard)
+export interface GuardParams {
+  market: string;
+  oracle: string;
+  pool: string;
+  usdc: string;
+  series: number;
+  /** 7 decimals */
+  strike: bigint;
+  expiry: number;
+  maxSize: bigint;
+  triggerPrice: bigint;
+  minIntrinsicBps: number;
+}
+export const guardParamsScVal = (p: GuardParams) =>
+  struct({
+    market: addr(p.market), oracle: addr(p.oracle), pool: addr(p.pool), usdc: addr(p.usdc), series: u32(p.series), underlying: u32(0), strike: i128(p.strike),
+    expiry: u64(p.expiry), max_size: i128(p.maxSize), trigger_price: i128(p.triggerPrice), min_intrinsic_bps: u32(p.minIntrinsicBps),
+  });
+/** `add_context_rule` for the guard: one rule of type `Default`, whose policy refuses every call it doesn't list. */
+export const guardRuleArgs = (policy: string, agent: string, validUntil: number, p: GuardParams) => [
+  vec([sym("Default")]), xdr.ScVal.scvString("omb-loan"), u32(validUntil), vec([ed25519Signer(agent)]),
+  xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: addr(policy), val: guardParamsScVal(p) })]),
+];
+/** Blend's `submit(from, spender, to, requests)`, all three the same account. */
+export const BLEND_REQUEST = { supply: 0, supplyCollateral: 2, withdrawCollateral: 3, borrow: 4, repay: 5, fillLiquidation: 6, closeLiquidation: 9 } as const;
+export const blendSubmit = (pool: string, account: string, requests: { type: number; address: string; amount: bigint }[]): Invocation => ({
+  contract: pool, fn: "submit",
+  args: [addr(account), addr(account), addr(account), vec(requests.map((r) => struct({ request_type: u32(r.type), address: addr(r.address), amount: i128(r.amount) })))],
+});

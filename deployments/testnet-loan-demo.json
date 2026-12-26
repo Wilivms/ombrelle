@@ -1,0 +1,298 @@
+{
+  "loans": {
+    "settles": {
+      "txs": {
+        "fund_xlm": "6cbd93eda720911616426d597bd5ab89fa73223ec440232ac6ee06f19c286ad1",
+        "fund_usdc": "ed5b1e545aa92a6853e9e3f2764d7136752883fd794eefd36c3799f13b15c56b",
+        "borrow": "2e2185935ef89c93f7ca547e96e9dc2b1c9dbe4c55a44e5710f346697083aef5",
+        "buy_put": "2636100468f3d62295c8bce45787437414c13e71f8472aa0b3d2021e8f8b862f",
+        "sign_guard": "d66bd277e7b54f9eef8fdf0503fa0f0707ca45826c300ffee9c6c059c70ce122"
+      },
+      "account": "CCDSUZRFHVON7CSOEUIXKJAGTW3BMMZTW4RPZLRNH4NLTCUMM7A3QRVQ",
+      "posted_xlm": 800,
+      "borrowed_usdc": 60.1289,
+      "health_at_start": 1.1,
+      "price_at_start": 0.11601945590529,
+      "liquidation_price": 0.10547223271253693,
+      "series": 308,
+      "strike": 0.12,
+      "expiry": 1798358400,
+      "put_xlm": 792,
+      "premium": 3.6191161,
+      "maker": "Ombrelle Reference",
+      "rule": 1
+    },
+    "first": {
+      "txs": {
+        "fund_xlm": "cd7dded3340b3e6ab45c009b0e532a8fd14602a7a8f62e888a09de5ad918bfbb",
+        "fund_usdc": "ea9a2c721715c3b6a3264f6b2db559ddca2249d49700b48ace39d8d7a4cf76bd",
+        "borrow": "37e882cb6a2eb6a879becf2078dd00a990ec8c9a52a436ebd5550d4701bbff03",
+        "buy_put": "c24889745e1d6b0c87da6ff8a4a22150eab33eb947f03a93683955ec1a54e95a",
+        "sign_guard": "1f1a8de6bcef992b5d1fde727da45b2d9eb3756886541e481feebad98169bee8"
+      },
+      "account": "CDKP7QN46V6QJPD4HB4V5MUB5UZ6K3CL6UCH7EE6UOKLSPMRSEDX2YMC",
+      "posted_xlm": 800,
+      "borrowed_usdc": 65.6132,
+      "health_at_start": 1.006,
+      "price_at_start": 0.11577954900382,
+      "liquidation_price": 0.11508901487158099,
+      "series": 378,
+      "strike": 0.13,
+      "expiry": 1798790400,
+      "put_xlm": 797,
+      "premium": 12.6353419,
+      "maker": "Ombrelle Reference",
+      "rule": 1,
+      "guard": {
+        "status": "active",
+        "sold": 94.7861,
+        "earned": 1.4115792,
+        "repaid": 1.4115792,
+        "health": 1.030220588146888,
+        "events": [
+          {
+            "at": 1798292747,
+            "kind": "started",
+            "text": "watching the loan until 2027-01-01"
+          },
+          {
+            "at": 1798292751,
+            "kind": "sold",
+            "text": "sold 94.7861 XLM of the put to Mistral for 1.4116 USDC: the loan's health is 1.008",
+            "tx": "467a8bed5747fc97a71eff036e200ba5e4bb567910274ed14f843a2f9dc4ffbc",
+            "usdc": 1.4115792,
+            "size": 94.7861,
+            "health": 1.0080567865224745,
+            "price": 0.11601945590529
+          },
+          {
+            "at": 1798292755,
+            "kind": "repaid",
+            "text": "repaid 1.4116 USDC: the put brought in 1.4116 USDC",
+            "tx": "7a828076b37502ae79acc6e6eabc6b2debc40f0c7e5c1516df52e07063b0bc2b",
+            "usdc": 1.4115792,
+            "health": 1.0080567853954674,
+            "price": 0.11601945590529
+          }
+        ]
+      }
+    },
+    "alone_0": {
+      "txs": {
+        "fund_xlm": "0f7991b324f4035ca4a2fc9829d10b0f417821447a63c00f8f9b8a63757cb0be",
+        "borrow": "c5a6e06312e965b9ecefb262eeafbf4da8805b385c9358bce9337ce9b91cc4bd"
+      },
+      "account": "CAT7RXBI3JZUTGOBVUUUT4ZD7KYPMDCUIOXW2D35BYCKVEJIMS34WYZV",
+      "posted_xlm": 800,
+      "borrowed_usdc": 65.6132,
+      "health_at_start": 1.006,
+      "price_at_start": 0.11577954900382,
+      "liquidation_price": 0.11508901489594126
+    },
+    "late_0": {
+      "txs": {
+        "fund_xlm": "8887350218ba3bea109ff6f53a45aac8f5297ef4ac805e41e96a85e12dc4f803",
+        "fund_usdc": "17d74d4cf42c8c41226739c8aba7d850b4516c51c472b36cfff065fad2c5d5f4",
+        "borrow": "8304c3cb8d82729a12775dcc964eb26ebfa8d69cd8b1fb59c3023c6291689956",
+        "buy_put": "0a31c7bfaa8b57616672841ef01e02768c2f6ff632e2bb7842cbb06e85b9f742",
+        "sign_guard": "dfe019b5ec87bf2218a9d7c9b99941a6ca77f060294f5d8abfc8e3870ec13e61"
+      },
+      "account": "CAUAYS6DECC3AFXAIOA43HCLQQA5ILT6RZAYQMMSA26ESI2QMBWP2TS5",
+      "posted_xlm": 800,
+      "borrowed_usdc": 65.8783,
+      "health_at_start": 1.004,
+      "price_at_start": 0.11601945590529,
+      "liquidation_price": 0.11555722704123807,
+      "series": 378,
+      "strike": 0.13,
+      "expiry": 1798790400,
+      "put_xlm": 801,
+      "premium": 12.5311465,
+      "maker": "Ombrelle Reference",
+      "rule": 1
+    },
+    "alone": {
+      "txs": {
+        "fund_xlm": "2a873ec1ab51af969fd4c6279dbeed44a0a70670c138d5614322d6ba963e72fa",
+        "borrow": "113d99d94e9a7f4dc249bc33589369b388568e240025077c770c5f3199a631f0",
+        "liquidation_opened": "4f1c0b325cf946aa7cc63254386a2fd00982a4d6660a0fab7718a649fa0d60db"
+      },
+      "account": "CAMYSJW5QOXHMEAM3CCIJY745IREWMROPHUBTDU2A76QF57THRI4GL4F",
+      "posted_xlm": 800,
+      "borrowed_usdc": 66.2822,
+      "health_at_start": 1.0005,
+      "price_at_start": 0.11632377535967,
+      "liquidation_price": 0.11626564249510826,
+      "liquidation": {
+        "percent": 45,
+        "price": 0.11565660483689,
+        "health": 0.9947,
+        "at": 1798294326
+      }
+    },
+    "late": {
+      "txs": {
+        "fund_xlm": "8ed757c653f2bea9d94f6e1a9d3d216ddf7d16a396ff45fa1b172f4f99cf615d",
+        "fund_usdc": "47a747b428336088f3f7a375063096d069caf99eea093fe0d2bc026bf1b2fd59",
+        "borrow": "d8c2d18119cbfc169dd25658e1b1446b8900cc7cb5b88af528199812bd6b0f9b",
+        "buy_put": "4c38fc6f035a45ef7976ed0cdc448570640ed80ffe810a08bd4f30e82d4e546f",
+        "sign_guard": "b25f1f11639807ee633ae253336c31bbe07b1f3eec2c0104e30f05c6e9c3f396",
+        "liquidation_opened": "d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1"
+      },
+      "account": "CA3UNZD3UQ5CTR5JV63YBOGM2RBKQU37TMPHNNYWYWPSGAWQDAWFFOR4",
+      "posted_xlm": 800,
+      "borrowed_usdc": 66.2822,
+      "health_at_start": 1.0005,
+      "price_at_start": 0.11632377535967,
+      "liquidation_price": 0.11626564258392302,
+      "series": 378,
+      "strike": 0.13,
+      "expiry": 1798790400,
+      "put_xlm": 805,
+      "premium": 12.3632512,
+      "maker": "Ombrelle Reference",
+      "rule": 1,
+      "liquidation": {
+        "percent": 45,
+        "price": 0.11565660483689,
+        "health": 0.9947,
+        "at": 1798294260
+      },
+      "guard": {
+        "status": "active",
+        "sold": 150.8051,
+        "earned": 2.2925494,
+        "repaid": 2.2925494,
+        "health": 1.0303608380773808,
+        "events": [
+          {
+            "at": 1798294307,
+            "kind": "started",
+            "text": "watching the loan until 2027-01-01"
+          },
+          {
+            "at": 1798294310,
+            "kind": "sold",
+            "text": "sold 150.8051 XLM of the put to Mistral for 2.2925 USDC: a liquidation is open",
+            "tx": "ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7",
+            "usdc": 2.2925494,
+            "size": 150.8051,
+            "health": 0.9947230280596357,
+            "price": 0.11565660483689
+          },
+          {
+            "at": 1798294316,
+            "kind": "repaid",
+            "text": "repaid 2.2925 USDC and closed the liquidation: the put brought in 2.2925 USDC",
+            "tx": "10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae",
+            "usdc": 2.2925494,
+            "health": 0.9947230265307468,
+            "price": 0.11565660483689
+          }
+        ]
+      }
+    },
+    "guarded": {
+      "txs": {
+        "fund_xlm": "68a4b5f1594b204b5572304c60a95ac4e182e0404202bc3d0ebc20774ad40c9c",
+        "fund_usdc": "1f6616a7ace970a3b77a00acc6a9c19658531aa687fddc58e163d73395876471",
+        "borrow": "79386b03ffb9ad6baf4df8949f05208aff387a252c6fee00f2afd0cb6191038e",
+        "buy_put": "4c910800e3deb786a981bef5d7952730413950830c3bcbb5ea43070cd31f8f91",
+        "sign_guard": "ca26c99c2bb50b746ecd4aa78c908224bb51f3c41add339401179035d224c732"
+      },
+      "account": "CCHCX5TPPRU22MINNP2ADOELUHV3GRXJ2Z2UNXQQHBM7MRXBS6IHU5FX",
+      "posted_xlm": 800,
+      "borrowed_usdc": 66.2822,
+      "health_at_start": 1.0005,
+      "price_at_start": 0.11632377535967,
+      "liquidation_price": 0.11626564253018401,
+      "series": 378,
+      "strike": 0.13,
+      "expiry": 1798790400,
+      "put_xlm": 805,
+      "premium": 12.3699241,
+      "maker": "Ombrelle Reference",
+      "rule": 1,
+      "guard": {
+        "status": "active",
+        "sold": 131.0659,
+        "earned": 1.9170463,
+        "repaid": 1.9170463,
+        "health": 1.0302987959971994,
+        "events": [
+          {
+            "at": 1798294023,
+            "kind": "started",
+            "text": "watching the loan until 2027-01-01"
+          },
+          {
+            "at": 1798294031,
+            "kind": "sold",
+            "text": "sold 131.0659 XLM of the put to Mistral for 1.9170 USDC: the loan's health is 1.000",
+            "tx": "709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408",
+            "usdc": 1.9170463,
+            "size": 131.0659,
+            "health": 1.0004999969861674,
+            "price": 0.11632377535967
+          },
+          {
+            "at": 1798294035,
+            "kind": "repaid",
+            "text": "repaid 1.9170 USDC: the put brought in 1.9170 USDC",
+            "tx": "9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f",
+            "usdc": 1.9170463,
+            "health": 1.0004999939036279,
+            "price": 0.11632377535967
+          }
+        ]
+      }
+    }
+  },
+  "attack": {
+    "on": "CCHCX5TPPRU22MINNP2ADOELUHV3GRXJ2Z2UNXQQHBM7MRXBS6IHU5FX",
+    "rule": 1,
+    "at": "2026-12-26T14:13:41.144Z",
+    "tries": [
+      {
+        "tried": "take the collateral out",
+        "refused": true,
+        "error": "loan_guard #8"
+      },
+      {
+        "tried": "take it out to the account itself",
+        "refused": true,
+        "error": "loan_guard #15"
+      },
+      {
+        "tried": "borrow more",
+        "refused": true,
+        "error": "loan_guard #15"
+      },
+      {
+        "tried": "send the account's USDC elsewhere",
+        "refused": true,
+        "error": "loan_guard #8"
+      },
+      {
+        "tried": "repay with the user's own USDC",
+        "refused": true,
+        "error": "loan_guard #18"
+      },
+      {
+        "tried": "buy an option with the user's money",
+        "refused": true,
+        "error": "loan_guard #9"
+      },
+      {
+        "tried": "give itself another right",
+        "refused": true,
+        "error": "loan_guard #6"
+      }
+    ],
+    "on_chain": {
+      "tried": "repay with the user's own USDC",
+      "tx": "b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb",
+      "status": "FAILED"
+    }
+  }
+}

@@ -3,8 +3,10 @@
 // 1. every transaction hash in README.md and docs/PROOF.md exists on Horizon, successful unless the README says FAILED
 // 2. every contract is live, and runs the WASM recorded in deployments/testnet.json
 // 3. the hosted services answer, and three makers return quotes signed for this market
+// 4. every claim of claims.json holds
 import { readFileSync } from "node:fs";
 import { Contract, rpc } from "@stellar/stellar-sdk";
+import { checkAll } from "./claims.ts";
 
 const ROOT = new URL("..", import.meta.url).pathname;
 const HORIZON = "https://horizon-testnet.stellar.org";
@@ -42,6 +44,8 @@ for (const [name, wasm] of [
   ["oracle_guard", "oracle_guard_wasm"],
   ["policy_market_limits", "policy_market_limits_wasm"],
   ["policy_transfer_to", "policy_transfer_to_wasm"],
+  ["policy_loan_guard", "policy_loan_guard_wasm"],
+  ["loan_oracle", "loan_oracle_wasm"],
 ]) {
   const { entries } = await server.getLedgerEntries(new Contract(deployed[name]).getFootprint());
   const runs = !!entries[0]?.val.toXDR("hex").includes(deployed[wasm]);
@@ -61,6 +65,9 @@ const { body: rfq } = await json(`${GATEWAY}/api/rfq`, {
   body: JSON.stringify({ instrument: { type: "Put", legs: [Number(put.id)] }, side: "buy", size: "100" }),
 });
 check(rfq.quotes?.length > 0, `RFQ on put ${put.strike} ${put.expiry_iso}: ${rfq.quotes?.length ?? 0} signed quotes. ${rfq.why ?? JSON.stringify(rfq)}`);
+
+console.log("\nclaims.json: what we claim, by judging criterion (CLAIMS.md)");
+failed += await checkAll();
 
 console.log(failed ? `\n${failed} check(s) failed` : `\nAll checks passed (${rows.size} transactions)`);
 process.exit(failed ? 1 : 0);

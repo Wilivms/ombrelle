@@ -11,6 +11,8 @@ import { migrateToFixed, runAll } from "./executor.ts";
 import { ClaudeIntentModel } from "./llm.ts";
 import { ClaudeMakerIntentModel } from "./makerintent.ts";
 import { PgBackend, Store } from "./store.ts";
+import { LiveLoanChain } from "./loanchain.ts";
+import { fileGuards, kvGuards, LoanGuards } from "./loans.ts";
 import { fileBook, kvBook, OnDemand } from "./ondemand.ts";
 import { connectPg, databaseUrl, Kv } from "../../shared/src/db.ts";
 import { holdLease } from "../../shared/src/lease.ts";
@@ -45,9 +47,11 @@ if (process.argv.includes("--once")) {
   process.exit(0);
 }
 
-const onDemand = await OnDemand.open(chain, db ? kvBook(await Kv.open(db, "agent")) : fileBook(join(ROOT, "agent", "data", "on-demand.json")), () => chain.now());
+const kv = db ? await Kv.open(db, "agent") : null;
+const guards = await LoanGuards.open(new LiveLoanChain(chain.d, chain.agent, (r) => chain.quote(r)), kv ? kvGuards(kv) : fileGuards(join(ROOT, "agent", "data", "loan-guards.json")));
+const onDemand = await OnDemand.open(chain, kv ? kvBook(kv) : fileBook(join(ROOT, "agent", "data", "on-demand.json")), () => chain.now());
 const ctx: Ctx = {
-  chain, store, onDemand, model: new ClaudeIntentModel(), makerModel: new ClaudeMakerIntentModel(),
+  chain, store, onDemand, guards, model: new ClaudeIntentModel(), makerModel: new ClaudeMakerIntentModel(),
   defaults: { account: agentDep.smart_account, rules: { market: agentDep.rules.A_market, usdc: agentDep.rules.B_usdc, xlm: agentDep.rules.C_xlm } },
   startedAt: new Date().toISOString(), lastCycle: () => lastCycle,
   agentSigner: agentDep.agent_signer, onActivated: () => void tick(),
@@ -67,3 +71,20 @@ const tick = async () => {
 };
 setInterval(() => void tick(), EVERY);
 void tick();
+
+// loans are watched more often: the price a Blend pool reads changes every five minutes (docs/loan-guard.md)
+const GUARD_EVERY = Number(process.env.GUARD_INTERVAL_SECS ?? 60) * 1000;
+let guarding = false;
+const watch = async () => {
+  if (guarding) return;
+  guarding = true;
+  try {
+    await guards.pass();
+  } catch (e) {
+    console.error(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "guard_pass_failed", error: String((e as Error)?.message ?? e).slice(0, 200) }));
+  } finally {
+    guarding = false;
+  }
+};
+setInterval(() => void watch(), GUARD_EVERY);
+void watch();

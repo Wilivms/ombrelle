@@ -291,7 +291,7 @@ const handler = createGateway(
   {
     indexerUrl, agentUrl, keeperUrl: process.env.KEEPER_URL ?? "http://localhost:8781", makerUrls, internalToken, market: d.market,
     maxBody: Number(process.env.MAX_BODY_BYTES ?? 32_768), trustProxy: process.env.TRUST_PROXY === "1", allowedOrigins: process.env.ALLOWED_ORIGINS,
-    accountFns: DEFAULT_ACCOUNT_FNS, marketFns: DEFAULT_MARKET_FNS, usdcAsset: USDC_ASSET_ID,
+    accountFns: DEFAULT_ACCOUNT_FNS, loanPool: d.loan_pool, marketFns: DEFAULT_MARKET_FNS, usdcAsset: USDC_ASSET_ID,
   },
   {
     fetch,

@@ -148,9 +148,9 @@ ${rest.map((l) => `| ${n(l.xlm)} | ${n(l.usd)} | ${n(l.fall_pct, 1)} % |`).join(
 - On XLM's daily closes since 2018, a fall of 25 % came within 30 days of ${n(fell(25, 30))} % of all days, and one of 40 % within 30 days of ${n(fell(40, 30))} %.
 
 ## What Ombrelle does for them
-On the [Protect page](https://ombrelle.vercel.app/#protect), *Cover the loan* reads a Blend loan from its address and finds the put that keeps it healthy. The rule is one line: with a strike at or above the liquidation price, a put on **debt ÷ strike** XLM pays enough at expiry to repay what the fall made too heavy, whatever XLM's price, down to zero (checked on 2,000 random loans in [\`loan.test.ts\`](../app/test/loan.test.ts)).
+On the [Loans page](https://ombrelle.vercel.app/#loans), *Already borrowing on Blend?* reads a Blend loan from its address and finds the put that keeps it healthy. The rule is one line: with a strike at or above the liquidation price, a put on **debt ÷ strike** XLM pays enough at expiry to repay what the fall made too heavy, whatever XLM's price, down to zero (checked on 2,000 random loans in [\`loan.test.ts\`](../app/test/loan.test.ts)).
 
-**What it doesn't do.** The option pays at its expiry, not before. A loan can be liquidated the day before, so until then the holder has to act: sell the put back to a maker, which is worth more after a fall, and repay early. The put is on testnet; the loan is only read.
+**Before that day.** A loan can be liquidated the day before the option pays. On testnet, [the loan guard](loan-guard.md) handles it: an agent sells part of the put back when the loan nears its limit, and repays with it. **What it doesn't do:** act on a mainnet loan. Those are only read.
 
 ## Limits
 - Pools are the ones where someone moved XLM collateral in the RPC's window (7 days). A pool nobody touched is missing.

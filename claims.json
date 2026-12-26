@@ -1,0 +1,482 @@
+{
+  "project": {
+    "name": "Ombrelle",
+    "site": "https://ombrelle.vercel.app",
+    "what": "Options on XLM and BTC on Stellar (testnet). Pick a floor price: market makers compete to cover you, everything owed is locked in a contract, and an agent can protect you, or your loan, inside limits your account enforces.",
+    "how": "Built for Stellar Hacks: Full Orbit, category Wild. Soroban contracts in Rust, services in TypeScript and Python, site in TypeScript. Everything runs on Stellar testnet; nothing in the product is simulated.",
+    "links": [
+      [
+        "README",
+        "https://github.com/Wilivms/ombrelle/blob/main/README.md",
+        "the idea in two minutes, how to try it, how to run it"
+      ],
+      [
+        "CLAIMS",
+        "https://github.com/Wilivms/ombrelle/blob/main/CLAIMS.md",
+        "each claim with its evidence, by judging criterion"
+      ],
+      [
+        "The loan guard",
+        "https://github.com/Wilivms/ombrelle/blob/main/docs/loan-guard.md",
+        "a put that repays a Blend loan before it is liquidated"
+      ],
+      [
+        "Architecture",
+        "https://github.com/Wilivms/ombrelle/blob/main/docs/architecture.md",
+        "components, trust assumptions"
+      ],
+      [
+        "Decisions",
+        "https://github.com/Wilivms/ombrelle/blob/main/docs/DECISIONS.md",
+        "what was chosen, what was rejected"
+      ],
+      [
+        "Security",
+        "https://github.com/Wilivms/ombrelle/blob/main/SECURITY.md",
+        "threat model, findings, known limits"
+      ],
+      [
+        "Transactions",
+        "https://github.com/Wilivms/ombrelle/blob/main/docs/PROOF.md",
+        "every transaction we cite, by subject"
+      ]
+    ],
+    "api": [
+      "GET https://merry-measured-bulldog.eur-1.aiven.app/api/status: services, makers, next expiry",
+      "GET https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/series?asset=XLM&status=live: listed options",
+      "GET https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements: every settlement and its sources",
+      "GET https://merry-measured-bulldog.eur-1.aiven.app/api/agent/guards: loans being watched, and what was done",
+      "POST https://merry-measured-bulldog.eur-1.aiven.app/api/rfq {\"instrument\":{\"type\":\"Put\",\"legs\":[<series id>]},\"side\":\"buy\",\"size\":\"500\"}: signed quotes from every maker"
+    ]
+  },
+  "claims": [
+    {
+      "id": "live",
+      "criterion": "Working product",
+      "claim": "The site and every service behind it are up, on Stellar testnet, and three makers are quoting.",
+      "see": [
+        "https://ombrelle.vercel.app",
+        "https://merry-measured-bulldog.eur-1.aiven.app/api/status"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://merry-measured-bulldog.eur-1.aiven.app/api/status",
+          "path": "services_ok",
+          "is": true
+        },
+        {
+          "type": "json",
+          "url": "https://merry-measured-bulldog.eur-1.aiven.app/api/status",
+          "path": "makers_online",
+          "is": "3/3"
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "criterion": "Working product",
+      "claim": "The contracts on testnet run the code of this repository.",
+      "see": [
+        "scripts/verify-build.sh",
+        "https://github.com/Wilivms/ombrelle/attestations"
+      ],
+      "checks": [
+        {
+          "type": "code",
+          "contract": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+          "sha256": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598"
+        },
+        {
+          "type": "code",
+          "contract": "CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ",
+          "sha256": "d184920111e403de78729bdec222f7fa08bb198728963badbf6a79d4942c0a57"
+        },
+        {
+          "type": "code",
+          "contract": "CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY",
+          "sha256": "7b28fa2acf019bcbe4bd7442f9fc231fe8bc2fd2ab0391c1396618e7355f4aa6"
+        },
+        {
+          "type": "code",
+          "contract": "CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK",
+          "sha256": "b1699b592e09a99d6dcd6967ea03ba3ee834795ddf7f7144f337fd20425733f0"
+        },
+        {
+          "type": "code",
+          "contract": "CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI",
+          "sha256": "2af7a6a4f5005a84e9817dde08ac32ec8526455b1e82b3b911bd5c66657e56ec"
+        },
+        {
+          "type": "code",
+          "contract": "CAXORL5TWBQHI32YMKYG3HMDAI5BI3CCDGUTFUWOUHQQAKCEVFOBVKD6",
+          "sha256": "08f765ac34b62be6ddef45dd76f0f12ebafc08dfa557cb59f2ca67517c20ff1f"
+        }
+      ]
+    },
+    {
+      "id": "trade",
+      "criterion": "Working product",
+      "claim": "A passkey account buys an option with one signature and no fee, and can sell it back before expiry.",
+      "see": [
+        "docs/PROOF.md"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "92668bf532ff69c1a4a71dbb4c8b4e173448383086933d0aa19257b4a9e70745",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "fbbfc7c0101ab79dee59deff155ca404ebc9039a2d5669df7bd25d3a08995d92",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "settlement",
+      "criterion": "Working product",
+      "claim": "Options settle by themselves every day on the median of several oracles, and holders are paid.",
+      "see": [
+        "https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements",
+        "contracts/oracle_guard/src/aggregate.rs"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/stats",
+          "path": "settled_expiries",
+          "min": 17
+        },
+        {
+          "type": "tx",
+          "hash": "01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "outside-user",
+      "criterion": "Working product",
+      "claim": "Someone outside the team bought an option on his own phone, and opened and closed his own maker.",
+      "limit": "A friend, on testnet: a usability test, not market demand.",
+      "see": [
+        "docs/users.md"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "loan-guard",
+      "criterion": "Innovation",
+      "claim": "A put repays its owner's Blend loan before it is liquidated, with no action from the owner.",
+      "limit": "On testnet, on a pool we opened with Blend's own code. Mainnet loans are only read.",
+      "see": [
+        "docs/loan-guard.md",
+        "agent/src/loans.ts",
+        "https://ombrelle.vercel.app/#loans"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "loan-rescue",
+      "criterion": "Innovation",
+      "claim": "It also stops a liquidation that has already started: opened on Blend, then closed 70 seconds later by a repayment the put paid for.",
+      "limit": "Until someone fills the liquidation. The loans were opened close to their limit; XLM's real price did the rest.",
+      "see": [
+        "deployments/testnet-loan-demo.json"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "loan-limits",
+      "criterion": "Innovation",
+      "claim": "The agent can repay only with money the put earned. We used its real key to repay with the user's own USDC: the contract refused, on-chain. It also refuses to move the collateral, borrow, or make any other call.",
+      "see": [
+        "contracts/ombrelle_policy/loan_guard/src/lib.rs",
+        "contracts/ombrelle_policy/loan_guard/src/test.rs",
+        "scripts/loan-demo.ts"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb",
+          "successful": false
+        },
+        {
+          "type": "code",
+          "contract": "CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI",
+          "sha256": "2af7a6a4f5005a84e9817dde08ac32ec8526455b1e82b3b911bd5c66657e56ec"
+        }
+      ]
+    },
+    {
+      "id": "agent-limits",
+      "criterion": "Innovation",
+      "claim": "The AI only writes rules. The user's own account enforces them: a trade over the limit failed on-chain.",
+      "see": [
+        "contracts/ombrelle_policy/market_limits/src/lib.rs",
+        "docs/architecture.md"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff",
+          "successful": false
+        }
+      ]
+    },
+    {
+      "id": "competition",
+      "criterion": "Innovation",
+      "claim": "Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.",
+      "limit": "Every maker live today is run by us.",
+      "see": [
+        "docs/MAKERS.md",
+        "shared/src/rfq.ts"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df",
+          "successful": true
+        }
+      ]
+    },
+    {
+      "id": "oracle",
+      "criterion": "Innovation",
+      "claim": "The settlement price drops a source that strays, waits rather than guesses, and records every source it used.",
+      "see": [
+        "contracts/oracle_guard/src/aggregate.rs",
+        "https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements?limit=1",
+          "path": "settlements.0.used.1.source"
+        }
+      ]
+    },
+    {
+      "id": "muxed",
+      "criterion": "Innovation",
+      "claim": "Payouts can go to Protocol 30 muxed contract addresses, one per client of a custodian.",
+      "see": [
+        "docs/PROOF.md",
+        "contracts/market/src/lib.rs"
+      ],
+      "checks": [
+        {
+          "type": "code",
+          "contract": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+          "sha256": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598"
+        }
+      ]
+    },
+    {
+      "id": "loan-replay",
+      "criterion": "Market fit",
+      "claim": "On XLM's real prices since 2019, 278 of 2,722 two-week loans were liquidated alone and 16 with the put and the guard, for 3.9 % of the debt. The same money repaid on day one would have left 181.",
+      "limit": "Loans liquidated if XLM falls 26 %. The option prices are our model's: nobody traded XLM options then.",
+      "see": [
+        "docs/replay-loans.md",
+        "scripts/replay-loans.py"
+      ],
+      "checks": [
+        {
+          "type": "file",
+          "file": "docs/data/replay-loans.json",
+          "path": "rows.2.liquidated_alone",
+          "is": 278
+        },
+        {
+          "type": "file",
+          "file": "docs/data/replay-loans.json",
+          "path": "rows.2.liquidated_guarded",
+          "is": 16
+        },
+        {
+          "type": "file",
+          "file": "docs/data/replay-loans.json",
+          "path": "rows.2.prepaid",
+          "is": 181
+        }
+      ]
+    },
+    {
+      "id": "exposure",
+      "criterion": "Market fit",
+      "claim": "702 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.",
+      "limit": "One account is 99.5 % of it. The other loans we saw hold 2 million XLM.",
+      "see": [
+        "docs/blend-xlm.md",
+        "scripts/blend-xlm.ts"
+      ],
+      "checks": [
+        {
+          "type": "file",
+          "file": "docs/data/blend-xlm.json",
+          "path": "pools.0.xlm_supplied",
+          "min": 700000000
+        }
+      ]
+    },
+    {
+      "id": "no-venue",
+      "criterion": "Market fit",
+      "claim": "Deribit, the largest crypto options exchange, lists no XLM option.",
+      "limit": "Two other Stellar testnet projects, Lusty and Writ, offer XLM options: we are not the first.",
+      "see": [
+        "https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option",
+          "path": "result.length",
+          "is": 0
+        }
+      ]
+    },
+    {
+      "id": "cost",
+      "criterion": "Market fit",
+      "claim": "Seven years of 5-day puts replayed, with what they cost when nothing happens: 1.4 % of the XLM covered each time.",
+      "limit": "Protection for a period, not for ever: rolled for seven years it costs almost everything.",
+      "see": [
+        "docs/replay.md"
+      ],
+      "checks": [
+        {
+          "type": "file",
+          "file": "docs/data/replay.json",
+          "path": "trades",
+          "is": 2754
+        },
+        {
+          "type": "file",
+          "file": "docs/data/replay.json",
+          "path": "average.cost",
+          "max": 0.015
+        }
+      ]
+    },
+    {
+      "id": "tests",
+      "criterion": "Code quality",
+      "claim": "614 automated tests run on every push, and the live site is checked once a day.",
+      "see": [
+        ".github/workflows/tests.yml",
+        "https://github.com/Wilivms/ombrelle/actions"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://api.github.com/repos/Wilivms/ombrelle/actions/workflows/tests.yml/runs?branch=main&status=completed&per_page=1",
+          "path": "workflow_runs.0.conclusion",
+          "is": "success"
+        }
+      ]
+    },
+    {
+      "id": "mutants",
+      "criterion": "Code quality",
+      "claim": "We broke the two main contracts in 1,014 ways to test the tests. 20 changes go unnoticed, and none changes a price, a payout or who is paid.",
+      "see": [
+        "docs/DECISIONS.md"
+      ],
+      "checks": [
+        {
+          "type": "code",
+          "contract": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
+          "sha256": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598"
+        },
+        {
+          "type": "code",
+          "contract": "CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ",
+          "sha256": "d184920111e403de78729bdec222f7fa08bb198728963badbf6a79d4942c0a57"
+        }
+      ]
+    },
+    {
+      "id": "built-by-github",
+      "criterion": "Code quality",
+      "claim": "GitHub builds the contracts from this repository and signs where they came from.",
+      "see": [
+        ".github/workflows/attest.yml",
+        "https://github.com/Wilivms/ombrelle/attestations"
+      ],
+      "checks": [
+        {
+          "type": "json",
+          "url": "https://api.github.com/repos/Wilivms/ombrelle/attestations/sha256:f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598",
+          "path": "attestations.0.repository_id",
+          "min": 1
+        }
+      ]
+    },
+    {
+      "id": "decisions",
+      "criterion": "Code quality",
+      "claim": "Every design decision is written down with what was rejected and why, and so are the known weaknesses.",
+      "see": [
+        "docs/DECISIONS.md",
+        "SECURITY.md",
+        "docs/architecture.md"
+      ],
+      "checks": []
+    }
+  ],
+  "not_claimed": [
+    "Being the first options venue on Stellar: Lusty and Writ exist on testnet.",
+    "Organic volume: almost every trade so far is ours, and the public stats leave our checks out.",
+    "Independent makers: the ones live today are all run by us, under separate keys and vaults.",
+    "An audit, or readiness for mainnet. The admin key is trusted.",
+    "That the loan guard saves every loan, or that it can act on a mainnet loan."
+  ]
+}

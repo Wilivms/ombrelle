@@ -52,5 +52,7 @@ oracle_guard_wasm target/wasm32v1-none/release/oracle_guard.wasm
 option_token_wasm contracts/option_token/target/wasm32v1-none/release/option_token.wasm
 policy_market_limits_wasm contracts/ombrelle_policy/target/wasm32v1-none/release/market_limits_policy.wasm
 policy_transfer_to_wasm contracts/ombrelle_policy/target/wasm32v1-none/release/transfer_to_policy.wasm
+policy_loan_guard_wasm contracts/ombrelle_policy/target/wasm32v1-none/release/loan_guard_policy.wasm
+loan_oracle_wasm target/wasm32v1-none/release/loan_oracle.wasm
 LIST
 exit $bad

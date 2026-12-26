@@ -251,6 +251,30 @@
     {
       "id": "Buy and sell back check, 26 Dec 2026",
       "address": "GAGUFOKNX4CDLQWECUQZOP5QSHRJNEYZWCGNMBIJBHVIY3TPGAZE5AWA"
+    },
+    {
+      "id": "loan guard demo (settles), 26 Dec 2026",
+      "address": "CCDSUZRFHVON7CSOEUIXKJAGTW3BMMZTW4RPZLRNH4NLTCUMM7A3QRVQ"
+    },
+    {
+      "id": "loan guard demo (first), 26 Dec 2026",
+      "address": "CDKP7QN46V6QJPD4HB4V5MUB5UZ6K3CL6UCH7EE6UOKLSPMRSEDX2YMC"
+    },
+    {
+      "id": "loan guard demo (late_0), 26 Dec 2026",
+      "address": "CAUAYS6DECC3AFXAIOA43HCLQQA5ILT6RZAYQMMSA26ESI2QMBWP2TS5"
+    },
+    {
+      "id": "loan guard demo (late), 26 Dec 2026",
+      "address": "CA3UNZD3UQ5CTR5JV63YBOGM2RBKQU37TMPHNNYWYWPSGAWQDAWFFOR4"
+    },
+    {
+      "id": "loan guard demo (guarded), 26 Dec 2026",
+      "address": "CCHCX5TPPRU22MINNP2ADOELUHV3GRXJ2Z2UNXQQHBM7MRXBS6IHU5FX"
+    },
+    {
+      "id": "our check of the Loans page, 26 Dec 2026",
+      "address": "CC7HQ5NBVN4RSGVBSMUTVABJZLSQ5ZHROPOZLQZM2JTDJC55VHZXMUPJ"
     }
   ]
 }

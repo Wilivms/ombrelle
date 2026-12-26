@@ -3,7 +3,7 @@
 # to the smart account through the Policy interface, so the SDK split is safe.
 [workspace]
 resolver = "2"
-members = ["market_limits", "transfer_to"]
+members = ["market_limits", "transfer_to", "loan_guard"]
 
 [workspace.package]
 version = "0.1.0"

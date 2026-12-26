@@ -8,6 +8,7 @@ import { restate } from "./restate.ts";
 import { strikeOnTick, VISITORS, type Listing, type OnDemand } from "./ondemand.ts";
 import { lastExpiryTime } from "../../shared/src/grid.ts";
 import type { IntentModel } from "./llm.ts";
+import { GuardError, type LoanGuards } from "./loans.ts";
 import { makerIntent, type MakerIntentModel } from "./makerintent.ts";
 import { RulesSchema } from "../../shared/src/hosted.ts";
 import { budgetEnforcement, coverageProblems, isFixed, PolicyRejected, requiredLimits, validateDraft } from "./policy.ts";
@@ -41,6 +42,8 @@ export interface Ctx {
   lastCycle: () => string | null;
   /** lists the put of a date the grid doesn't have (DECISIONS E21); absent: only what is listed is used */
   onDemand?: OnDemand;
+  /** loans watched for their owners (loans.ts, docs/loan-guard.md) */
+  guards?: LoanGuards;
   /** cancel waits this long for the owner's rule removal to show on RPC (default 8 × 2.5 s) */
   cancelWait?: { tries: number; ms: number };
 }
@@ -110,12 +113,27 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
     const ok = ctx.store.errors === 0 && ctx.store.unsaved < 50;
     return {
       status: ok ? 200 : 503,
-      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors, store_unsaved: ctx.store.unsaved, on_demand: ctx.onDemand ? { ...ctx.onDemand.usage(), limits: ctx.onDemand.limits } : null },
+      body: { ok, started_at: ctx.startedAt, last_cycle: ctx.lastCycle(), active_policies: active, default_account: ctx.defaults.account, store: ctx.store.backend.kind, store_write_errors: ctx.store.errors, store_unsaved: ctx.store.unsaved, loan_guards: ctx.guards ? { active: ctx.guards.active().length, last_pass: ctx.guards.lastPass } : null, on_demand: ctx.onDemand ? { ...ctx.onDemand.usage(), limits: ctx.onDemand.limits } : null },
     };
   }
   // writes (and the LLM call behind /intent) only from the gateway when INTERNAL_TOKEN is set:
   // the gateway applies rate limits, request size limits and CORS for the public
   if (method !== "GET" && !internalOk(req)) throw new HttpError(403, { error: "forbidden", detail: "write endpoints are served through the gateway (/api/agent/...)" });
+
+  if (path === "/guards" && ctx.guards) {
+    if (method === "GET") return { status: 200, body: { guards: ctx.guards.list(url.searchParams.get("account") ?? undefined).slice(0, 50) } };
+    if (method === "POST") {
+      // two public facts: the rule itself, signed by its owner, is on the chain and says everything else
+      const b = await readBody(req);
+      if (typeof b.account !== "string" || !Number.isInteger(b.rule) || b.rule < 1 || b.rule > 4_294_967_295) throw new HttpError(400, { error: "bad_request", detail: "{ account: C..., rule: the context rule id the owner signed }" });
+      try {
+        return { status: 200, body: await ctx.guards.add(b.account, b.rule) };
+      } catch (e) {
+        if (e instanceof GuardError) throw new HttpError(409, { error: "not_a_guard", detail: e.message });
+        throw e;
+      }
+    }
+  }
 
   if (method === "POST" && path === "/maker-intent") {
     if (!ctx.makerModel) throw new HttpError(404, { error: "not_found" });
