@@ -38,14 +38,15 @@ const same = (v: any, c: { is?: unknown; min?: number; max?: number }) =>
   (c.is === undefined || String(v) === String(c.is)) && (c.min === undefined || Number(v) >= c.min) && (c.max === undefined || Number(v) <= c.max) && v !== undefined;
 /** A public server that refuses to answer (rate limit, outage): the claim is then neither proven nor disproven. */
 class NoAnswer extends Error {}
-async function json(url: string, tries = 3): Promise<any> {
-  const github = url.startsWith("https://api.github.com/") && process.env.GITHUB_TOKEN;
+async function json(url: string, tries = 3, token = process.env.GITHUB_TOKEN): Promise<any> {
+  const github = url.startsWith("https://api.github.com/") && token;
   const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { accept: "application/json", ...(github ? { authorization: `Bearer ${github}` } : {}) } }).catch((e) => e as Error);
+  if (github && !(r instanceof Error) && r.status === 401) return json(url, tries, ""); // a token GitHub doesn't know: ask without it
   const refused = r instanceof Error || r.status === 403 || r.status === 429 || r.status >= 500;
   if (!refused) return r.json();
   if (tries > 1) {
     await new Promise((f) => setTimeout(f, 2_000));
-    return json(url, tries - 1);
+    return json(url, tries - 1, token);
   }
   throw new NoAnswer(`${new URL(url).host} doesn't answer: ${r instanceof Error ? r.message : `HTTP ${r.status}`}`);
 }

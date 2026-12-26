@@ -4,7 +4,7 @@ on:
   pull_request:
   workflow_dispatch:
 permissions: { contents: read }
-concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: true }
+concurrency: { group: "tests-${{ github.ref }}", cancel-in-progress: ${{ github.ref != 'refs/heads/main' }} # on main, every commit keeps its result }
 
 jobs:
   typescript:
