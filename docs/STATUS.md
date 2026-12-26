@@ -1,11 +1,12 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 14:10 UTC (competing prices on the home page, *Check us*, contracts built and signed by GitHub). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 12:55 UTC (competing prices on the home page, *Check us*, contracts built and signed by GitHub). Deadline: 2026-12-29 20:00 UTC._
 
-## Competing prices on the home page, *Check us*, attested builds (2026-12-26, from 13:00 UTC)
+## Competing prices on the home page, *Check us*, attested builds (2026-12-26, 12:10–12:55 UTC)
 - **Home:** the first card shows each maker's price, the best one first. README opens on the same promise.
 - **Ledger, *Check us*:** eight claims compared with Stellar's public RPC, Horizon and GitHub from the visitor's browser (`app/src/proof.ts`): code of three contracts, build record, collateral, last two settlements, the agent's refused trade.
 - **`.github/workflows/attest.yml`** rebuilds the contracts, compares the hashes with `deployments/testnet.json` and has GitHub sign where they came from.
+- **Live:** 8 of 8 true on ombrelle.vercel.app; five contracts attested ([record](https://github.com/Wilivms/ombrelle/attestations/87095258)).
 - **README:** the details of muxed payouts moved to `docs/PROOF.md`.
 - **Next, to decide with Wiliams:** a mandatory delay before any contract or oracle change (it changes the deployed contracts).
 
