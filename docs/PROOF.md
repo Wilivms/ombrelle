@@ -38,6 +38,11 @@ The ones to open first are in the [README](../README.md#proof-on-testnet). `node
 | 25 December, one BTC put from purchase to payout, without Pyth. Bought: 0.001 BTC, strike 52,000 | [`6b59cc1f…`](https://stellar.expert/explorer/testnet/tx/6b59cc1f0d2217bbfba8456e1ca338c03bb4aa7529fc90115e5347bca04a1261) |
 | Settled unattended 4 min 29 s after expiry: BTC = 50,064.87 (rule `median`, 3 sources) | [`bda09a3e…`](https://stellar.expert/explorer/testnet/tx/bda09a3ebcd104c514e8e33d83f461725de5de05e184e9b1797115abec3a5437) |
 | Holder paid 1.9351334 USDC = (52,000 − 50,064.8666) × 0.001 | [`e50c8487…`](https://stellar.expert/explorer/testnet/tx/e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0) |
+| 26 December, first settlements on the upgraded guard. Bought: 0.001 BTC put, strike 54,000 | [`a66c6516…`](https://stellar.expert/explorer/testnet/tx/a66c651682527f00738bc898a13b670711a174da80b10ed2f92fe5912d51442b) |
+| Settled unattended 3 min 35 s after expiry: BTC = 49,043.27 (rule `median`, 3 sources) | [`963d6dae…`](https://stellar.expert/explorer/testnet/tx/963d6daefa0444d3aa1ff97293ccdbb3630311dc8b4ca9cc02c92731ab532bb2) |
+| Holder paid 4.9567298 USDC = (54,000 − 49,043.2702) × 0.001 | [`045b6827…`](https://stellar.expert/explorer/testnet/tx/045b6827374a0cd5cf7ce5e086bce9c24e4cb689287f62b2d9f778a9a0a00f28) |
+| XLM = 0.115329, settled 2 min 35 s after expiry (rule `median`, 3 sources); every put ended worthless | [`50d8f81c…`](https://stellar.expert/explorer/testnet/tx/50d8f81ca613c1eef1be420e22585e5ce8f7886cf9862fd78a9d8c15f3cdd654) |
+| **Late rule, on the real feeds**: XLM, 20 December = 0.118169. An old expiry with no open position, settled six days later to prove the rule | [`80aef1c1…`](https://stellar.expert/explorer/testnet/tx/80aef1c1b7bd8317342d42724b00e7f9d6ba5b969939cf75e30df00e495cc4fc) |
 
 Since then the keeper has settled, unattended, every expiry that had an open position; the others need no price. Two were late: XLM on 18 December by 38 minutes, and BTC on 24 December by two hours, because a refusal from Pyth blocked it. That cause is fixed ([E22](DECISIONS.md)). [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
 

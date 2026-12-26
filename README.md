@@ -327,7 +327,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
-- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry settles 48 hours late, on Chainlink's own price history, and is flagged ([SECURITY.md](SECURITY.md#known-limitations)).
+- **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry settles 48 hours late, on Chainlink's own price history, and is flagged ([SECURITY.md](SECURITY.md#known-limitations)). Run once on testnet, on 26 December: [`80aef1c1…`](https://stellar.expert/explorer/testnet/tx/80aef1c1b7bd8317342d42724b00e7f9d6ba5b969939cf75e30df00e495cc4fc), an old expiry with no open position, settled to prove the rule on the real feeds.
 
 ## Repo layout
 ```

@@ -1,6 +1,15 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 03:20 UTC (makers no longer cross each other, in the code; the makers' redeploy is pending). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 10:25 UTC (first settlements on the new guard, first late settlement stored; the makers' redeploy is still pending). Deadline: 2026-12-29 20:00 UTC._
+
+## First settlements on the new guard, first late settlement (2026-12-26, 08:02–10:20 UTC)
+Read from the contracts and checked on Horizon. The guard runs `d1849201…`.
+
+- **BTC** settled at 08:03:35: 49,043.27, rule `median`, 3 sources, none rejected [`963d6dae…`](https://stellar.expert/explorer/testnet/tx/963d6daefa0444d3aa1ff97293ccdbb3630311dc8b4ca9cc02c92731ab532bb2). Position 98 (strike 54,000) paid 4.9567298 USDC to the holder at 08:03:40 [`045b6827…`](https://stellar.expert/explorer/testnet/tx/045b6827374a0cd5cf7ce5e086bce9c24e4cb689287f62b2d9f778a9a0a00f28); 49.0432702 back to Sirocco's vault [`231c6fde…`](https://stellar.expert/explorer/testnet/tx/231c6fde61312bb968ef3f082984e8fb7287248e9c22d3b09447ba17a7fb70ff). Together, the 54 USDC locked.
+- **XLM** settled at 08:02:35: 0.11532919559082, rule `median`, 3 sources [`50d8f81c…`](https://stellar.expert/explorer/testnet/tx/50d8f81ca613c1eef1be420e22585e5ce8f7886cf9862fd78a9d8c15f3cdd654). All nine positions (strikes 0.095 to 0.110) ended worthless; the collateral went back to the makers.
+- **Late rule:** XLM 20 December, no open position, finalized at 10:17:25 [`80aef1c1…`](https://stellar.expert/explorer/testnet/tx/80aef1c1b7bd8317342d42724b00e7f9d6ba5b969939cf75e30df00e495cc4fc) for 0.09 XLM. Equal to the preview; `late: true` in `/settlements` (DECISIONS E23). It proves the price, not a payout: there was nothing to pay.
+- **Hosted test account `CBT45JGN…Q7PB`:** its last 11.50 USDC was paid automatically on 25 December at 08:04 [`a58f1463…`](https://stellar.expert/explorer/testnet/tx/a58f1463618e5959b15f4c5f062a79dc74b4d63b0550d40379857fb39304064f).
+- **Next:** 29 December, 08:06 UTC, position 87.
 
 ## Crossed makers, Cover a loan, BTC calls, measured costs (2026-12-26, 00:20–02:45 UTC)
 - **Our makers crossed each other** on 156 of 286 XLM options: buy from one, sell to another, keep the difference. Fixed in the quoter (DECISIONS E29). **Not live yet:** the three makers still run `e365c31` / `a7d8f33`. Until then `npm run check:live` (in `app/`) fails on that line, on purpose.
@@ -12,7 +21,7 @@ _Last update: 2026-12-26 03:20 UTC (makers no longer cross each other, in the co
 - **Deployed:** indexer on `1754a79` (01:24 UTC; our new test accounts are out of the stats).
 - **The Aiven project has no spare node:** another project (`filigrane-keep`) runs in it. `deploy` answers 403; use `roll` (`docs/DEPLOY.md`).
 - **Next:** on the Mac that holds the makers' keys: `git pull && node scripts/aiven.ts roll HEAD mm-mistral mm-reference mm-sirocco gateway`, outside 07:30–10:00 UTC. Then `cd app && npm run check:live`.
-- **26 Dec 08:07 UTC:** check that XLM and BTC (position 98) settle on the new guard.
+- **26 Dec, settlements on the new guard:** done, section above.
 
 ## Our own checks are out of the public stats (2026-12-25, 14:16 UTC, DECISIONS E28)
 Our own checks are excluded from the public counts and still visible on-chain.
@@ -42,7 +51,7 @@ Our own checks are excluded from the public counts and still visible on-chain.
 - **Everything else:** the full dump (709 series, 97 positions, vaults, balances, open interest) is byte-for-byte the same before and after.
 - **Checks:** CI green on `cd3148c`, `verify-build` included (it rebuilds `d1849201…`); `scripts/verify.ts` passes. Keeper redeployed on `cd3148c` (10:27 UTC), because it follows the lifetime of the guard's code by its hash; no other service reads it.
 - **New views:** `late` answers (none for normal settlements), `spot` works, and `preview` prices three old unrecorded expiries on the real feeds.
-- **Not done:** no late settlement has been stored on testnet, only previewed. The full path ran on the private network (section of 24 Dec).
+- **Late settlement:** only previewed that day; the first was stored on 26 December (section above).
 - **Rollback:** `upgrade` back to `a59b2214…`, live until 2027-03-15.
 - **Next:** 26 Dec after 08:00 UTC, check that XLM and BTC settle normally on this guard.
 
