@@ -340,6 +340,7 @@ main > section {
 body[data-p="home"] #home,
 body[data-p="trade"] #trade,
 body[data-p="protect"] #protect,
+body[data-p="loans"] #loans,
 body[data-p="maker"] #maker,
 body[data-p="positions"] #positions,
 body[data-p="ledger"] #ledger {
@@ -368,8 +369,9 @@ body[data-p="ledger"] #ledger {
     background: var(--sun);
   }
   nav a {
-    padding: 10px 4px;
-    font-size: 15px;
+    padding: 10px 2px;
+    font-size: 13.5px;
+    letter-spacing: -0.01em;
   }
   main {
     padding-bottom: 86px;
@@ -1510,11 +1512,6 @@ body:not(.live) .under {
   letter-spacing: 0;
   text-overflow: ellipsis;
 }
-@media (max-width: 860px) {
-  #loan {
-    padding-top: 128px;
-  }
-}
 .lnout h3 {
   font-size: 26px;
 }
@@ -1522,10 +1519,12 @@ body:not(.live) .under {
   margin: 18px 0;
 }
 #protect .head,
+#loans .head,
 #past .head {
   display: block;
 }
 #protect .head p,
+#loans .head p,
 #past .head p {
   margin-top: 10px;
 }
@@ -1948,5 +1947,181 @@ body:not(.loaded) .wait {
 @media (max-width: 380px) {
   .quick .top {
     flex-wrap: wrap;
+  }
+}
+
+/* ------------------------------------------------------------------ loans */
+.lead3 {
+  max-width: 36em;
+  color: var(--dim);
+  font-size: clamp(18px, 1.6vw, 21px);
+}
+.lsform {
+  margin-top: 26px;
+  padding: 24px;
+}
+.lsform h2 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.lsform .two2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0 4px;
+}
+.lsform label {
+  display: block;
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+.lsform .kv {
+  margin: 16px 0;
+}
+/* where XLM is, where the put starts paying, where the pool would sell */
+.ruler {
+  position: relative;
+  height: 96px;
+  margin: 22px 0 6px;
+}
+.ruler .track {
+  position: absolute;
+  inset: 40px 0 auto;
+  height: 16px;
+  border-radius: 8px;
+  background: var(--wash);
+  overflow: hidden;
+}
+.ruler .track i {
+  position: absolute;
+  inset: 0 auto 0 0;
+  transition: width 0.6s cubic-bezier(0.2, 0.9, 0.2, 1);
+}
+.ruler .put {
+  background: var(--sun);
+}
+.ruler .liq {
+  background: repeating-linear-gradient(-45deg, var(--coral) 0 6px, #b92f1a 6px 12px);
+}
+.ruler .at {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  transition: left 0.6s cubic-bezier(0.2, 0.9, 0.2, 1);
+  font-size: 14px;
+  white-space: nowrap;
+  text-align: center;
+  line-height: 1.2;
+}
+.ruler .at b {
+  display: block;
+  font-variant-numeric: tabular-nums;
+}
+.ruler .at::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 36px;
+  width: 3px;
+  height: 24px;
+  margin-left: -1.5px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.ruler .at.low {
+  top: 62px;
+}
+.ruler .at.low::after {
+  top: -26px;
+}
+.whatif {
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.whatif output {
+  display: block;
+  margin-top: 6px;
+  min-height: 3em;
+}
+.whatif input {
+  width: 100%;
+  height: 44px;
+  accent-color: var(--ink);
+}
+.evs {
+  display: grid;
+  gap: 10px;
+  margin: 4px 0 16px;
+  font-size: 15px;
+}
+.evs li {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 12px;
+}
+.evs small {
+  grid-column: 1;
+  color: var(--dim, #5a6b7b);
+}
+.twins {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 18px 24px;
+}
+.twins > li {
+  padding: 24px;
+}
+.twins h3 {
+  font-size: 22px;
+  letter-spacing: -0.02em;
+}
+.twins .big2 {
+  margin: 14px 0 2px;
+  font-size: 34px;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+.twins .bad {
+  color: var(--coral);
+}
+.twins .evs {
+  margin: 18px 0 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.past7 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(20px, 4vw, 56px);
+  align-items: center;
+  padding: clamp(22px, 3vw, 36px);
+}
+.dots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(13px, 1fr));
+  gap: 5px;
+}
+.dots i {
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--sun);
+  border: 1px solid rgba(11, 34, 57, 0.55);
+}
+.dots i.x {
+  background: var(--coral);
+}
+.past7 h3 {
+  font-size: clamp(24px, 2.4vw, 32px);
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+.past7 p {
+  margin-top: 12px;
+}
+@media (max-width: 860px) {
+  .twins,
+  .past7 {
+    grid-template-columns: minmax(0, 1fr);
   }
 }

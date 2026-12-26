@@ -1,3 +1,4 @@
+import type { xdr } from "@stellar/stellar-sdk";
 import type { Policy } from "../store.ts";
 
 /** What the gateway's /api/fill/prepare returns for the taker to sign. */
@@ -26,6 +27,10 @@ export interface Wallet {
 
 /** Only a passkey account can carry the agent's limits: they are rules of its smart contract. */
 export interface AgentWallet extends Wallet {
+  /** the loan guard's one rule (docs/loan-guard.md); resolves with the id the account gave it */
+  installGuard(g: GuardTerms): Promise<{ rule: number; tx: string }>;
+  /** sign and send any call for this account that the gateway relays */
+  call(func: xdr.HostFunction, progress: Progress): Promise<string>;
   installRules(draft: AgentDraft, progress: Progress): Promise<{ rules: Policy["rules"]; txs: string[] }>;
   removeRule(rule: number): Promise<string>;
 }
@@ -63,4 +68,15 @@ export interface AgentDraft {
   ruleName: string;
   /** what the owner already signed: filled as it goes, so trying again after a refusal doesn't sign the same rule twice */
   installed: { rules: Policy["rules"]; txs: string[] };
+}
+
+/** What the owner signs for a loan guard. The contracts it names are the site's own, never the server's answer. */
+export interface GuardTerms {
+  agentSigner: string;
+  series: number;
+  strike: number;
+  expiry: number;
+  size: number;
+  /** nothing is sold while XLM is above this */
+  trigger: number;
 }

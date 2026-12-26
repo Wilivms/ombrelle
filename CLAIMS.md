@@ -1,0 +1,145 @@
+# What we claim, and how to check it
+
+Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every check yourself, no key needed: `npm install && node scripts/claims.ts --check`.
+
+## Working product
+
+**The site and every service behind it are up, on Stellar testnet, and three makers are quoting.**
+
+- `services_ok` in [/api/status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) is `true`
+- `makers_online` in [/api/status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) is `3/3`
+- See: <https://ombrelle.vercel.app>, <https://merry-measured-bulldog.eur-1.aiven.app/api/status>
+
+**The contracts on testnet run the code of this repository.**
+
+- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
+- [`CBESKFPL…`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) runs code `d184920111e4…`
+- [`CC2VQZMG…`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) runs code `7b28fa2acf01…`
+- [`CDKLWKK7…`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) runs code `b1699b592e09…`
+- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…`
+- [`CAXORL5T…`](https://stellar.expert/explorer/testnet/contract/CAXORL5TWBQHI32YMKYG3HMDAI5BI3CCDGUTFUWOUHQQAKCEVFOBVKD6) runs code `08f765ac34b6…`
+- See: [scripts/verify-build.sh](scripts/verify-build.sh), <https://github.com/Wilivms/ombrelle/attestations>
+
+**A passkey account buys an option with one signature and no fee, and can sell it back before expiry.**
+
+- [transaction `92668bf5…`](https://stellar.expert/explorer/testnet/tx/92668bf532ff69c1a4a71dbb4c8b4e173448383086933d0aa19257b4a9e70745) succeeded
+- [transaction `fbbfc7c0…`](https://stellar.expert/explorer/testnet/tx/fbbfc7c0101ab79dee59deff155ca404ebc9039a2d5669df7bd25d3a08995d92) succeeded
+- See: [docs/PROOF.md](docs/PROOF.md)
+
+**Options settle by themselves every day on the median of several oracles, and holders are paid.**
+
+- `settled_expiries` in [/api/indexer/stats](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/stats) ≥ 17
+- [transaction `01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) succeeded
+- [transaction `e50c8487…`](https://stellar.expert/explorer/testnet/tx/e50c8487da9bea346077686ca520c7e9e6343f51cebbf23d46ca7645f045d3f0) succeeded
+- See: <https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements>, [contracts/oracle_guard/src/aggregate.rs](contracts/oracle_guard/src/aggregate.rs)
+
+**Someone outside the team bought an option on his own phone, and opened and closed his own maker.**
+<br>A friend, on testnet: a usability test, not market demand.
+
+- [transaction `94f40b82…`](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) succeeded
+- See: [docs/users.md](docs/users.md)
+
+## Innovation
+
+**A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost a third of its collateral in the same fall.**
+<br>On testnet, on a pool we opened with Blend's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.
+
+- [transaction `709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) succeeded
+- [transaction `9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) succeeded
+- [transaction `91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) succeeded
+- See: [docs/loan-guard.md](docs/loan-guard.md), [docs/PROOF.md](docs/PROOF.md), [agent/src/loans.ts](agent/src/loans.ts), <https://ombrelle.vercel.app/#loans>
+
+**It also stops a liquidation that has already started: opened on Blend, then closed 70 seconds later by a repayment the put paid for.**
+<br>Until someone fills the liquidation. The loans were opened close to their limit; XLM's real price did the rest.
+
+- [transaction `d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) succeeded
+- [transaction `ee955f27…`](https://stellar.expert/explorer/testnet/tx/ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7) succeeded
+- [transaction `10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) succeeded
+- See: [deployments/testnet-loan-demo.json](deployments/testnet-loan-demo.json)
+
+**The agent can repay only with money the put earned. We used its real key to repay with the user's own USDC: the contract refused, on-chain. It also refuses to move the collateral, borrow, or make any other call.**
+
+- [transaction `b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) **failed, on purpose**
+- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…`
+- See: [contracts/ombrelle_policy/loan_guard/src/lib.rs](contracts/ombrelle_policy/loan_guard/src/lib.rs), [contracts/ombrelle_policy/loan_guard/src/test.rs](contracts/ombrelle_policy/loan_guard/src/test.rs), [scripts/loan-demo.ts](scripts/loan-demo.ts)
+
+**The AI only writes rules. The user's own account enforces them: a trade over the limit failed on-chain.**
+
+- [transaction `ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) **failed, on purpose**
+- See: [contracts/ombrelle_policy/market_limits/src/lib.rs](contracts/ombrelle_policy/market_limits/src/lib.rs), [docs/architecture.md](docs/architecture.md)
+
+**Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.**
+<br>Every maker live today is run by us.
+
+- [transaction `cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb) succeeded
+- [transaction `7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) succeeded
+- See: [docs/MAKERS.md](docs/MAKERS.md), [shared/src/rfq.ts](shared/src/rfq.ts)
+
+**The settlement price drops a source that strays, waits rather than guesses, and records every source it used.**
+
+- `settlements.0.used.1.source` in [/api/indexer/settlements](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements?limit=1) ≤ undefined
+- See: [contracts/oracle_guard/src/aggregate.rs](contracts/oracle_guard/src/aggregate.rs), <https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements>
+
+**Payouts can go to Protocol 30 muxed contract addresses, one per client of a custodian.**
+
+- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
+- See: [docs/PROOF.md](docs/PROOF.md), [contracts/market/src/lib.rs](contracts/market/src/lib.rs)
+
+## Market fit
+
+**On XLM's real prices since 2019, 278 of 2,722 two-week loans were liquidated alone and 16 with the put and the guard, for 3.9 % of the debt. The same money repaid on day one would have left 181.**
+<br>Loans liquidated if XLM falls 26 %. The option prices are our model's: nobody traded XLM options then.
+
+- `rows.2.liquidated_alone` in [docs/data/replay-loans.json](docs/data/replay-loans.json) is `278`
+- `rows.2.liquidated_guarded` in [docs/data/replay-loans.json](docs/data/replay-loans.json) is `16`
+- `rows.2.prepaid` in [docs/data/replay-loans.json](docs/data/replay-loans.json) is `181`
+- See: [docs/replay-loans.md](docs/replay-loans.md), [scripts/replay-loans.py](scripts/replay-loans.py)
+
+**702 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.**
+<br>One account is 99.5 % of it. The other loans we saw hold 2 million XLM.
+
+- `pools.0.xlm_supplied` in [docs/data/blend-xlm.json](docs/data/blend-xlm.json) ≥ 700000000
+- See: [docs/blend-xlm.md](docs/blend-xlm.md), [scripts/blend-xlm.ts](scripts/blend-xlm.ts)
+
+**Deribit, the largest crypto options exchange, lists no XLM option.**
+<br>Two other Stellar testnet projects, Lusty and Writ, offer XLM options: we are not the first.
+
+- `result.length` in [/api/v2/public/get_instruments](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option) is `0`
+- See: <https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option>
+
+**Seven years of 5-day puts replayed, with what they cost when nothing happens: 1.4 % of the XLM covered each time.**
+<br>Protection for a period, not for ever: rolled for seven years it costs almost everything.
+
+- `trades` in [docs/data/replay.json](docs/data/replay.json) is `2754`
+- `average.cost` in [docs/data/replay.json](docs/data/replay.json) ≤ 0.015
+- See: [docs/replay.md](docs/replay.md)
+
+## Code quality
+
+**614 automated tests run on every push, and the live site is checked once a day.**
+
+- `workflow_runs.0.conclusion` in [/repos/Wilivms/ombrelle/actions/workflows/tests.yml/runs](https://api.github.com/repos/Wilivms/ombrelle/actions/workflows/tests.yml/runs?branch=main&status=completed&per_page=1) is `success`
+- See: [.github/workflows/tests.yml](.github/workflows/tests.yml), <https://github.com/Wilivms/ombrelle/actions>
+
+**We broke the two main contracts in 1,014 ways to test the tests. 20 changes go unnoticed, and none changes a price, a payout or who is paid.**
+
+- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
+- [`CBESKFPL…`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) runs code `d184920111e4…`
+- See: [docs/DECISIONS.md](docs/DECISIONS.md)
+
+**GitHub builds the contracts from this repository and signs where they came from.**
+
+- `attestations.0.repository_id` in [/repos/Wilivms/ombrelle/attestations/sha256:f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598](https://api.github.com/repos/Wilivms/ombrelle/attestations/sha256:f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598) ≥ 1
+- See: [.github/workflows/attest.yml](.github/workflows/attest.yml), <https://github.com/Wilivms/ombrelle/attestations>
+
+**Every design decision is written down with what was rejected and why, and so are the known weaknesses.**
+
+- See: [docs/DECISIONS.md](docs/DECISIONS.md), [SECURITY.md](SECURITY.md), [docs/architecture.md](docs/architecture.md)
+
+## What we don't claim
+
+- Being the first options venue on Stellar: Lusty and Writ exist on testnet.
+- Organic volume: almost every trade so far is ours, and the public stats leave our checks out.
+- Independent makers: the ones live today are all run by us, under separate keys and vaults.
+- An audit, or readiness for mainnet. The admin key is trusted.
+- That the loan guard saves every loan, or that it can act on a mainnet loan.

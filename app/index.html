@@ -16,6 +16,7 @@
     <meta property="og:image" content="https://ombrelle.vercel.app/img/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="theme-color" content="#075f8a" />
+    <link rel="alternate" type="text/plain" href="/llms.txt" title="The same information as text" />
     <link rel="icon" href="/icon.svg" type="image/svg+xml" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -25,13 +26,16 @@
       <div class="wrap">
         <a class="logo" href="#home" aria-label="Ombrelle, home"><span data-para="34"></span>Ombrelle</a>
         <nav aria-label="Main">
-          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#maker">Maker</a><a href="#positions">Positions</a
-          ><a href="#ledger">Ledger</a>
+          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#loans">Loans</a><a href="#maker">Maker</a
+          ><a href="#positions">Positions</a><a href="#ledger">Ledger</a>
         </nav>
         <div class="end"><button class="btn" id="connect">Connect</button></div>
       </div>
     </header>
 
+    <noscript
+      >This site draws its pages with JavaScript. The same information as text: <a href="/llms.txt">llms.txt</a>.</noscript
+    >
     <main>
       <p id="offline" class="lay" role="alert" hidden></p>
       <p id="status" class="vh" role="status"></p>
@@ -115,6 +119,16 @@
             style="right: -7%; bottom: -16%; width: clamp(230px, 27vw, 400px); height: clamp(300px, 34vw, 520px)"
           ></div>
         </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>Borrowed against XLM? A put can save the loan</h2>
+            <a class="btn" href="#loans">See how it repays itself</a>
+          </div>
+          <p class="lead3">
+            When XLM falls too far, a lending pool sells your collateral at a discount. Ombrelle's agent sells part of your put to
+            the makers and repays before that, only with money the put earned.
+          </p>
+        </div>
         <div class="wrap sec on">
           <div class="head">
             <h2>What runs on-chain</h2>
@@ -182,12 +196,36 @@
           </div>
           <div class="under"><div class="slip lay" id="slip" data-shade></div></div>
         </div>
+        <div class="wrap sec">
+          <div class="head">
+            <h2>Running on testnet now</h2>
+            <p>The agent checks them every five minutes and trades only inside the limits their owner signed.</p>
+          </div>
+          <p class="err" id="polErr" role="alert" hidden></p>
+          <ul class="pol" id="pol"></ul>
+        </div>
+      </section>
+
+      <section id="loans">
+        <div class="wrap calm duo pro">
+          <div>
+            <h1>Borrow against XLM without losing it</h1>
+            <p style="margin-top: 14px; max-width: 34em; color: var(--dim)">
+              If XLM falls too far, a lending pool sells your collateral at a discount. Here a put pays your debt down before
+              that, and an agent does it for you, day and night.
+            </p>
+            <div class="lay lsform" id="lsLoan"></div>
+          </div>
+          <div class="under"><div class="slip lay" id="lsSlip" data-shade></div></div>
+        </div>
+        <div class="wrap sec" id="lsTwins"></div>
+        <div class="wrap sec" id="lsPast"></div>
         <div class="wrap sec" id="loan">
           <div class="head">
-            <h2>Borrowing against XLM? Cover the loan</h2>
+            <h2>Already borrowing on Blend?</h2>
             <p>
-              If XLM falls far enough, a lending pool sells your collateral at a discount. One put can pay the debt down before
-              that. Paste an address to read a real Blend loan on mainnet, or type the amounts. The put itself is on testnet.
+              Paste an address to read its real loan on mainnet, or type the amounts, and see the put that would cover it. We only
+              read mainnet: nothing there can be signed from here.
             </p>
           </div>
           <div class="fix">
@@ -205,14 +243,6 @@
             </div>
             <div class="lay lnout" id="lnOut"></div>
           </div>
-        </div>
-        <div class="wrap sec">
-          <div class="head">
-            <h2>Running on testnet now</h2>
-            <p>The agent checks them every five minutes and trades only inside the limits their owner signed.</p>
-          </div>
-          <p class="err" id="polErr" role="alert" hidden></p>
-          <ul class="pol" id="pol"></ul>
         </div>
       </section>
 

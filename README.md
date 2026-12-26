@@ -25,6 +25,8 @@
 
 The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one, FAILED on purpose](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
 
+**What a put can do that nothing else here does: save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend's own code.
+
 **What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
 
 ## Try it in 2 minutes
@@ -42,7 +44,8 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **AI protection agent** (passkey accounts) | *Protect* | Keep the sentence, press *Write the rule*, read the limits, sign | Its first trade within a minute or so. *Revoke* ends it |
 | **Earn on your XLM** | *Trade* → *Earn* | Press *Get quotes*, then *Sell for … USDC* | You are paid now, and your XLM stays locked until expiry |
 | **Bet on a rise or a fall** | *Trade* → *Bet up* or *Bet down* | Press *Get quotes*, then *Buy for … USDC* | The most you can win and lose, before you sign |
-| **Cover a loan** (no account needed to look) | *Protect*, *Cover the loan* | Type what you posted and what you owe, or paste an address with a Blend loan | The price where the loan is liquidated, and the put that prevents it. *Get quotes* prices it for real |
+| **A loan that repays itself** (passkey accounts) | *Loans* | Press *Borrow*, then *Buy the put and sign the guard* | Your loan on Blend's code, its liquidation price, and the agent watching it every minute. *Repay it all* gives your XLM back |
+| **Check a real loan** (no account) | *Loans*, *Already borrowing on Blend?* | Paste a mainnet address with a Blend loan, or type the amounts | The price where it is liquidated, and the put that would cover it |
 | **Bitcoin** | *Trade* → *BTC* | Same as step 2 | A BTC put, settled in USDC |
 | **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
 | **Try to cheat it** (no account) | Home, *Try to cheat it* | Halve a maker's price, reuse an old quote, settle too early, overspend as the agent | The live contracts refuse, in their own words |
@@ -57,6 +60,8 @@ This checks every transaction, contract and service named in this README, with n
 ```bash
 git clone https://github.com/Wilivms/ombrelle && cd ombrelle && npm install && node scripts/verify.ts
 ```
+**Every claim has its check.** [CLAIMS.md](CLAIMS.md) lists what we claim, by judging criterion, with the evidence for each and what we don't claim. The same list for programs: [`claims.json`](https://ombrelle.vercel.app/claims.json), [`llms.txt`](https://ombrelle.vercel.app/llms.txt).
+
 **Or without installing anything:** open [*Ledger*](https://ombrelle.vercel.app/#ledger) and press *Run the checks*. Your browser asks Stellar's public servers and GitHub, not ours.
 
 The deployed contracts are built and signed by GitHub: `gh attestation verify <file.wasm> --repo Wilivms/ombrelle` ([build job](.github/workflows/attest.yml)). To rebuild the contracts yourself and compare them with the deployed ones: [`scripts/verify-build.sh`](scripts/verify-build.sh). To deploy your own copy and run a full cycle on a private network, without testnet: [`scripts/drill-local.sh`](scripts/drill-local.sh) (Docker).
@@ -64,8 +69,8 @@ The deployed contracts are built and signed by GitHub: `gh attestation verify <f
 | Criterion | Where to look |
 |---|---|
 | **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
-| **Innovation** (25) | [What is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
-| **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) · [what the first outside user did, and what we changed](docs/users.md) |
+| **Innovation** (25) | [A put that repays a loan](docs/loan-guard.md) · [what is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
+| **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [2,722 loans replayed](docs/replay-loans.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) · [what the first outside user did, and what we changed](docs/users.md) |
 | **Code quality** (20) | [Tests](#tests) · [cost of each operation](docs/costs.md) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
@@ -74,7 +79,7 @@ The deployed contracts are built and signed by GitHub: `gh attestation verify <f
 ## Who it is for
 | Who | What they do here | What they get |
 |---|---|---|
-| **Someone who borrowed against XLM** | Pastes their address: the site reads the loan on mainnet and finds the put that covers it | Enough USDC at expiry to keep the loan healthy, however low XLM is ([how](docs/blend-xlm.md#what-ombrelle-does-for-them)) |
+| **Someone who borrowed against XLM** | Buys a put and signs one rule (testnet); or pastes a mainnet address to see the put their real loan would need | The loan is repaid by the put before it is liquidated ([how](docs/loan-guard.md)) |
 | **Someone holding or paid in XLM** | Buys a put | A floor price until a chosen date. The most they can lose on the option is its price, known before signing |
 | **A long-term holder** | Sells a covered call | A premium in USDC today, in exchange for the gains above a chosen price |
 | **Someone with a view on the price** | Buys a call spread or a put spread | A gain if XLM rises, or if XLM or BTC falls, with a known maximum loss |
@@ -107,6 +112,7 @@ Options on XLM already exist on Stellar testnet, and we are not the first. This 
 | If nobody has posted an offer | The engine quotes | Wait for a writer | **The reference maker quotes** |
 | Settlement price | Reflector | Reflector, cross-checked by RedStone | **Reflector, Chainlink and RedStone, plus Pyth for BTC when it answers** |
 | Automation | – | – | **An agent with limits enforced by the user's account** |
+| Used by another protocol's users | – | – | **A put that repays a Blend loan before it is liquidated** |
 | Underlyings | XLM, BTC | XLM | XLM, BTC |
 
 ## Built on what Stellar shipped in 2026
@@ -135,7 +141,8 @@ flowchart LR
   subgraph Soroban["Stellar testnet"]
     M[market<br/>signed quotes, collateral, option tokens]
     OG[oracle_guard<br/>settlement price]
-    PA[market_limits + transfer_to<br/>limits on the agent]
+    PA[market_limits + transfer_to<br/>loan_guard: limits on the agent]
+    BL[Blend v2 pool<br/>loans against XLM]
   end
   O[(Reflector · Chainlink<br/>RedStone · Pyth)]
   N[Noether perps]
@@ -145,7 +152,8 @@ flowchart LR
   F -- one signature --> U --> M
   U -- installs limits --> PA
   AG -- trades --> M
-  M -. checked by .-> PA
+  AG -- repays with the put's money --> BL
+  M & BL -. checked by .-> PA
   O --> OG --> M
   K --> OG & M
   Q -- hedge --> N
@@ -174,6 +182,9 @@ Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT
 ### The agent can only do what you signed
 The LLM (Claude Opus 5.5) turns a sentence into a structured policy. Code validates it, and you sign the limits as rules on your own smart account. From then on the agent trades with its own key, and [`market_limits`](contracts/ombrelle_policy/market_limits) and [`transfer_to`](contracts/ombrelle_policy/transfer_to) refuse anything outside those limits: another kind of trade, a bigger size, a bigger budget, a later date, or a payment to anyone but the market. A prompt can't change that. We tried: [this over-the-limit trade](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) was rejected on-chain (a FAILED transaction, on purpose).
 
+### The loan guard
+One rule, checked by one contract without an admin ([`loan_guard`](contracts/ombrelle_policy/loan_guard)). The agent may sell the put that covers the loan, only when XLM is near the liquidation price on the oracle and never for less than 80 % of what it would pay; and it may repay the loan, **only with money the put earned**. The user's own USDC is out of reach, and every other call is refused. If a liquidation has already started, the repayment closes it. [Full description, settings and limits](docs/loan-guard.md).
+
 ### Pricing
 - **BTC:** a volatility smile (SVI) fitted to live Deribit prices.
 - **XLM:** no listed option to fit, so a GARCH(1,1) volatility forecast with a parametric smile.
@@ -198,6 +209,8 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | MarketLimitsPolicy (rule A) | [`CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) |
 | TransferToPolicy (rules B/C) | [`CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) |
 | makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) · self-registered: maker-min `GANRSEU6…7QF5` (ours, hosted on Aiven, joined [`cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb)) |
+| LoanGuardPolicy | [`CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) |
+| Blend v2 pool for the loans (Blend's code, opened by us) | [`CBGSWC4GNL2RX5ZPIICWTY33MN2RARGFF73NQSXUHSB2TZ6EGKG2IJK2`](https://stellar.expert/explorer/testnet/contract/CBGSWC4GNL2RX5ZPIICWTY33MN2RARGFF73NQSXUHSB2TZ6EGKG2IJK2) |
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
@@ -210,6 +223,12 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | **A floor to the exact date**: "protect 300 XLM until January 20". Nothing expired that day, so the agent listed the put (strike 0.100, 20 Jan 2027 08:00 UTC) while answering | [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619) |
 | …three makers quoted it, the owner signed the limits, and the agent bought it: 1.46 USDC paid once (Mistral won) | [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3) |
 | **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | [`ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) |
+| **A put repays a loan.** Health at 1.0005, XLM near the limit: the agent sells 131 XLM of an 805 XLM put for 1.92 USDC | [`709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) |
+| …and repays with it five seconds later: health back to 1.030 | [`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) |
+| **A liquidation stopped.** It was already open on the same loan of another account… | [`d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) |
+| …the repayment, paid by the put, closes it | [`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) |
+| The same loan without a put, in the same fall: 267 of its 800 XLM are sold | [`91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) |
+| **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
 | Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 | The same maker wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
@@ -266,24 +285,26 @@ node scripts/policy-e2e.ts                         # smart account, limits, agen
 node scripts/custodian-demo.ts --new               # custodian: 3 clients, settlement, one payout per client (about 30 min)
 node scripts/calibration.ts                        # rebuild the pricing report from public data
 (cd quoter && PYTHONPATH=src uv run python ../scripts/replay.py)   # rebuild docs/replay.md
+(cd quoter && PYTHONPATH=src uv run python ../scripts/replay-loans.py)   # rebuild docs/replay-loans.md
+node scripts/loan-demo.ts open mine 800 1.05 7     # a loan on testnet, its put and its guard
 ```
 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-566 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, and the day's options are settled.
+614 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
-| `market`, `oracle_guard`, shared types | `cargo test` | 160 |
-| Smart-account limits | `cd contracts/ombrelle_policy && cargo test` | 13 |
+| `market`, `oracle_guard`, `loan_oracle`, shared types | `cargo test` | 161 |
+| Smart-account limits, loan guard | `cd contracts/ombrelle_policy && cargo test` | 27 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 223 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 256 |
 | Front: option logic, positions, loans, maker page, calendar | `cd app && npm install && npm test` | 29 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 135 |
 
 - **In a real browser**, on every push: each page on a computer and a phone, with live data, for script errors, overflow and accessibility ([`browser.check.ts`](app/test/browser.check.ts)).
-- 3 of the 223, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 256, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **The tests are tested.** We broke the two contracts' code in 1,014 ways with `cargo mutants`: 20 go unnoticed, and none of them changes a price, a payout or who gets paid ([what we found](docs/DECISIONS.md#e32-breaking-the-contracts-on-purpose-to-find-untested-behaviour-2026-12-26)).
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own review found three issues, all fixed and each covered by a test that fails on the old code ([SECURITY.md](SECURITY.md)). There has been no external audit.
@@ -307,7 +328,8 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **The 100 USDC bond isn't slashable.** It sits outside the maker's tradable vault, so one bond backs one maker and fills never touch it; a maker needs 100 USDC plus working capital. Self-registered makers can open at most half of each series' cap (10 % each), and our headline stats count them apart. Takers are protected by full collateral, not by the bond.
 - **Almost all trades so far are ours.** Positions 1 to 99 are our checks and the agent's demo account. The first from another person is position 100 (25 December, [transaction](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b)): a friend of the team, on his own phone and account, who also opened and closed his own maker ([what we learned](docs/users.md)). The public stats leave our checks out; they stay visible on-chain ([list](deployments/testnet-accounts.json)). There is no organic volume to report.
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
-- **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It buys and sells; it doesn't exit early.
+- **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It exits early only to save a loan.
+- **The loan guard works on testnet loans.** A mainnet loan is read, not repaid. It isn't a guarantee either: in the replay, 1 liquidation in 17 still happens, and [what could make it worse](docs/replay-loans.md#what-could-make-it-worse-than-this) is written down.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
 - **Someone must record prices within 24 hours of an expiry.** Anyone can, and our keeper does within minutes. If nobody did, that expiry settles 48 hours late, on Chainlink's own price history, and is flagged ([SECURITY.md](SECURITY.md#known-limitations)). Run once on testnet, on 26 December: [`80aef1c1…`](https://stellar.expert/explorer/testnet/tx/80aef1c1b7bd8317342d42724b00e7f9d6ba5b969939cf75e30df00e495cc4fc), an old expiry with no open position, settled to prove the rule on the real feeds.
@@ -317,8 +339,9 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 contracts/market         options market: signed quotes, collateral, tokens, settlement    soroban-sdk 30
 contracts/oracle_guard   settlement price from several oracles                            soroban-sdk 30
 contracts/option_token   SEP-41 option token (OpenZeppelin 0.8.0)                         soroban-sdk 28
-contracts/ombrelle_policy  limits on the agent (OpenZeppelin smart-account policies)      soroban-sdk 28
-app/         site: trade, protect, positions, ledger (TypeScript, Vite), on Vercel
+contracts/ombrelle_policy  limits on the agent, loan guard (OpenZeppelin account policies) soroban-sdk 28
+contracts/loan_oracle    Reflector's prices for the Blend test pool                       soroban-sdk 30
+app/         site: trade, protect, loans, maker, positions, ledger (TypeScript, Vite), on Vercel
 gateway/     public API: RFQ, relay, faucet, sponsored fees
 quoter/      market maker (Python 3.12): pricing, RFQ server, hedging
 agent/       protection agent: sentence → policy → trades
@@ -334,6 +357,7 @@ docs/        architecture, decisions, API, makers, calibration, replay, deployme
 - Makers we don't run, now that registration is open; a bond slashable for provable on-chain faults.
 - Mainnet governance: a multisig behind a timelock longer than the listing horizon.
 - An external audit.
+- The loan guard for mainnet loans: borrowers there need an account that accepts such a rule.
 - A second hedge venue (Zenex) once it has a testnet.
 
 ## License

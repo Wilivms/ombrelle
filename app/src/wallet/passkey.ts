@@ -4,7 +4,8 @@ import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
 import { post, submit } from "../api.ts";
 import { CONTRACTS, GATEWAY, PASSPHRASE, RPC_URL, SMART_ACCOUNT } from "../config.ts";
 import { address as addr, authFor, i128, invocation, landed, latestLedger, u32, u64 } from "./chain.ts";
-import type { AgentDraft, AgentLimits, TransferLimits, AgentWallet, Prepared, Progress } from "./types.ts";
+import { GUARD } from "../loan.ts";
+import type { AgentDraft, AgentLimits, AgentWallet, GuardTerms, Prepared, Progress, TransferLimits } from "./types.ts";
 
 const kit = new SmartAccountKit({
   rpcUrl: RPC_URL,
@@ -66,6 +67,11 @@ function wallet(address: string): AgentWallet {
     async fund(progress) {
       progress("Sending you test funds");
       await post("/api/faucet", { address });
+    },
+    installGuard: (g) => installGuard(address, g),
+    async call(func, progress) {
+      progress("Preparing");
+      return this.send(await authFor(func), progress);
     },
     installRules: (draft, progress) => installRules(address, draft, progress),
     removeRule: (rule) => ownerCall(address, "remove_context_rule", [u32(rule)]).then((r) => r.hash),
@@ -157,14 +163,43 @@ const transferLimits = (l: TransferLimits) =>
     period_ledgers: u32(l.period_ledgers),
   });
 
-/** One signature per contract the agent may touch: the market, and each token it has to pay or lock there. */
-async function installRules(account: string, d: AgentDraft, progress: Progress) {
-  const agent = xdr.ScVal.scvVec([
+const signerOf = (publicKey: string) =>
+  xdr.ScVal.scvVec([
     symbol("External"),
     addr(SMART_ACCOUNT.ed25519Verifier),
-    xdr.ScVal.scvBytes(StrKey.decodeEd25519PublicKey(d.agentSigner)),
+    xdr.ScVal.scvBytes(StrKey.decodeEd25519PublicKey(publicKey)),
   ]);
-  const validUntil = (await latestLedger()) + Math.ceil((d.end + 86_400 - Date.now() / 1000) / LEDGER_SECONDS);
+const ledgerAt = async (unix: number) => (await latestLedger()) + Math.ceil((unix - Date.now() / 1000) / LEDGER_SECONDS);
+
+/** One rule, whose contract refuses every call but the three the guard needs (contracts/ombrelle_policy/loan_guard). */
+async function installGuard(account: string, g: GuardTerms) {
+  const terms = struct({
+    market: addr(CONTRACTS.market),
+    oracle: addr(CONTRACTS.oracleGuard),
+    pool: addr(CONTRACTS.loanPool),
+    usdc: addr(CONTRACTS.usdc),
+    series: u32(g.series),
+    underlying: u32(0),
+    strike: i128(g.strike),
+    expiry: u64(g.expiry),
+    max_size: i128(g.size),
+    trigger_price: i128(g.trigger),
+    min_intrinsic_bps: u32(GUARD.minIntrinsicBps),
+  });
+  const { hash, value } = await ownerCall(account, "add_context_rule", [
+    xdr.ScVal.scvVec([symbol("Default")]),
+    xdr.ScVal.scvString("omb-loan"),
+    u32(await ledgerAt(g.expiry + 3 * 86_400)), // the payout is repaid within minutes of the settlement
+    xdr.ScVal.scvVec([signerOf(g.agentSigner)]),
+    xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: addr(CONTRACTS.loanGuard), val: terms })]),
+  ]);
+  return { rule: Number(value.id), tx: hash };
+}
+
+/** One signature per contract the agent may touch: the market, and each token it has to pay or lock there. */
+async function installRules(account: string, d: AgentDraft, progress: Progress) {
+  const agent = signerOf(d.agentSigner);
+  const validUntil = await ledgerAt(d.end + 86_400);
   const plan: { key: "market" | "usdc" | "xlm"; target: string; name: string; policy: string; limits: xdr.ScVal }[] = [
     {
       key: "market",

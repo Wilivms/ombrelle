@@ -1,6 +1,6 @@
 import { $, $$, still } from "./ui.ts";
 
-export const PAGES = ["home", "trade", "protect", "maker", "positions", "ledger"] as const;
+export const PAGES = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"] as const;
 export type Page = (typeof PAGES)[number];
 const isPage = (s: string): s is Page => (PAGES as readonly string[]).includes(s);
 

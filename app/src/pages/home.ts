@@ -266,6 +266,7 @@ const ON_CHAIN: [string, string, string][] = [
   ],
   ["Agent limits", "Caps what the agent may trade: which options, how much per fill, how much in total.", CONTRACTS.marketLimits],
   ["Transfer limits", "Lets the agent send funds to the market contract and nowhere else.", CONTRACTS.transferTo],
+  ["Loan guard", "Lets the agent repay your loan with what the put earned, and refuses every other call.", CONTRACTS.loanGuard],
 ];
 
 export function mountHome() {

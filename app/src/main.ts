@@ -3,6 +3,7 @@ import "./beach.js";
 import { drawHome, mountHome } from "./pages/home.ts";
 import { drawLedger, mountLedger } from "./pages/ledger.ts";
 import { drawLoan, mountLoan } from "./pages/loan.ts";
+import { drawLoans, mountLoans } from "./pages/loans.ts";
 import { drawMaker, mountMaker } from "./pages/maker.ts";
 import { drawPositions, mountPositions, tickPositions } from "./pages/positions.ts";
 import { mountProof } from "./pages/proof.ts";
@@ -17,7 +18,8 @@ import { onSession, refresh, restoreSession } from "./wallet/session.ts";
 const DRAW: Record<Page, (fresh: boolean) => void> = {
   home: drawHome,
   trade: drawTrade,
-  protect: () => (drawProtect(), drawLoan()),
+  protect: drawProtect,
+  loans: () => (drawLoans(), drawLoan()),
   maker: drawMaker,
   positions: drawPositions,
   ledger: drawLedger,
@@ -29,6 +31,7 @@ for (const el of $$<HTMLElement>("[data-para]")) el.innerHTML = parasol(Number(e
 mountHome();
 mountTrade();
 mountProtect();
+mountLoans();
 mountLoan();
 mountMaker();
 mountPositions();

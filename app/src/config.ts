@@ -8,6 +8,9 @@ export const CONTRACTS = {
   oracleGuard: deployment.oracle_guard,
   marketLimits: deployment.policy_market_limits,
   transferTo: deployment.policy_transfer_to,
+  loanGuard: deployment.policy_loan_guard,
+  loanPool: deployment.loan_pool,
+  loanOracle: deployment.loan_oracle,
   usdc: deployment.usdc,
   xlm: deployment.xlm,
 };

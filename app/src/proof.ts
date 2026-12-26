@@ -16,6 +16,8 @@ export interface Check {
 /** The agent's over-the-limit trade of README.md, which had to fail. */
 const REFUSED = "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff";
 
+/** the loan guard's key, used to repay with money the put had not earned */
+const OWN_USDC = "b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb";
 const json = async (url: string) => {
   const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);
@@ -24,6 +26,11 @@ const json = async (url: string) => {
 const runs = (contract: string, published: string) => async () => {
   const hash = await codeHash(contract);
   return { ok: hash === published, found: `On-chain code ${hash.slice(0, 8)}…, published ${published.slice(0, 8)}…` };
+};
+
+const refused = (tx: string) => async () => {
+  const t = await json(`https://horizon-testnet.stellar.org/transactions/${tx}`);
+  return { ok: t.successful === false, found: t.successful ? "This transaction went through" : "Stellar recorded it as failed" };
 };
 
 export function checks(lockedUsdc: number, fixings: Fixing[]): Check[] {
@@ -46,6 +53,11 @@ export function checks(lockedUsdc: number, fixings: Fixing[]): Check[] {
       claim: "So does the contract that limits the agent",
       run: runs(CONTRACTS.marketLimits, deployment.policy_market_limits_wasm),
       url: contractUrl(CONTRACTS.marketLimits),
+    },
+    {
+      claim: "So does the contract that limits the loan guard",
+      run: runs(CONTRACTS.loanGuard, deployment.policy_loan_guard_wasm),
+      url: contractUrl(CONTRACTS.loanGuard),
     },
     {
       claim: "GitHub built that market code from our repository",
@@ -85,16 +97,11 @@ export function checks(lockedUsdc: number, fixings: Fixing[]): Check[] {
       },
       url: txUrl(f.tx),
     })),
+    { claim: "An agent that went over its limit was refused", run: refused(REFUSED), url: txUrl(REFUSED) },
     {
-      claim: "An agent that went over its limit was refused",
-      run: async () => {
-        const t = await json(`https://horizon-testnet.stellar.org/transactions/${REFUSED}`);
-        return {
-          ok: t.successful === false,
-          found: t.successful ? "This transaction went through" : "Stellar recorded the trade as failed",
-        };
-      },
-      url: txUrl(REFUSED),
+      claim: "An agent that tried to repay a loan with the user's own USDC was refused",
+      run: refused(OWN_USDC),
+      url: txUrl(OWN_USDC),
     },
   ];
 }

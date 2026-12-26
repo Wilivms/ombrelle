@@ -180,10 +180,11 @@
     {
       "id": "loan-guard",
       "criterion": "Innovation",
-      "claim": "A put repays its owner's Blend loan before it is liquidated, with no action from the owner.",
-      "limit": "On testnet, on a pool we opened with Blend's own code. Mainnet loans are only read.",
+      "claim": "A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost a third of its collateral in the same fall.",
+      "limit": "On testnet, on a pool we opened with Blend's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.",
       "see": [
         "docs/loan-guard.md",
+        "docs/PROOF.md",
         "agent/src/loans.ts",
         "https://ombrelle.vercel.app/#loans"
       ],
@@ -196,6 +197,11 @@
         {
           "type": "tx",
           "hash": "9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d",
           "successful": true
         }
       ]

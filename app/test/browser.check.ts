@@ -1,6 +1,6 @@
 /**
  * The built site in a real browser, on a computer and on a phone: every page opens on live testnet data without an error,
- * nothing overflows, axe finds no accessibility fault, and a loan typed on Protect becomes a signed quote.
+ * nothing overflows, axe finds no accessibility fault, and a loan typed on Loans becomes a signed quote.
  *
  *   npm run build && npm run check:browser        (needs `npx playwright install chromium` once)
  *
@@ -17,7 +17,7 @@ const HEADERS = Object.fromEntries(
   JSON.parse(readFileSync(join(DIST, "../vercel.json"), "utf8")).headers[1].headers.map((h: any) => [h.key, h.value]),
 );
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png" }; // prettier-ignore
-const PAGES = ["home", "trade", "protect", "maker", "positions", "ledger"];
+const PAGES = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"];
 
 let failed = 0;
 const check = (ok: boolean, what: string) => {
@@ -66,7 +66,7 @@ for (const [device, viewport] of [
     check(!found.length, `${device}, ${name}: accessibility${found.length ? `\n        ${found.join("\n        ")}` : ""}`);
   }
 
-  await page.evaluate(() => void (location.hash = "protect"));
+  await page.evaluate(() => void (location.hash = "loans"));
   await page.fill("#ln-xlm", "20000");
   await page.fill("#ln-usdc", "1500");
   await page.click("#lnOut [data-do=trade]");
@@ -76,7 +76,7 @@ for (const [device, viewport] of [
     () => true,
     () => false,
   );
-  check(signed, `${device}: a loan typed on Protect gets a signed quote`);
+  check(signed, `${device}: a loan typed on Loans gets a signed quote`);
   check(!errors.length, `${device}: no script error${errors.length ? `: ${errors[0].slice(0, 200)}` : ""}`);
   await context.close();
 }

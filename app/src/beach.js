@@ -245,7 +245,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
     new ResizeObserver(lay).observe(main);
     addEventListener("resize", lay);
     /* called by the router right after the page is swapped: `from` is how far the old page was scrolled */
-    const ORDER = ["home", "trade", "protect", "maker", "positions", "ledger"];
+    const ORDER = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"];
     addEventListener("ombrelle:page", (e) => {
       const p0 = page,
         old = { ...L, scroll: e.detail.scroll };
