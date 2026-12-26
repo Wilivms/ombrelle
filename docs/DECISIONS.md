@@ -752,9 +752,10 @@ Decisions taken alone during this run. Cite them as "E1"…
 - **Rule.** A bid is at most the lowest value that our models give the option. Each maker sells at its own model's value or above (the inventory skew is never larger than the half-spread), so no bid can be above an ask.
 - **Selling prices don't change**, so buyers keep the same competition. What gives is the bid: the maker with the dearer opinion buys at the other's value at most.
 - **If the other model isn't loaded**, a maker sells but doesn't buy XLM options.
-- **Tested** (`quoter/tests/test_street.py`) with the real price history, the three makers as they are configured, every put, call and spread from 1 to 45 days, and inventories pushed to opposite extremes. The same test fails without the rule. The daily check of the live site counts crossed options and must find none.
+- **Tested** (`quoter/tests/test_street.py`) with the real price history, the three makers as they are configured, every put, call and spread from 1 to 45 days, and inventories pushed to opposite extremes. The same test fails without the rule. The daily check of the live site counts crossed options and must find none. It also fails when one of our three makers stops selling, buying or signing.
 - **Rejected:** widening every spread until they stop crossing (buyers would pay for it); one shared model (that was the problem E25 fixed); reading each other's live quotes (a maker would depend on its competitors being up).
 - **The limit of it.** It covers one option, or one spread, at a time. Buying a spread from one maker and selling its legs to others can still pay when the models disagree on the skew. Makers with other owners set their own prices.
+- **Hosted makers too** (E24): their owners choose a volatility and a spread, and ours is the program. It never buys above what our models say, whatever the rules, or anyone could sell it what our makers offer. A maker that a stranger runs stays free to lose money.
 
 ### E30. The makers publish BTC calls (2026-12-26)
 A BTC call can't be sold alone, because there is no BTC to lock here. It was therefore missing from the price list, and so was the call spread that the contract and the makers already accept. The list now gives it, marked `leg_only`, and the site offers *Bet up* on BTC as soon as it sees it.

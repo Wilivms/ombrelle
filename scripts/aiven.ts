@@ -125,6 +125,8 @@ function secretValue(s: Secret): string {
     return env[s.dotenv];
   }
   if (!env[s.generated]) {
+    // a new master secret on a running service would sign every hosted maker's owner out: only its first deploy may make one
+    if (s.generated === "HOSTED_MASTER_SECRET" && !process.argv.includes("create")) throw new Error("HOSTED_MASTER_SECRET missing from .env.aiven: deploy from the machine that has it");
     env[s.generated] = randomBytes(s.bytes ?? 24).toString("hex");
     const f = join(ROOT, ".env.aiven");
     writeFileSync(f, (existsSync(f) ? readFileSync(f, "utf8") : "# Aiven deployment secrets (git-ignored). Never commit.\n") + `${s.generated}=${env[s.generated]}\n`, { mode: 0o600 });
@@ -215,18 +217,25 @@ async function update(a: App, extra: { commit?: string | null; env?: any[] }) {
 
 const power = (name: string, on: boolean) => api("PUT", `/project/${PROJECT}/service/${name}`, { powered: on });
 const wait = (s: number) => new Promise((r) => setTimeout(r, s * 1000));
-/** Aiven says RUNNING on the new commit before it starts rebuilding: wait for the change, then for RUNNING and a healthy answer. */
-async function settled(name: string, state: "RUNNING" | "POWEROFF", changed = false) {
+/** Aiven says RUNNING on the new commit while the old program still answers. What tells them apart is when the program that
+ *  answers was started (/health). It must also be healthy and have loaded everything it needs: a maker with a missing model
+ *  answers ok, and buys nothing. */
+async function settled(name: string, state: "RUNNING" | "POWEROFF", since = 0) {
+  let changed = false;
+  let last = "state never reached";
   for (let i = 0; i < 90; i++, await wait(5)) {
     const s = await svc(name);
     if (s?.state !== state) changed = true;
     else if (state === "POWEROFF") return;
-    else if (changed || i > 11) {
-      const ok = await fetch(`${publicUrl(s)}/health`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.json()).then((j: any) => j.ok !== false).catch(() => false);
-      if (ok) return;
+    else {
+      const h: any = await fetch(`${publicUrl(s)}/health`, { signal: AbortSignal.timeout(10_000) }).then((r) => r.json()).catch(() => null);
+      const fresh = h?.started_at ? Date.parse(h.started_at) > since : changed; // a commit older than started_at: only the state can tell
+      const errors = Object.entries(h?.errors ?? {});
+      if (h && fresh && h.ok !== false && !errors.length) return;
+      last = !h ? "no answer" : !fresh ? "the old program still answers" : errors.length ? `errors: ${JSON.stringify(errors)}` : "not ok";
     }
   }
-  throw new Error(`${name} is not ${state} after 8 minutes`);
+  throw new Error(`${name} is not ${state} after 8 minutes: ${last}`);
 }
 async function roll(full: string, apps: App[]) {
   const SPARE = "ombrelle-mm-open"; // a maker nobody depends on
@@ -235,10 +244,11 @@ async function roll(full: string, apps: App[]) {
   try {
     await settled(SPARE, "POWEROFF");
     for (const a of apps) {
+      const since = Date.now();
       await update(a, { commit: full });
       console.log(`${a.name}: deploying ${full.slice(0, 7)}`);
-      await settled(a.name, "RUNNING");
-      console.log(`${a.name}: running and healthy`);
+      await settled(a.name, "RUNNING", since);
+      console.log(`${a.name}: the new version runs, healthy, no error`);
     }
   } finally {
     await power(SPARE, true);

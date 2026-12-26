@@ -101,6 +101,7 @@ export class HttpError extends Error {
 }
 
 const INDEXER_PATHS = new Set(["health", "series", "expiries", "positions", "settlements", "stats", "makers", "custodians", "quoter", "tokens", "exits", "redemptions"]);
+const STARTED_AT = new Date().toISOString(); // tells a new version from the one it replaces (scripts/aiven.ts)
 const MAKER_PATHS = new Set(["health", "book", "model", "surface"]);
 const json = (v: unknown) => JSON.stringify(v, (_k, x) => (typeof x === "bigint" ? x.toString() : x));
 
@@ -238,7 +239,7 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
   async function route(req: IncomingMessage, url: URL, ip: string): Promise<{ status: number; body: unknown; headers?: Record<string, string> }> {
     const method = req.method ?? "GET";
     const parts = url.pathname.replace(/\/+$/, "").split("/").filter(Boolean);
-    if (method === "GET" && (url.pathname === "/health" || url.pathname === "/api/health")) return { status: 200, body: { ok: true, svc: "gateway" } };
+    if (method === "GET" && (url.pathname === "/health" || url.pathname === "/api/health")) return { status: 200, body: { ok: true, svc: "gateway", started_at: STARTED_AT } };
     if (parts[0] !== "api") throw new HttpError(404, { error: "not_found", see: "/api/status" });
     const [, area, ...rest] = parts;
 

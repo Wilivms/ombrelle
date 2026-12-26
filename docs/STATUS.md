@@ -1,6 +1,16 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 11:05 UTC (makers and gateway redeployed: no more crossed prices). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 11:35 UTC (stricter live check, hosted makers capped in the code). Deadline: 2026-12-29 20:00 UTC._
+
+## Bought and sold back for real; stricter checks; hosted makers capped (2026-12-26, 11:08–11:35 UTC)
+- **On the live site**, with a new one-click account (`GAGUFOKN…ZE5AWA`, in `test_takers`), a minute between the two:
+  - XLM put 0.110, 1,000 XLM: bought at 1.08 (Mistral, position 105), sold back at 1.03 (Reference): −0.057 USDC;
+  - BTC *Bet up* 50,000 to 54,000, 0.002 BTC: bought at 1.25 (Sirocco, position 106), sold back at 1.19: −0.061 USDC. First BTC call spread from the site.
+- **`npm run check:live`** fails when one of our three makers stops selling, buying (under 80 % of its list) or signing. It passes on the live site.
+- **`aiven.ts roll`** waits for a program started after the deploy (`started_at` in `/health`), healthy and with no error.
+- **`aiven.ts`** no longer makes a new `HOSTED_MASTER_SECRET` when it is missing, except in `create`.
+- **Hosted makers** never buy above our models (DECISIONS E29); their image has the price history. Run locally from the files of the image: both models load, 132 MB.
+- **To deploy, from the Mac** (it has the secrets): `node scripts/aiven.ts roll HEAD mm-hosted gateway mm-reference mm-mistral mm-sirocco`. Only `mm-hosted` changes a price; the others gain `started_at`.
 
 ## Makers and gateway redeployed, no more crossed prices (2026-12-26, 10:32–11:05 UTC)
 - **Deployed** with `aiven.ts roll`, `mm-open` off meanwhile and on again both times:
@@ -11,7 +21,7 @@ _Last update: 2026-12-26 11:05 UTC (makers and gateway redeployed: no more cross
 - **RFQs:** each of the three makers signs in 41 to 123 ms (XLM and BTC puts). A BTC call spread gets three signed quotes, and each maker's BTC list has 71 calls marked `leg_only`.
 - **`gateway-smoke.ts`** crashed before asking for a quote: it looked for a live XLM put in the first 200 series of every kind. It now asks for live XLM series.
 - **Unchanged:** one outside user in the stats, every service healthy, `filigrane-keep` untouched.
-- **Known:** `roll` calls an app healthy after a minute if it never sees it restart, so check what the new code answers, not only its output. The hosted makers' program still runs `1111992`, without E29.
+- **Known then:** `roll` could call the old program healthy (fixed, section above). The hosted makers' program still runs `1111992`, without E29.
 
 ## First settlements on the new guard, first late settlement (2026-12-26, 08:02–10:20 UTC)
 Read from the contracts and checked on Horizon. The guard runs `d1849201…`.

@@ -247,6 +247,10 @@
     {
       "id": "Bet down check, 26 Dec 2026",
       "address": "GATNZSBDU7OX44KLOWAFZPZEQ4GF2JWJLEC5MTC2O7TSM5WHQEZO35PV"
+    },
+    {
+      "id": "Buy and sell back check, 26 Dec 2026",
+      "address": "GAGUFOKNX4CDLQWECUQZOP5QSHRJNEYZWCGNMBIJBHVIY3TPGAZE5AWA"
     }
   ]
 }

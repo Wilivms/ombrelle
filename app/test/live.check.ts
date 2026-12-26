@@ -22,6 +22,7 @@ import {
 const SITE = process.env.SITE_URL ?? "https://ombrelle.vercel.app";
 const GATEWAY = process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app";
 const DAY = 86_400;
+const MOST = 0.8; // the rest are far from the price, worth less than the smallest bid
 const now = Date.now() / 1000;
 
 let failed = 0;
@@ -79,8 +80,23 @@ for (const asset of assets) {
       worth: far ? Math.abs(far.strike - s.strike) : s.strike,
     };
     const offers = readOffers(await get("/api/rfq", ask), ask);
-    check(offers.length > 0, `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}`);
+    const silent = MAKERS.filter((m) => !offers.some((o) => o.maker === m.name)).map((m) => m.name);
+    check(
+      !silent.length,
+      `${name}: ${offers.length} signed quotes, best from ${offers[0]?.maker ?? "nobody"}${silent.length ? `, none from ${silent.join(", ")}` : ""}`,
+    );
   }
+
+  // each of our makers sells and buys nearly everything it lists: when one stops buying, holders have one way out less
+  const mine = series.filter((s) => s.asset === asset);
+  MAKERS.forEach((m, i) => {
+    const asks = mine.filter((s) => s.quotes[i].ask > 0).length;
+    const bids = mine.filter((s) => s.quotes[i].bid > 0).length;
+    check(
+      Math.min(asks, bids) >= mine.length * MOST,
+      `${asset}: ${m.name} sells ${asks} and buys ${bids} of ${mine.length} options`,
+    );
+  });
 }
 
 // nobody can buy from one of our makers and sell to another at a profit at the same moment

@@ -19,7 +19,7 @@ class OfflineState(server.State):
     def __init__(self, now):
         self.market, self.maker, self.src = M, MAKER, MAKER
         self.signer = Keypair.random()
-        self.xlm = self.btc = None
+        self.xlm = self.btc = self.xlm_other = None
         self.series_list = grid(now)
         self.book = Book(series={s.id: s for s in self.series_list}, vault={"USDC": 10_000.0, "XLM": 1_000.0})
         self.book_at = now
@@ -172,6 +172,7 @@ def test_health_shows_how_old_each_input_is():
     c, st = client()
     j = c.get("/health").json()
     assert set(j["spot_age_s"]) == {"XLM"} and j["series"]["known"] == len(st.series_list) and j["series"]["age_s"] < 5
+    assert j["models"]["xlm_other_asof"] is None and j["started_at"].endswith("Z")
 
 
 def test_a_series_listed_seconds_ago_is_read_from_the_market_and_made_up_ids_are_not(monkeypatch):

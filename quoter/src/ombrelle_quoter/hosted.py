@@ -32,7 +32,7 @@ from stellar_sdk import Address, Keypair
 from . import chain
 from .engine import DEFAULT_PARAMS, MIN_SECONDS_TO_EXPIRY, AssetParams, Book, Engine, Instrument, QuoteRejected, Series, to_stroops, validate
 from .kvstore import _KV_DDL, _pg_url
-from .server import DATA, INDEXER, SERIES_EVERY, Inputs, RfqIn, checked_request, signed_quote
+from .server import DATA, INDEXER, SERIES_EVERY, STARTED_AT, Inputs, RfqIn, checked_request, signed_quote
 
 DAY = 86_400
 MAKERS_EVERY, VAULT_MAX_AGE = 15, 60  # seconds
@@ -135,7 +135,7 @@ class Hosted(Inputs):
         if len(master) < 32:
             raise ValueError("HOSTED_MASTER_SECRET: 32 bytes at least")
         self.master, self.public_url, self.versions = master, public_url.rstrip("/"), versions
-        self.reference = Engine(self.vol, DEFAULT_PARAMS)
+        self.reference = Engine(self.vol, DEFAULT_PARAMS, street=self.street)
         self.live: dict[str, str] = {}  # owner -> the version its on-chain URL names
         self.live_at = 0.0
         self.vaults: dict[str, Vault] = {}
@@ -171,18 +171,19 @@ class Hosted(Inputs):
 
     # --- price --------------------------------------------------------------
     def engine(self, rules: Rules, selling: bool) -> Engine:
-        """The reference model at the owner's volatility, with the owner's spread. No inventory skew, no hidden cap."""
+        """The reference model at the owner's volatility, with the owner's spread. No inventory skew. The one limit the owner
+        doesn't set: it never buys above what our models say, or anyone could sell it what our makers offer (DECISIONS E29)."""
         m = 1 + rules.vol_markup_pct / 100
         m = m if selling else 1 / m
         s = rules.half_spread_pct / 100
         p = {a: AssetParams(vol_half_spread=0.0, min_half_spread_frac=s, min_half_spread_spot=0.0, series_cap=NO_CAP, expiry_cap=NO_CAP, delta_cap=NO_CAP) for a in DEFAULT_PARAMS}
-        return Engine(lambda *a: self.vol(*a) * m, p)
+        return Engine(lambda *a: self.vol(*a) * m, p, street=lambda asset: [self.vol, *self.street(asset)])
 
     def unit(self, rules: Rules, inst: Instrument, selling: bool, now: float) -> float:
         p = self.engine(rules, selling).price(inst, self.spot_of(inst.asset), now, Book())
         price = p.ask if selling else p.bid
         if price is None:
-            raise QuoteRejected("no_bid", "the price is not positive")
+            raise QuoteRejected("no_bid", "no price above zero, or a model is not loaded")
         return price
 
     def vault(self, owner: str) -> Vault:
@@ -269,7 +270,7 @@ class Hosted(Inputs):
                         if model.mid <= 0 or ref is None:
                             continue
                         worse = mine < ref - 1e-12 if selling else mine > ref + 1e-12  # for the owner
-                        losing = mine < model.mid if selling else mine > model.mid
+                        losing = selling and mine < model.mid  # it can't buy above the model
                         out.append({"asset": asset, "instrument": type_, "side": side, "legs": [s.id for s in legs], "strikes": [f"{s.strike:.7f}" for s in legs], "expiry": e,
                                     "your_price": f"{mine:.7f}", "reference_price": f"{ref:.7f}", "model_value": f"{model.mid:.7f}",
                                     "vs_reference_pct": round((mine / ref - 1) * 100, 1), "worse_than_reference": worse, "worse_than_model_value": losing})
@@ -358,7 +359,7 @@ def create_app(h: Hosted, token: str | None = None) -> FastAPI:
 
     @app.get("/health")
     def health() -> dict:
-        return {"ok": ready(), "live": len(h.live), "versions": len(h.versions.rows), "store": "postgres" if h.versions.url else "file",
+        return {"ok": ready(), "started_at": STARTED_AT, "live": len(h.live), "versions": len(h.versions.rows), "store": "postgres" if h.versions.url else "file",
                 "spot_age_s": {a: round(chain.now() - v[1], 1) for a, v in list(h.spot.items())}, "errors": h.errors}
 
     def known(version: str) -> Version:

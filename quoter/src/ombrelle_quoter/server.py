@@ -62,6 +62,9 @@ def port_of(profile: dict) -> int:
     return int(os.environ.get("PORT") or os.environ.get("QUOTER_PORT") or profile["rfq_url"].rsplit(":", 1)[1].split("/")[0])
 
 
+STARTED_AT = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())  # tells a new version from the one it replaces (scripts/aiven.ts)
+
+
 class Inputs:
     """What pricing needs from outside: volatility models, spot, listed series, market parameters. Shared by the makers
     (one per process) and by the hosted makers (many in one process, hosted.py)."""
@@ -162,7 +165,7 @@ class Inputs:
 
     # --- background ---------------------------------------------------------
     def models(self) -> tuple:
-        return (("xlm", XLM_EVERY, self._load_xlm), ("btc", BTC_EVERY, self._load_btc))
+        return (("xlm", XLM_EVERY, self._load_xlm), ("btc", BTC_EVERY, self._load_btc), ("xlm_other", XLM_EVERY, self._load_xlm_other))
 
     def load_models(self) -> None:
         now = chain.now()
@@ -201,6 +204,9 @@ class Inputs:
         self.xlm = self.build_xlm(self.xlm_model)
         chain.log("model_loaded", model="xlm", **{k: v for k, v in self.xlm.describe().items() if k != "model"})
 
+    def _load_xlm_other(self) -> None:
+        self.xlm_other = self.build_xlm("garch" if self.xlm_model == "empirical" else "empirical")
+
     def _load_btc(self) -> None:
         self.btc = marketdata.build_btc_surface()
         chain.log("model_loaded", model="btc", source=self.btc.source, atm=[round(s.vol(0.0), 4) for _, s in self.btc.slices])
@@ -227,12 +233,6 @@ class State(Inputs):
             venues.append(NoetherVenue(chain.secret_keypair("HEDGE_SECRET", "ombrelle-hedge"), DATA / "noether-positions.json", state))
         self.hedger = Hedger(venues)
         self.hedge_at = 0.0
-
-    def models(self) -> tuple:
-        return (*super().models(), ("xlm_other", XLM_EVERY, self._load_xlm_other))
-
-    def _load_xlm_other(self) -> None:
-        self.xlm_other = self.build_xlm("garch" if self.xlm_model == "empirical" else "empirical")
 
     def refresh_book(self, force: bool = False, max_age: float = BOOK_MAX_AGE) -> None:
         if not force and chain.now() - self.book_at < max_age:
@@ -354,9 +354,10 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
     def health() -> dict:
         now = chain.now()
         ok = st.xlm is not None and st.btc is not None and now - st.book_at < 120
-        return {"ok": ok, "maker": st.maker, "name": getattr(st, "name", None), "market": st.market, "signer": st.signer.public_key,
+        return {"ok": ok, "started_at": STARTED_AT, "maker": st.maker, "name": getattr(st, "name", None), "market": st.market, "signer": st.signer.public_key,
                 "strategy": getattr(st, "profile", {}).get("strategy"),
-                "models": {"xlm_asof": st.xlm.asof if st.xlm else None, "btc_asof": st.btc.asof if st.btc else None},
+                "models": {"xlm_asof": st.xlm.asof if st.xlm else None, "btc_asof": st.btc.asof if st.btc else None,
+                           "xlm_other_asof": st.xlm_other.asof if st.xlm_other else None},  # without it, no XLM bid
                 "book_age_s": round(now - st.book_at, 1) if st.book_at else None,
                 "spot_age_s": {a: round(now - v[1], 1) for a, v in list(st.spot.items())},
                 "series": {"known": len(st.listed), "age_s": round(now - st.listed_at, 1) if st.listed_at else None},

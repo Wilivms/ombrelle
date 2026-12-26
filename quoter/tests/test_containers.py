@@ -7,7 +7,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 
 
-@pytest.mark.parametrize("maker", ["reference", "mistral", "sirocco"])
+@pytest.mark.parametrize("maker", ["reference", "mistral", "sirocco", "hosted"])
 def test_every_maker_ships_the_data_files_its_models_read(maker):
     # each of our makers loads both XLM models: its own, and the other one, which caps its bids (DECISIONS E29)
     read = set(re.findall(r'chain\.ROOT / "(docs/[^"]+)"', (ROOT / "quoter/src/ombrelle_quoter/marketdata.py").read_text()))

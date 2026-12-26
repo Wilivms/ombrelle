@@ -10,7 +10,7 @@ from pydantic import ValidationError
 from stellar_sdk import Keypair, StrKey
 
 from ombrelle_quoter import chain, hosted
-from ombrelle_quoter.engine import Book, validate
+from ombrelle_quoter.engine import Book, QuoteRejected, validate
 from ombrelle_quoter.hosted import Hosted, Rules, Vault, Versions, version_of
 from ombrelle_quoter.quote import Quote, digest
 from helpers import grid, vol_fn
@@ -35,10 +35,13 @@ class Offline(Hosted):
         self.params = {a: {"min_size": 100_000_000, "max_size_per_fill": 1_000_000_000_000} for a in ("XLM", "BTC")}
         self.spot = {"XLM": (0.113, 1e18), "BTC": (88_000.0, 1e18)}
         self.setup(MASTER, URL + "/", Versions(file=tmp / "hosted.json"))
-        self.usdc, self.locked = usdc, locked
+        self.usdc, self.locked, self.other = usdc, locked, 1.0
 
     def vol(self, *a):
         return vol_fn(*a)
+
+    def other_vol(self, *a):
+        return vol_fn(*a) * self.other
 
     def vault(self, owner):
         return Vault(self.usdc, self.locked, chain.now())
@@ -169,7 +172,25 @@ def test_the_preview_says_when_the_price_is_below_the_reference(h):
     p = h.preview(rules(), 200)
     assert p["max_loss_usdc"] == 200 and all(float(x["your_price"]) > float(x["reference_price"]) for x in p["samples"])
     bid = h.preview(rules(sides=["buy"], vol_markup_pct=-30, half_spread_pct=1), 200)
-    assert bid["warnings"][0]["code"] == "loses_on_average", "buying dearer than the model's value loses too"
+    assert bid["samples"] and all(float(x["your_price"]) <= float(x["model_value"]) for x in bid["samples"]), "no rules make it buy above the model"
+
+
+@pytest.mark.parametrize("markup", [-30, 0, 40])
+def test_it_never_buys_above_what_one_of_our_makers_sells_at(h, markup):
+    inst, now = validate("Put", [put(h, nth=3)]), chain.now()
+    r, alone = rules(sides=["buy"], vol_markup_pct=markup, half_spread_pct=1), h.reference.price(inst, 0.113, now, Book()).mid
+    h.other = 0.6  # the other makers' model finds it cheaper, and they sell from there up
+    cheap = h.engine(r, False).street_low(inst, 0.113, now)
+    assert cheap < alone and h.unit(r, inst, False, now) <= cheap
+    h.other = 1.5
+    assert h.unit(r, inst, False, now) <= alone
+
+    def missing(*a):
+        raise QuoteRejected("model_unavailable", "not loaded")
+    h.other_vol = missing
+    with pytest.raises(QuoteRejected, match="no_bid|model"):
+        h.unit(r, inst, False, now)
+    assert h.unit(r, inst, True, now) > 0, "it still sells"
 
 
 def test_the_preview_is_the_price_it_then_quotes(h, monkeypatch):

@@ -8,6 +8,7 @@ ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
 COPY quoter/pyproject.toml quoter/uv.lock ./
 RUN uv sync --frozen --no-dev --no-install-project
 COPY deployments /app/deployments
+COPY docs/data/replay-prices.json /app/docs/data/replay-prices.json
 COPY quoter/src src
 RUN chmod -R a+rX /app && useradd -m maker && mkdir -p data logs && chown -R maker /app/quoter
 USER maker
