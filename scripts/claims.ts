@@ -36,11 +36,23 @@ export const load = (): { project: Record<string, any>; claims: Claim[]; not_cla
 const at = (o: any, path: string) => (path ? path.split(".").reduce((x, k) => x?.[k], o) : o);
 const same = (v: any, c: { is?: unknown; min?: number; max?: number }) =>
   (c.is === undefined || String(v) === String(c.is)) && (c.min === undefined || Number(v) >= c.min) && (c.max === undefined || Number(v) <= c.max) && v !== undefined;
-const json = async (url: string) => (await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { accept: "application/json" } })).json() as Promise<any>;
+/** A public server that refuses to answer (rate limit, outage): the claim is then neither proven nor disproven. */
+class NoAnswer extends Error {}
+async function json(url: string, tries = 3): Promise<any> {
+  const github = url.startsWith("https://api.github.com/") && process.env.GITHUB_TOKEN;
+  const r = await fetch(url, { signal: AbortSignal.timeout(20_000), headers: { accept: "application/json", ...(github ? { authorization: `Bearer ${github}` } : {}) } }).catch((e) => e as Error);
+  const refused = r instanceof Error || r.status === 403 || r.status === 429 || r.status >= 500;
+  if (!refused) return r.json();
+  if (tries > 1) {
+    await new Promise((f) => setTimeout(f, 2_000));
+    return json(url, tries - 1);
+  }
+  throw new NoAnswer(`${new URL(url).host} doesn't answer: ${r instanceof Error ? r.message : `HTTP ${r.status}`}`);
+}
 const server = new rpc.Server(RPC);
 
 /** Run one check: whether it holds, and what was found. */
-export async function run(c: Check): Promise<{ ok: boolean; found: string }> {
+export async function run(c: Check): Promise<{ ok: boolean; found: string; noAnswer?: boolean }> {
   if (c.type === "tx") {
     const t = await json(`${HORIZON}/transactions/${c.hash}`);
     return { ok: t.successful === c.successful, found: `${c.hash.slice(0, 8)}… ${t.successful === undefined ? "not found" : t.successful ? "succeeded" : "failed"} ${t.created_at ?? ""}` };
@@ -94,16 +106,22 @@ function publish() {
   console.log(`${claims.length} claims, ${claims.flatMap((c) => c.checks).length} checks written to CLAIMS.md, app/public/claims.json and app/public/llms.txt`);
 }
 
+const ours = (c: Check) => c.type === "json" && /\.(aiven|vercel)\.app$/.test(new URL(c.url).host);
+
 /** Every claim, checked. Returns the number that failed. */
 export async function checkAll(print = console.log): Promise<number> {
-  let failed = 0;
+  let failed = 0, unchecked = 0;
   for (const c of load().claims) {
-    const results = await Promise.all(c.checks.map((x) => run(x).catch((e) => ({ ok: false, found: String(e?.message ?? e).slice(0, 160) }))));
+    const results = await Promise.all(c.checks.map((x) => run(x).catch((e) => ({ ok: false, noAnswer: e instanceof NoAnswer && !ours(x), found: String(e?.message ?? e).slice(0, 160) }))));
     const ok = results.every((r) => r.ok);
-    if (!ok) failed++;
-    print(`${ok ? "ok  " : "FAIL"}  ${c.claim}`);
+    // someone else's server is down or limits us: say so, never "ok"; our own server down is a failure
+    const unknown = !ok && results.every((r) => r.ok || ("noAnswer" in r && r.noAnswer));
+    if (unknown) unchecked++;
+    else if (!ok) failed++;
+    print(`${ok ? "ok  " : unknown ? "????" : "FAIL"}  ${c.claim}`);
     for (const r of results) if (!r.ok) print(`        ${r.found}`);
   }
+  if (unchecked) print(`\n${unchecked} claim(s) marked ????: a public server refused to answer. Try again later; for GitHub's limit, set GITHUB_TOKEN.`);
   return failed;
 }
 
@@ -111,7 +129,7 @@ if (import.meta.main) {
   if (!process.argv.includes("--check")) publish();
   else {
     const failed = await checkAll();
-    console.log(failed ? `\n${failed} claim(s) not verified` : "\nEvery claim checked");
+    console.log(failed ? `\n${failed} claim(s) not verified` : "\nNo claim failed");
     process.exit(failed ? 1 : 0);
   }
 }
