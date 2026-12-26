@@ -46,6 +46,26 @@ The ones to open first are in the [README](../README.md#proof-on-testnet). `node
 
 Since then the keeper has settled, unattended, every expiry that had an open position; the others need no price. Two were late: XLM on 18 December by 38 minutes, and BTC on 24 December by two hours, because a refusal from Pyth blocked it. That cause is fixed ([E22](DECISIONS.md)). [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
 
+**The loan guard (26 December 2026): three identical loans, one real fall**
+
+Each posted 800 XLM and borrowed 66.28 USDC on our Blend pool, at a health of 1.0005 with XLM at 0.116324. Then XLM's real price fell to 0.115657. All the accounts, and the liquidator, are ours.
+
+| What | Transaction |
+|---|---|
+| Guarded: the loan | [`79386b03…`](https://stellar.expert/explorer/testnet/tx/79386b03ffb9ad6baf4df8949f05208aff387a252c6fee00f2afd0cb6191038e) |
+| Guarded: its put, 805 XLM at 0.130, 12.37 USDC | [`4c910800…`](https://stellar.expert/explorer/testnet/tx/4c910800e3deb786a981bef5d7952730413950830c3bcbb5ea43070cd31f8f91) |
+| Guarded: the owner signs the one rule | [`ca26c99c…`](https://stellar.expert/explorer/testnet/tx/ca26c99c2bb50b746ecd4aa78c908224bb51f3c41add339401179035d224c732) |
+| Guarded: the agent sells 131 XLM of the put to Mistral for 1.92 USDC | [`709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) |
+| Guarded: it repays 1.92 USDC, health 1.030 | [`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) |
+| Alone: the same loan, no put | [`113d99d9…`](https://stellar.expert/explorer/testnet/tx/113d99d94e9a7f4dc249bc33589369b388568e240025077c770c5f3199a631f0) |
+| Alone: a liquidation of 45 % is opened, health 0.995 | [`4f1c0b32…`](https://stellar.expert/explorer/testnet/tx/4f1c0b325cf946aa7cc63254386a2fd00982a4d6660a0fab7718a649fa0d60db) |
+| Alone: 267 XLM are sold for 29.83 USDC of debt, a third of the collateral | [`91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) |
+| Late: the same loan with a put and a rule, but its agent is not running yet | [`d8c2d181…`](https://stellar.expert/explorer/testnet/tx/d8c2d18119cbfc169dd25658e1b1446b8900cc7cb5b88af528199812bd6b0f9b) |
+| Late: a liquidation of 45 % is opened | [`d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) |
+| Late: the agent starts and sells 151 XLM of the put | [`ee955f27…`](https://stellar.expert/explorer/testnet/tx/ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7) |
+| Late: the repayment closes the liquidation, health 1.030 | [`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) |
+| The agent's key tries to repay 1 USDC with the user's own money: refused, `loan_guard` error 18 (FAILED on purpose) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
+
 **The protection agent**
 
 | What | Transaction |

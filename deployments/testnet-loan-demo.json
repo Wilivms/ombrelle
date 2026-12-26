@@ -115,7 +115,8 @@
       "txs": {
         "fund_xlm": "2a873ec1ab51af969fd4c6279dbeed44a0a70670c138d5614322d6ba963e72fa",
         "borrow": "113d99d94e9a7f4dc249bc33589369b388568e240025077c770c5f3199a631f0",
-        "liquidation_opened": "4f1c0b325cf946aa7cc63254386a2fd00982a4d6660a0fab7718a649fa0d60db"
+        "liquidation_opened": "4f1c0b325cf946aa7cc63254386a2fd00982a4d6660a0fab7718a649fa0d60db",
+        "liquidated": "91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d"
       },
       "account": "CAMYSJW5QOXHMEAM3CCIJY745IREWMROPHUBTDU2A76QF57THRI4GL4F",
       "posted_xlm": 800,
@@ -127,7 +128,10 @@
         "percent": 45,
         "price": 0.11565660483689,
         "health": 0.9947,
-        "at": 1798294326
+        "at": 1798294326,
+        "xlm_lost": 266.91,
+        "debt_cleared": 29.827,
+        "cost_usdc": 1.103
       }
     },
     "late": {
@@ -249,9 +253,9 @@
     }
   },
   "attack": {
-    "on": "CCHCX5TPPRU22MINNP2ADOELUHV3GRXJ2Z2UNXQQHBM7MRXBS6IHU5FX",
+    "on": "CDKP7QN46V6QJPD4HB4V5MUB5UZ6K3CL6UCH7EE6UOKLSPMRSEDX2YMC",
     "rule": 1,
-    "at": "2026-12-26T14:13:41.144Z",
+    "at": "2026-12-26T13:47:26.542Z",
     "tries": [
       {
         "tried": "take the collateral out",
@@ -288,11 +292,6 @@
         "refused": true,
         "error": "loan_guard #6"
       }
-    ],
-    "on_chain": {
-      "tried": "repay with the user's own USDC",
-      "tx": "b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb",
-      "status": "FAILED"
-    }
+    ]
   }
 }
