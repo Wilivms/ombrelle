@@ -80,7 +80,7 @@ function drawPayoff() {
   const w = svg.clientWidth;
   const h = svg.clientHeight;
   const s = current();
-  const best = s && bestPrice(chain(), s, t.strategy);
+  const best = s && bestPrice(chain(), s, t.strategy, t.size);
   if (!w || !s || !best) return void (svg.innerHTML = "");
   const spot = live.spot[t.asset];
   const [lo, hi] = [spot * 0.8, spot * 1.22];
@@ -129,7 +129,7 @@ function drawChain() {
   const spot = live.spot[t.asset];
   const spotRow = `<tr class="spotrow"><td colspan="6"><div>${t.asset} at ${price(t.asset, spot)}</div></td></tr>`;
   const row = (s: Series) => {
-    const best = bestPrice(list, s, t.strategy);
+    const best = bestPrice(list, s, t.strategy, t.size);
     const breakEven = best && (t.strategy === "protect" || t.strategy === "fall" ? s.strike - best.price : s.strike + best.price);
     return `<tr ${best ? `data-k="${s.strike}"` : 'style="opacity:.45"'} aria-selected="${s.strike === t.strike}"><td><button type="button" ${best ? "" : "disabled"}>${strike(t.asset, s.strike)}</button></td><td>${best ? usd(best.price * t.size) : "no price"}</td><td class="hs">${best ? MAKERS[best.index].name : ""}</td><td class="hs">${Math.round(s.vol * 100)} %</td><td class="hs">${Math.abs(s.delta).toFixed(2)}</td><td>${breakEven ? price(t.asset, breakEven) : ""}</td></tr>`;
   };
@@ -188,7 +188,7 @@ function sizes(): number[] {
 function drawTicket() {
   const el = $("#tick");
   const s = current();
-  const best = s && bestPrice(chain(), s, t.strategy);
+  const best = s && bestPrice(chain(), s, t.strategy, t.size);
   if (!s || !best)
     return paint(
       el,
@@ -289,6 +289,8 @@ async function ask() {
     }
     phase = { name: "quoted", offers, until: offers[0].until };
     drawTicket();
+    // on a phone the list of quotes pushes the button under the bottom bar, while the 30 seconds run
+    $("#tick [data-do=buy]").scrollIntoView({ block: "nearest", behavior: still ? "auto" : "smooth" });
     tell(`Best price: ${usd(offers[0].premium)} USDC, from ${offers[0].maker}. Valid for ${QUOTE_SECONDS} seconds.`);
     clearInterval(clock);
     clock = window.setInterval(countDown, 1000);

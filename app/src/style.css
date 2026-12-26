@@ -376,6 +376,9 @@ body[data-p="ledger"] #ledger {
   main {
     padding-bottom: 86px;
   }
+  [data-do] {
+    scroll-margin-bottom: 96px;
+  }
 }
 @media (prefers-reduced-motion: reduce) {
   *,

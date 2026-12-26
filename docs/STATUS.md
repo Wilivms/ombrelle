@@ -1,6 +1,12 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 15:15 UTC (loan guard live: contract, pool, agent, gateway, site). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 16:50 UTC (loan guard live; three makers to redeploy). Deadline: 2026-12-29 20:00 UTC._
+
+## Two faults found by following unknown visitors (2026-12-26, 16:10–16:50 UTC)
+- **Four puts from accounts we don't know** (positions 111, 112, 117, 118), and four accounts that stopped before buying: `docs/users.md`. They count in `fills_by.others`; don't add them to `test_takers`.
+- **Phone:** the page scrolls to *Buy* when the quotes arrive.
+- **Full makers:** `/surface` gives `ask_size` and `bid_size` (`Engine.room`, tested against `Engine.check`); the site passes over a maker with no room. The site works with or without the fields.
+- **To deploy, from the Mac:** `node scripts/aiven.ts roll HEAD mm-reference mm-mistral mm-sirocco`. Until then the site shows a full maker's price.
 
 ## The loan guard: a put that repays a Blend loan (2026-12-26, 13:20–14:25 UTC)
 [docs/loan-guard.md](loan-guard.md), DECISIONS E33 and E34.

@@ -1,7 +1,7 @@
 import { drawCheat, mountCheat } from "./cheat.ts";
 import { CONTRACTS, contractUrl, txUrl } from "../config.ts";
 import { day, esc, price, short, shortDay, strike, usd, utcTime, type Asset } from "../format.ts";
-import { bestPrice, defaultStrike, expiries, MAKERS, strikesFor, type Series, spread } from "../options.ts";
+import { bestPrice, defaultStrike, expiries, hasRoom, MAKERS, strikesFor, type Series, spread } from "../options.ts";
 import { live } from "../store.ts";
 import { $, $$, link, roll, segmented, still } from "../ui.ts";
 import { openTicket } from "./trade.ts";
@@ -74,7 +74,7 @@ function drawQuick(from?: number) {
   if (!list.length) return;
   if (!list.some((s) => s.strike === quick.strike)) quick.strike = defaultStrike(list, "protect", live.spot.XLM)!;
   const s = list.find((x) => x.strike === quick.strike)!;
-  const best = bestPrice([], s, "protect")!;
+  const best = bestPrice([], s, "protect", QUICK_SIZE)!;
   const slider = $<HTMLInputElement>("#strike");
   slider.max = String(list.length - 1);
   slider.value = String(list.indexOf(s));
@@ -87,7 +87,7 @@ function drawQuick(from?: number) {
   $("#qm").textContent = "the best price wins";
   $("#qk3").innerHTML = s.quotes
     .map((q, i) => ({ q, i }))
-    .filter(({ q }) => q.ask)
+    .filter(({ q, i }) => q.ask && (i === best.index || hasRoom([], s, "protect", i, QUICK_SIZE)))
     .sort((a, b) => a.q.ask - b.q.ask)
     .map(
       ({ q, i }) => `<li${i === best.index ? ' class="on"' : ""}><small>${MAKERS[i].name}</small>${usd(q.ask * QUICK_SIZE)}</li>`,

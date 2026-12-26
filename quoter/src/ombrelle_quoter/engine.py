@@ -245,6 +245,18 @@ class Engine:
             if book.vault.get("USDC", 0.0) < priced.bid * size:
                 raise QuoteRejected("maker_premium", "vault cannot pay the premium")
 
+    def room(self, s: Series, priced: Priced, book: Book) -> tuple[float, float]:
+        """How much of this one option the maker can still sell and buy, under the same limits as `check`."""
+        p = self.params[s.asset]
+        cm = DEGRADED_CAP_MULT if book.degraded else 1.0
+        net, inst = book.net.get(s.id, 0.0), Instrument("Put" if s.kind == "put" else "CoveredCall", (s,))
+        held = sum(abs(n) for sid, n in book.net.items() if (x := book.series.get(sid)) and x.asset == s.asset and x.expiry == s.expiry)
+        left = p.expiry_cap * cm - held
+        token, per_unit = inst.collateral(1.0, priced.spot)
+        sell = min(p.series_cap * cm + net, left, book.vault.get(token, 0.0) / per_unit)
+        buy = min(p.series_cap * cm - net, left, book.vault.get("USDC", 0.0) / priced.bid) if priced.bid else 0.0
+        return max(sell, 0.0), max(buy, 0.0)
+
 
 def to_stroops(x: float, up: bool) -> int:
     v = x * STROOP

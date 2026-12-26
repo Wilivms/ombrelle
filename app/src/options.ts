@@ -15,6 +15,9 @@ export const makerIndex = (id: string) => MAKERS.findIndex((m) => m.id === id);
 export interface Quote {
   bid: number;
   ask: number;
+  /** what the maker can still buy and sell of it; unknown (no limit shown) when it doesn't say */
+  bidSize?: number;
+  askSize?: number;
 }
 /** One listed option with each maker's indicative bid and ask, in USDC per unit (0 = no price), in MAKERS order. */
 export interface Series {
@@ -75,7 +78,12 @@ export function readSurfaces(answers: { i: number; asset: Asset; surface: any }[
         vol: s.vol,
         quotes: MAKERS.map(() => ({ bid: 0, ask: 0 })),
       };
-      row.quotes[i] = { bid: Number(s.bid ?? 0), ask: Number(s.ask ?? 0) };
+      row.quotes[i] = {
+        bid: Number(s.bid ?? 0),
+        ask: Number(s.ask ?? 0),
+        bidSize: Number(s.bid_size ?? Infinity),
+        askSize: Number(s.ask_size ?? Infinity),
+      };
       byId.set(row.id, row);
     }
   }
@@ -127,8 +135,19 @@ export function bestOf(prices: (number | null)[], wantHigh: boolean): { index: n
   });
   return best;
 }
-export const bestPrice = (chain: Series[], s: Series, strategy: Strategy) =>
-  bestOf(unitPrices(chain, s, strategy), strategy === "earn");
+/** Whether a maker has room for this size: one that is full still has a price, but would sign nothing. */
+export function hasRoom(chain: Series[], s: Series, strategy: Strategy, i: number, size: number): boolean {
+  const { bidSize = Infinity, askSize = Infinity } = s.quotes[i];
+  if (strategy === "earn") return bidSize >= size;
+  const far = farLeg(chain, s.strike, strategy);
+  return askSize >= size && (!far || (far.quotes[i].bidSize ?? Infinity) >= size);
+}
+/** The best price among the makers with room for `size`; when none has, the best price shown (the size is then too large). */
+export function bestPrice(chain: Series[], s: Series, strategy: Strategy, size = 0) {
+  const prices = unitPrices(chain, s, strategy);
+  const best = (p: (number | null)[]) => bestOf(p, strategy === "earn");
+  return best(prices.map((p, i) => (hasRoom(chain, s, strategy, i, size) ? p : null))) ?? best(prices);
+}
 
 /** The strike a strategy opens on: 5 % away for Protect and Earn, at the money for a bet. */
 export function defaultStrike(chain: Series[], strategy: Strategy, spot: number): number | undefined {

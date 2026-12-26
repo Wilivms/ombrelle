@@ -1,6 +1,8 @@
-# What the first outside user did, and what we changed
+# What the first outside users did, and what we changed
 
-One person so far: a friend of the team, on his own phone, with his own passkey account, on 25 December 2026. He got a short message with the steps, nothing else. That is one user, not a study. We write it down because each line below was a fault of ours that no test had found.
+## A friend, 25 December 2026
+
+A friend of the team, on his own phone, with his own passkey account. He got a short message with the steps, nothing else. That is one user, not a study. We write it down because each line below was a fault of ours that no test had found.
 
 His trade: position 100, a put on 1,000 XLM for 0.879 USDC ([transaction](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b)).
 
@@ -12,6 +14,18 @@ His trade: position 100, a put on 1,000 XLM for 0.879 USDC ([transaction](https:
 | The only way in without a wallet was a passkey account | *Try it now with a test account*: one click, no passkey, no wallet |
 
 He then closed his maker, got his money back, and bought the put.
+
+## People we don't know, 26 December 2026
+Between 13:46 and 16:05 UTC, eight accounts were opened with *Try it now with a test account*. Four of them then bought the put the site opens on, 1,000 XLM at 0.110: positions [111](https://stellar.expert/explorer/testnet/tx/7f26832d5ab53c32abb215f7bc5cfd00063719c5cb8a0e3c2269221cedb09bbd), [112](https://stellar.expert/explorer/testnet/tx/af985d5cb21c258633b1ad13d27ce20fcfe6789bf532d27c7cfe83035a7275ed), [117](https://stellar.expert/explorer/testnet/tx/c0679a79380e267c1973288bdaf176820ab431b038f7366bce5a7db2a5eafdbd), [118](https://stellar.expert/explorer/testnet/tx/1e0b6e6194d77755b510d88e80b4ff9184638a2138b1c1c73937d34c1c512e7b). They took 20 to 35 seconds from the account to the purchase. The other four stopped before.
+
+What we know: none of our scripts opens an account that way, and neither we nor the friend above did it, as far as we know. What we don't know: who they are, whether they are eight people or one, or whether a program was driving. They used free test money, so this isn't demand.
+
+We walked the same path to see what could have stopped the four, and found two faults:
+
+| What happens | What changed |
+|---|---|
+| On a phone, once the quotes arrive, *Buy* was hidden under the bottom bar while the 30 seconds ran | The page scrolls to it |
+| Mistral had sold all it allows itself on that option. The site still showed its price, 0.88 USDC, and the best signed quote was then 1.13 | Makers publish the size they have left (`ask_size`, `bid_size`), and the site passes over a maker with no room |
 
 ## Next
 The same test with other people, without a message to guide them. If you try it, tell us what stopped you: [open an issue](https://github.com/Wilivms/ombrelle/issues).

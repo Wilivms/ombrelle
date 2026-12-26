@@ -148,3 +148,18 @@ def test_tighter_strategy_quotes_inside_the_reference():
     wide = Engine(vol_fn, scaled_params({"XLM": 2.0})).price(inst, 0.113, now, Book())
     assert abs(tight.mid - ref.mid) < 1e-12
     assert ref.bid < tight.bid < tight.ask < ref.ask < wide.ask
+
+
+@pytest.mark.parametrize("net", [0.0, -5_000.0, -20_000.0, 3_000.0])
+@pytest.mark.parametrize("degraded", [False, True])
+def test_room_is_exactly_what_check_accepts(net, degraded):
+    """The size shown with an indicative price is the largest one the maker signs, and not one unit more."""
+    e, s = engine(), put(1, 0.11)
+    b = book(net={1: net, 7: -30_000.0}, series={1: s, 7: put(7, 0.10)}, degraded=degraded)
+    inst = validate("Put", [s])
+    p = e.price(inst, S, NOW, b)
+    for taker_buys, room in zip((True, False), e.room(s, p, b), strict=True):
+        if room > 0:
+            e.check(inst, taker_buys, room - 1e-6, p, b, NOW)
+        with pytest.raises(QuoteRejected):
+            e.check(inst, taker_buys, room + 1, p, b, NOW)

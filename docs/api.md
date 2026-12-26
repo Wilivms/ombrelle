@@ -387,8 +387,10 @@ Indicative (unsigned) prices for every live listed series: puts, and calls as co
 ```json
 { "asset": "XLM", "spot": "0.1130108", "asof": 1797467700, "indicative": true,
   "series": [ { "series": 25, "kind": "put", "strike": "0.1100000", "expiry": 1797580800,
-                "vol": 0.8111, "delta": -0.2809, "bid": "0.0009122", "mid": "0.0009807", "ask": "0.0010492" } ] }
+                "vol": 0.8111, "delta": -0.2809, "bid": "0.0009122", "mid": "0.0009807", "ask": "0.0010492",
+                "bid_size": "21000.0000000", "ask_size": "19000.0000000" } ] }
 ```
+`ask_size` and `bid_size` are what this maker can still sell and buy of the option, under its caps and its vault. `"0.0000000"` means an RFQ would get no quote from it.
 `bid` is `null` when the model's bid is not positive.
 
 ### `GET /book`

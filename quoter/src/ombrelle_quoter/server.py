@@ -403,9 +403,12 @@ def create_app(state: State | None = None, background: bool = True) -> FastAPI:
                 p = st.engine.price(inst, spot, now, st.book)
             except QuoteRejected:
                 continue
+            # what a request could still get: a price with no room behind it would be a price nobody can have
+            sell, buy = st.engine.room(s, p, st.book)
             out.append({"series": s.id, "kind": s.kind, "strike": f"{s.strike:.7f}", "expiry": s.expiry, "leg_only": not alone,
                         "vol": round(p.vols[0], 4), "delta": round(p.greeks.delta, 4),
-                        "bid": None if p.bid is None else f"{p.bid:.7f}", "mid": f"{p.mid:.7f}", "ask": f"{p.ask:.7f}"})
+                        "bid": None if p.bid is None else f"{p.bid:.7f}", "mid": f"{p.mid:.7f}", "ask": f"{p.ask:.7f}",
+                        "bid_size": f"{to_stroops(buy, False) / 1e7:.7f}", "ask_size": f"{to_stroops(sell, False) / 1e7:.7f}"})
         return {"asset": asset, "spot": f"{spot:.7f}", "asof": int(now), "indicative": True, "series": out}
 
     @app.post("/rfq")

@@ -55,6 +55,19 @@ const CALLS = [0.105, 0.11, 0.115, 0.12].map((k, i) =>
   ]),
 );
 
+test("best price: a maker with no room left is passed over, unless nobody has room", () => {
+  const put = listed("put", 0.11, E, [
+    [0.001, 0.0011],
+    [0.001, 0.0009],
+    [0, 0],
+  ]);
+  put.quotes[1].askSize = 500; // the cheapest is nearly full
+  assert.equal(bestPrice([], put, "protect", 500)!.index, 1);
+  assert.equal(bestPrice([], put, "protect", 1000)!.index, 0);
+  put.quotes[0].askSize = 0;
+  assert.equal(bestPrice([], put, "protect", 1000)!.index, 1); // too large for everyone: still a price to start from
+});
+
 test("best price: lowest ask to buy, highest bid to sell, makers without a price are skipped", () => {
   assert.deepEqual(bestPrice(PUTS, PUTS[1], "protect"), { index: 1, price: 0.002 });
   assert.equal(bestPrice(CALLS, CALLS[0], "earn")!.index, 1);
