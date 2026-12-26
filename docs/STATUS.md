@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 04:00 UTC (makers no longer cross each other, in the code; the makers' redeploy is pending). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 03:20 UTC (makers no longer cross each other, in the code; the makers' redeploy is pending). Deadline: 2026-12-29 20:00 UTC._
 
 ## Crossed makers, Cover a loan, BTC calls, measured costs (2026-12-26, 00:20–02:45 UTC)
 - **Our makers crossed each other** on 156 of 286 XLM options: buy from one, sell to another, keep the difference. Fixed in the quoter (DECISIONS E29). **Not live yet:** the three makers still run `e365c31` / `a7d8f33`. Until then `npm run check:live` (in `app/`) fails on that line, on purpose.

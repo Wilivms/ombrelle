@@ -768,7 +768,7 @@ A BTC call can't be sold alone, because there is no BTC to lock here. It was the
 ### E32. Breaking the contracts on purpose, to find untested behaviour (2026-12-26)
 - **How.** `cargo mutants` changes one thing at a time in the source (a `<` into `<=`, a function into nothing) and runs the tests. If they still pass, nobody would have noticed that bug. 1,014 changes on `market` and `oracle_guard`.
 - **Found:** about 130 went unnoticed. The contracts behaved correctly in all of them; nothing proved it. Among them: how long positions and vaults are kept, a spread mixing two assets or two days, every limit at its exact value, the events the indexer rebuilds vaults from, an outlier that is low instead of high, which Pyth update wins, and what a late settlement writes.
-- **Now:** 32 more tests (`test/limits.rs` in both contracts, `test/tokens.rs`), no change to the contracts. 20 are left:
+- **Now:** 35 more tests (`test/limits.rs` in both contracts, `test/tokens.rs`), no change to the contracts. 20 are left:
   - 18 give the same result or can't happen: moving zero, an event for zero, two observations at the same second (the list keeps one), a state the code never reaches, the length of a name buffer;
   - `release_bond` with a bond of zero, which does nothing twice;
   - the guard's `upgrade`, not tested here but [run on testnet](https://stellar.expert/explorer/testnet/tx/d03296a5ffa8e0d21cd1c8f8192fa102df3c7d90a56670f5be8fd3009b3321dd) on 25 December.
