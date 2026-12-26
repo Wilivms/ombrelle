@@ -25,7 +25,7 @@
 
 The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one, FAILED on purpose](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
 
-**What a put can do that nothing else here does: save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend's own code.
+**A put can also save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend's own code.
 
 **What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
 
@@ -53,7 +53,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **Check us** (no account) | *Ledger*, *Check us* | Press *Run the checks* | Contract code, collateral, last settlements and a refused trade, read from Stellar by your browser |
 | **Public ledger** | *Ledger* | Open any proof | Every trade, and what the makers earned |
 
-**Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet. Everything except the agent works without a passkey.
+**Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet. Everything except the agent and the loan works without a passkey.
 
 ## Check it yourself
 This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
@@ -70,7 +70,7 @@ The deployed contracts are built and signed by GitHub: `gh attestation verify <f
 |---|---|
 | **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
 | **Innovation** (25) | [A put that repays a loan](docs/loan-guard.md) · [what is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
-| **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [2,722 loans replayed](docs/replay-loans.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) · [what the first outside user did, and what we changed](docs/users.md) |
+| **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [2,722 loans replayed](docs/replay-loans.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) · [what the first outside users did, and what we changed](docs/users.md) |
 | **Code quality** (20) | [Tests](#tests) · [cost of each operation](docs/costs.md) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
 ## Contents
@@ -174,7 +174,7 @@ Each option is a pair of SEP-41 tokens: LONG (the right to the payout) and SHORT
 ### The oracle guard
 [`oracle_guard`](contracts/oracle_guard/src/aggregate.rs) turns several feeds into one settlement price, and records every source it used or rejected:
 - **XLM:** median of the Reflector exchange feed (30-minute average), Chainlink and RedStone.
-- **How old a price can be:** Reflector's average is taken at the expiry. Chainlink and RedStone publish only when the price moves enough, so their last value can be older: up to 1 h 53 in the settlements so far, 8 hours at most in the contract. The settlement price has never been more than 0.8 % from Reflector's average, and the home page shows the age of every source.
+- **How old a price can be:** Reflector's average is taken at the expiry. Chainlink and RedStone publish only when the price moves enough, so their last value can be older: up to 3 h 47 in the 17 settlements from 17 to 26 December, 8 hours at most in the contract. In those settlements the price was never more than 0.8 % from Reflector's average, and the home page shows the age of every source.
 - **BTC:** a Pyth price signed for the exact expiry time, if there is one and at least one other source confirms it within 1.5 %. Otherwise the same median. Pyth priced every BTC settlement from 17 to 23 December 2026; it has refused our free key since the 24th (its trial lasts 7 days), so BTC now settles on the median.
 - **If sources disagree:** drop the outlier, then widen the window, then delay. After 24 hours, the Reflector exchange average alone, flagged as degraded. The Stellar DEX feed is never used, because it is the easiest to move.
 - **Anyone can settle.** Prices are recorded on-chain around expiry, so settlement doesn't depend on our servers or on a feed's short history.
@@ -231,7 +231,7 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
 | Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
-| The same maker wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
+| A maker that registered by itself (ours) wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
 
 **[All the others, by subject](docs/PROOF.md)**: trades from the site, competing makers, settlement, the agent, open makers, option tokens.
 

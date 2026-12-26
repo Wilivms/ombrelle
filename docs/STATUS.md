@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 19:15 UTC (full check of the live site; gateway and mm-reference to redeploy). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-26 19:55 UTC (everything deployed). Deadline: 2026-12-29 20:00 UTC._
 
 ## Full check of the live site (2026-12-26, 17:35–19:15 UTC)
 Every flow, on the live site, to the end: the four trades with a test account and with a passkey, the four early exits, a sentence to the agent up to its purchase (position 128), a maker opened and closed. All worked. Fixed on the way:
@@ -8,7 +8,7 @@ Every flow, on the live site, to the end: the four trades with a test account an
 - **Maker page:** between the two signatures it said "Closed" and offered to withdraw the deposit.
 - **Protect page:** an example named a fixed date (January 31); it is now five weeks ahead.
 - **README:** a dead link.
-- **To deploy, from the Mac:** `node scripts/aiven.ts roll HEAD gateway mm-reference`.
+- **Deployed on `223718e`:** gateway (19:02 UTC) and mm-reference (19:05); indexer on `285e9ee`. `runway.ok` is true, 1,812 Noether USDC free. The automatic claim has not been needed yet.
 
 ## Two faults found by following unknown visitors (2026-12-26, 16:10–16:50 UTC)
 - **Four puts from accounts we don't know** (positions 111, 112, 117, 118), and four accounts that stopped before buying: `docs/users.md`. They count in `fills_by.others`; don't add them to `test_takers`.
@@ -16,7 +16,7 @@ Every flow, on the live site, to the end: the four trades with a test account an
 - **Full makers:** `/surface` gives `ask_size` and `bid_size` (`Engine.room`, tested against `Engine.check`); the site passes over a maker with no room. The site works with or without the fields.
 - **Deployed on `b264d6f`:** mm-reference (17:06 UTC), mm-mistral (17:08), mm-sirocco (17:11). Mistral is full on the 0.110 put of 29 December: the site now shows Reference's price, and it is the one signed.
 - **`check:live`** accepts a maker that says it is full, and now fails when a price shown is more than 10 % from the one signed. It found spreads shown up to 48 % too dear (nine quotes in ten): the site added the margins of both legs, the makers take one. Fixed (`spreadAsk`): 1.9 % on 117 signed quotes.
-- **At the next gateway roll, no hurry:** `/api/status` stops repeating an error a self-registered maker has recovered from.
+- **Deployed at 19:02 UTC:** `/api/status` stops repeating an error a self-registered maker has recovered from.
 
 ## The loan guard: a put that repays a Blend loan (2026-12-26, 13:20–14:25 UTC)
 [docs/loan-guard.md](loan-guard.md), DECISIONS E33 and E34.
