@@ -154,7 +154,8 @@ export function hasRoom(chain: Series[], s: Series, strategy: Strategy, i: numbe
   const { bidSize = Infinity, askSize = Infinity } = s.quotes[i];
   if (strategy === "earn") return bidSize >= size;
   const far = farLeg(chain, s.strike, strategy);
-  return askSize >= size && (!far || (far.quotes[i].bidSize ?? Infinity) >= size);
+  // the room for a call counts the maker's XLM, which backs a covered call; a call spread is backed in USDC
+  return (strategy === "bet" || askSize >= size) && (!far || (far.quotes[i].bidSize ?? Infinity) >= size);
 }
 /** The best price among the makers with room for `size`; when none has, the best price shown (the size is then too large). */
 export function bestPrice(chain: Series[], s: Series, strategy: Strategy, size = 0) {

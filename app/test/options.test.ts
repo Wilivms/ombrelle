@@ -18,6 +18,7 @@ import {
   soldBack,
   strikesFor,
   spreadAsk,
+  hasRoom,
   unitPrices,
   farLeg,
   contractLegs,
@@ -67,6 +68,12 @@ test("best price: a maker with no room left is passed over, unless nobody has ro
   assert.equal(bestPrice([], put, "protect", 1000)!.index, 0);
   put.quotes[0].askSize = 0;
   assert.equal(bestPrice([], put, "protect", 1000)!.index, 1); // too large for everyone: still a price to start from
+});
+
+test("a maker short of XLM for a covered call still has room for a call spread", () => {
+  const calls = CALLS.map((s) => ({ ...s, quotes: s.quotes.map((q) => ({ ...q, askSize: 500, bidSize: 5000 })) }));
+  assert.equal(hasRoom(calls, calls[0], "bet", 0, 1000), true);
+  assert.equal(hasRoom(calls, calls[0], "bet", 0, 6000), false); // the far leg it would have to hold
 });
 
 test("a spread's price carries one margin, not the sum of its legs' (prices read live on 26 December 2026)", () => {
