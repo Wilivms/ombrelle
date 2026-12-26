@@ -43,7 +43,7 @@ await call("/api/makers");
 
 let seriesId = Number(arg("--series", "0"));
 if (!seriesId) {
-  const { series } = await call("/api/indexer/series");
+  const { series } = await call("/api/indexer/series?asset=XLM&status=live");
   const now = Date.now() / 1000;
   const s = series.filter((x: any) => x.kind === "put" && x.asset === "XLM" && x.expiry > now + 6 * 3600 && !x.test).sort((a: any, b: any) => a.expiry - b.expiry || Number(a.strike) - Number(b.strike))[0];
   seriesId = s.id;
