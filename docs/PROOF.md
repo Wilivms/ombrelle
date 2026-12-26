@@ -48,23 +48,25 @@ Since then the keeper has settled, unattended, every expiry that had an open pos
 
 **The loan guard (26 December 2026): three identical loans, one real fall**
 
-Each posted 800 XLM and borrowed 66.28 USDC on our Blend pool, at a health of 1.0005 with XLM at 0.116324. Then XLM's real price fell to 0.115657. All the accounts, and the liquidator, are ours.
+Each posted 800 XLM and borrowed 65.97 USDC on our Blend v2.1 pool, at a health of 1.0005 with XLM at 0.115763. Then XLM's real price slipped to 0.115653. All the accounts, and the liquidator, are ours.
 
 | What | Transaction |
 |---|---|
-| Guarded: the loan | [`79386b03…`](https://stellar.expert/explorer/testnet/tx/79386b03ffb9ad6baf4df8949f05208aff387a252c6fee00f2afd0cb6191038e) |
-| Guarded: its put, 805 XLM at 0.130, 12.37 USDC | [`4c910800…`](https://stellar.expert/explorer/testnet/tx/4c910800e3deb786a981bef5d7952730413950830c3bcbb5ea43070cd31f8f91) |
-| Guarded: the owner signs the one rule | [`ca26c99c…`](https://stellar.expert/explorer/testnet/tx/ca26c99c2bb50b746ecd4aa78c908224bb51f3c41add339401179035d224c732) |
-| Guarded: the agent sells 131 XLM of the put to Mistral for 1.92 USDC | [`709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) |
-| Guarded: it repays 1.92 USDC, health 1.030 | [`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) |
-| Alone: the same loan, no put | [`113d99d9…`](https://stellar.expert/explorer/testnet/tx/113d99d94e9a7f4dc249bc33589369b388568e240025077c770c5f3199a631f0) |
-| Alone: a liquidation of 45 % is opened, health 0.995 | [`4f1c0b32…`](https://stellar.expert/explorer/testnet/tx/4f1c0b325cf946aa7cc63254386a2fd00982a4d6660a0fab7718a649fa0d60db) |
-| Alone: 267 XLM are sold for 29.83 USDC of debt, a third of the collateral | [`91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) |
-| Late: the same loan with a put and a rule, but its agent is not running yet | [`d8c2d181…`](https://stellar.expert/explorer/testnet/tx/d8c2d18119cbfc169dd25658e1b1446b8900cc7cb5b88af528199812bd6b0f9b) |
-| Late: a liquidation of 45 % is opened | [`d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) |
-| Late: the agent starts and sells 151 XLM of the put | [`ee955f27…`](https://stellar.expert/explorer/testnet/tx/ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7) |
-| Late: the repayment closes the liquidation, health 1.030 | [`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) |
-| The agent's key tries to repay 1 USDC with the user's own money: refused, `loan_guard` error 18 (FAILED on purpose) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
+| Guarded: the loan | [`c894299f…`](https://stellar.expert/explorer/testnet/tx/c894299f03ed7c3bfb26186e12556e8a4a961d83fc569e3f1f9738833aab673a) |
+| Guarded: its put, 802 XLM at 0.130, 12.67 USDC | [`48e0b516…`](https://stellar.expert/explorer/testnet/tx/48e0b516d1d9e9b369d39bf3490b1c4edc3966a877825b5d71f7aa8de2a5fc49) |
+| Guarded: the owner signs the one rule | [`e4c3147f…`](https://stellar.expert/explorer/testnet/tx/e4c3147f1af815351760a0a306ec2226f6a665f1bd20beaad164157ff206df52) |
+| Guarded: the agent sells 127 XLM of the put to Mistral for 1.91 USDC | [`8621d121…`](https://stellar.expert/explorer/testnet/tx/8621d1211c72334a7d8dddbcd898ffc449c57cca14fbaa5ac48de409eac57bf8) |
+| Guarded: it repays 1.91 USDC, health 1.030 | [`c1d57c44…`](https://stellar.expert/explorer/testnet/tx/c1d57c4466a8c6e7f307cacacb044f99098a399a8894e4357b9d846927e8f431) |
+| Alone: the same loan, no put | [`62906eab…`](https://stellar.expert/explorer/testnet/tx/62906eabf6b011e34fc8265328c5d932f74b30c977c8b3f7e6454837f178da9d) |
+| Alone: a liquidation of 40 % is opened, health just under 1 | [`9d11aeec…`](https://stellar.expert/explorer/testnet/tx/9d11aeec92667c6c15eaab3b6cb74f28efaf8b94a6db4f2a426ae760bd027424) |
+| Alone: 241 XLM are sold for 26.39 USDC of debt, 30 % of the collateral | [`f5ebe70b…`](https://stellar.expert/explorer/testnet/tx/f5ebe70baaae2832edda725645c0e06b5232964ee2487b59409c24eed0f08352) |
+| Late: the same loan with a put and a rule, but its agent is not running yet | [`a9aa6371…`](https://stellar.expert/explorer/testnet/tx/a9aa6371d79794cca54d214185343484832aa24bd61d6bd0df11e5fb89f1982c) |
+| Late: a liquidation of 40 % is opened | [`1d30478f…`](https://stellar.expert/explorer/testnet/tx/1d30478f1c11eeef60d90afafd959b8c0fa77561008a078768f3e07007f6ade0) |
+| Late: the agent starts and sells 129 XLM of the put | [`8be3cf28…`](https://stellar.expert/explorer/testnet/tx/8be3cf287c4d866f3c6be9abb92566fad2574956dfee148016aaf3bc6cdf54ff) |
+| Late: the repayment closes the liquidation, health 1.030 | [`f84d0f3b…`](https://stellar.expert/explorer/testnet/tx/f84d0f3bcdaeb5544a7e3ba8ab58c4796c0cc20b04c8899b11ca9456697c6a08) |
+| The agent's key tries to repay 1 USDC with the user's own money: refused, `loan_guard` error 18 (FAILED on purpose) | [`f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) |
+
+The same three loans had been run seven hours earlier on a first pool with Blend v2's backstop token, with the same outcome: [`testnet-loan-demo-v2.json`](../deployments/testnet-loan-demo-v2.json).
 
 **The protection agent**
 

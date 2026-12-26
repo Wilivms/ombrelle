@@ -788,3 +788,9 @@ Full description: [loan-guard.md](loan-guard.md).
 
 ### E34. Every claim comes with its check (2026-12-26)
 [`claims.json`](../claims.json) lists what we claim, the judging criterion it bears on, the evidence, and a check a program can run: a transaction and its expected outcome, a contract and its code hash, a URL and a value. `scripts/verify.ts` runs them all. The site serves the same file and an `llms.txt`, so a reviewer, human or not, doesn't have to look for the evidence or take our word.
+
+### E35. The loan pool runs Blend v2.1 (2026-12-26)
+- **What v2.1 is.** The same audited pool, factory and backstop code as v2 (same hashes, read on mainnet), a new backstop, and a new backstop token on Comet v1.1: v1.0 had an accounting bug, so v2's interest and bad-debt auctions can't run.
+- **What we had.** The pool, factory and backstop code were already v2.1's; the token was Comet v1.0. Our loans never touched it, but a bad debt would have.
+- **Now.** A new pool with v2.1's exact set of code (`scripts/loan-pool.ts`). Comet v1.1 is fetched from Blend's mainnet contract and its hash checked before it is uploaded. The three loans and the attack were run again on it.
+- **On mainnet** we read v2.1 and v2, and only pools one of Blend's factories made. BLNT, derived from Blend, emits the same events: it was counted by mistake and is now left out (0.2 % of the XLM).

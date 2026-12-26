@@ -17,7 +17,7 @@ export interface Check {
 const REFUSED = "ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff";
 
 /** the loan guard's key, used to repay with money the put had not earned */
-const OWN_USDC = "b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb";
+const OWN_USDC = "f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9";
 const json = async (url: string) => {
   const r = await fetch(url, { signal: AbortSignal.timeout(15_000) });
   if (!r.ok) throw new Error(`${new URL(url).host} answered ${r.status}`);

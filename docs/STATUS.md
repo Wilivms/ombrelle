@@ -2,6 +2,10 @@
 
 _Last update: 2026-12-26 19:55 UTC (everything deployed). Deadline: 2026-12-29 20:00 UTC._
 
+## The loan pool moves to Blend v2.1 (2026-12-26, 20:15–21:45 UTC)
+DECISIONS E35. New pool `CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN` (`deployments/testnet-loans.json`; the first one is in `testnet-loans-v2.json`), 5,600 USDC lent, rent paid to 15 March 2027. The three loans and the attack were run again on it.
+- **The hosted agent and gateway read `loan_pool` from `deployments/testnet.json`.** The loan that settles on 27 December at 08:00 UTC (`CCDSUZRF…3QRVQ`) is on the first pool: deploy them only after it is repaid, then publish the site.
+
 ## Full check of the live site (2026-12-26, 17:35–19:15 UTC)
 Every flow, on the live site, to the end: the four trades with a test account and with a passkey, the four early exits, a sentence to the agent up to its purchase (position 128), a maker opened and closed. All worked. Fixed on the way:
 - **Hedge collateral** (Noether test USDC): claimed 1,000 (`d0930f97e4899b6eaecd7735c5cff5495d27c725e3f826bbec96c884e68902f4`), and the reference maker now claims by itself when it has under 500 free (`NoetherVenue.refill`, one try every six hours). `/api/status` counted margin moved into a hedge as spent, so it announced an empty reserve on 30 December: it now counts free balance plus the equity of open hedges.

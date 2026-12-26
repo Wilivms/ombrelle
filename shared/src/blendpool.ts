@@ -1,4 +1,4 @@
-/** Reads one account's loan in a Blend v2 pool. Pure: `call` does the reading (the site's RPC, the agent's, mainnet or testnet). */
+/** Reads one account's loan in a Blend v2 or v2.1 pool (same code). Pure: `call` does the reading (the site's RPC, the agent's, mainnet or testnet). */
 import type { Loan } from "./loanguard.ts";
 
 /** Arguments are addresses; `asset` is SEP-40's `Asset::Stellar(address)`. */

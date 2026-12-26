@@ -1,16 +1,17 @@
-// The lending pool the loan guard repays (docs/loan-guard.md): Blend v2's own code on testnet, unmodified, lending
+// The lending pool the loan guard repays (docs/loan-guard.md): Blend v2.1's own code on testnet, unmodified, lending
 // Circle's test USDC against XLM. Blend's public test pool lends another test USDC, which our options can't pay.
 //
 //   node scripts/loan-pool.ts [usdc_to_lend] [--keep]   # deploys what is missing, then checks; safe to run again
 //                                                      # --keep: pays the contracts' rent until 15 March 2027
 //
 // Needs funded CLI identities: `loan-deployer` (created if missing). Everything is written to
-// deployments/testnet-loans.json. The WASM is already on testnet, uploaded by Blend: we deploy by hash, so the code
-// can't differ. The pool's prices are Reflector's (contracts/loan_oracle). Its backstop holds test tokens we issue:
+// deployments/testnet-loans.json. We deploy by hash, so the code can't differ: Blend uploaded the pool, the
+// factory and the backstop; Comet v1.1, the backstop's token since v2.1, is copied from Blend's mainnet contract. The pool's prices are Reflector's (contracts/loan_oracle). Its backstop holds test tokens we issue:
 // it only has to exist for Blend to open the pool.
-import { Address, Asset, Contract, hash, Keypair, nativeToScVal, Operation, rpc, scValToNative, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
+import { Address, Asset, Contract, hash, Keypair, nativeToScVal, Networks, Operation, rpc, scValToNative, SorobanDataBuilder, TransactionBuilder, xdr } from "@stellar/stellar-sdk";
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { loadDeployment, PASSPHRASE, ROOT, rpcServer, signer, txUrl } from "../shared/src/chain.ts";
 import { simulateRaw } from "../shared/src/quote.ts";
@@ -20,9 +21,10 @@ const d = loadDeployment();
 const OUT = join(ROOT, "deployments", "testnet-loans.json");
 const rec: any = existsSync(OUT) ? JSON.parse(readFileSync(OUT, "utf8")) : { network: "testnet", txs: {} };
 const save = () => writeFileSync(OUT, JSON.stringify(rec, null, 2) + "\n");
-/** SHA-256 of Blend v2's code, the same on mainnet (blend-utils testnet.contracts.json). */
+/** SHA-256 of the code Blend v2.1 runs on mainnet (docs.blend.capital/mainnet-deployments), read there on 26 December 2026. v2.1 keeps
+ *  v2's pool, factory and backstop, and replaces the backstop's token: Comet v1.0 (8abc2891…) had an accounting bug. */
 export const BLEND = {
-  comet: "8abc28913035c07411ed5d134e6bfeab4723d97ddd4d1a22a0605d35c94d1a36",
+  comet: "d735c3395f59510172cf5cf838823a1389b97cfec6bf24e580e9bd77d2b3e687",
   factory: "31328050548831f63d2b72e37bcfd0bb7371b7907135755dbe09ed434d755ca9",
   backstop: "c1f4502a757e25c611f5a159bc1ab0eef64085adac6c68123dca66e87faffbc2",
   pool: "a41fc53d6753b6c04eb15b021c55052366a4c8e0e21bc72700f461264ec1350e",
@@ -42,7 +44,7 @@ const i128 = (n: bigint) => nativeToScVal(n, { type: "i128" });
 const u32 = (n: number) => xdr.ScVal.scvU32(n);
 const bytes = (hex: string) => xdr.ScVal.scvBytes(Buffer.from(hex, "hex"));
 const vec = (v: xdr.ScVal[]) => xdr.ScVal.scvVec(v);
-const salt = (name: string) => Buffer.from(hash(Buffer.from(`ombrelle-loans-${name}`)));
+const salt = (name: string) => Buffer.from(hash(Buffer.from(`ombrelle-loans-v2.1-${name}`)));
 
 async function submit(op: xdr.Operation) {
   const acct = await server.getAccount(me);
@@ -107,6 +109,19 @@ await step("token_usd", () => Operation.createStellarAssetContract({ asset: oUSD
 const [blnd, usd] = [oBLND.contractId(PASSPHRASE), oUSD.contractId(PASSPHRASE)];
 Object.assign(rec, { comet: idOf("comet"), factory: idOf("factory"), backstop: idOf("backstop"), backstop_tokens: { blnd, usd } });
 save();
+const COMET_MAINNET = "CASYAKK3SHDN6S2E6IUOBVRXT3KKPVQCVQO4GNBDTVE6XZQQMW4UMIHE"; // Blend v2.1's BLND:USDC pool
+if (!rec.txs.deploy_comet) {
+  const file = join(tmpdir(), "comet-v1.1.wasm");
+  const cli = (...a: string[]) => {
+    const r = spawnSync("stellar", ["contract", ...a], { encoding: "utf8" });
+    if (r.status !== 0) throw new Error(r.stderr.slice(-400));
+    return r.stdout.trim();
+  };
+  cli("fetch", "--id", COMET_MAINNET, "--rpc-url", process.env.MAINNET_RPC_URL ?? "https://mainnet.sorobanrpc.com", "--network-passphrase", Networks.PUBLIC, "--out-file", file);
+  const sha = Buffer.from(hash(readFileSync(file))).toString("hex");
+  if (sha !== BLEND.comet) throw new Error(`mainnet's Comet is now ${sha}`);
+  if (cli("upload", "--network", "testnet", "--source", ID, "--wasm", file).split("\n").at(-1) !== sha) throw new Error("upload: wrong hash");
+}
 await step("deploy_comet", () => create(BLEND.comet, "comet", []));
 const until = (await server.getLatestLedger()).sequence + 17_280;
 for (const [n, t] of [["blnd", blnd], ["usd", usd]] as const)
@@ -121,7 +136,7 @@ await step("deploy_backstop", () => create(BLEND.backstop, "backstop", [addr(rec
 // ------------------------------------------------------------------ the pool: Fixed v2.1's factors and rates (mainnet, 2026-12-26)
 if (!rec.pool) {
   const v = await step("deploy_pool", () =>
-    call(rec.factory, "deploy", [addr(me), xdr.ScVal.scvString("Ombrelle loans (testnet)"), xdr.ScVal.scvBytes(salt("pool")), addr(rec.oracle), u32(1_000_000), u32(4), i128(0n)]));
+    call(rec.factory, "deploy", [addr(me), xdr.ScVal.scvString("Ombrelle loans v2.1 (testnet)"), xdr.ScVal.scvBytes(salt("pool")), addr(rec.oracle), u32(1_000_000), u32(4), i128(0n)]));
   rec.pool = String(v);
   save();
 }

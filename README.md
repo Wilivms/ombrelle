@@ -25,7 +25,7 @@
 
 The AI only writes the rules. You read them and sign them, and the chain enforces them: your own account refuses any agent trade that is too big, too dear, too late or of another kind ([a refused one, FAILED on purpose](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff); [what the limits don't cover](#trust-assumptions-summary)), and your maker can never lose more than you put in.
 
-**A put can also save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend's own code.
+**A put can also save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend v2.1's own code.
 
 **What is real.** Every trade, price, settlement and limit is a transaction on Stellar testnet; nothing is simulated. We also say what isn't there yet: we run the makers that are live today, and there is no organic volume ([known limits](#known-limits)).
 
@@ -142,7 +142,7 @@ flowchart LR
     M[market<br/>signed quotes, collateral, option tokens]
     OG[oracle_guard<br/>settlement price]
     PA[market_limits + transfer_to<br/>loan_guard: limits on the agent]
-    BL[Blend v2 pool<br/>loans against XLM]
+    BL[Blend v2.1 pool<br/>loans against XLM]
   end
   O[(Reflector · Chainlink<br/>RedStone · Pyth)]
   N[Noether perps]
@@ -210,7 +210,7 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | TransferToPolicy (rules B/C) | [`CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) |
 | makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) · self-registered: maker-min `GANRSEU6…7QF5` (ours, hosted on Aiven, joined [`cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb)) |
 | LoanGuardPolicy | [`CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) |
-| Blend v2 pool for the loans (Blend's code, opened by us) | [`CBGSWC4GNL2RX5ZPIICWTY33MN2RARGFF73NQSXUHSB2TZ6EGKG2IJK2`](https://stellar.expert/explorer/testnet/contract/CBGSWC4GNL2RX5ZPIICWTY33MN2RARGFF73NQSXUHSB2TZ6EGKG2IJK2) |
+| Blend v2.1 pool for the loans (Blend's code, opened by us) | [`CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN`](https://stellar.expert/explorer/testnet/contract/CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN) |
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
 
@@ -223,12 +223,12 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | **A floor to the exact date**: "protect 300 XLM until January 20". Nothing expired that day, so the agent listed the put (strike 0.100, 20 Jan 2027 08:00 UTC) while answering | [`0bae323c…`](https://stellar.expert/explorer/testnet/tx/0bae323c4e00f2b9cbb8b5d0883f072314940ebfa57b63a6855821fe4ff4e619) |
 | …three makers quoted it, the owner signed the limits, and the agent bought it: 1.46 USDC paid once (Mistral won) | [`cd1c5f25…`](https://stellar.expert/explorer/testnet/tx/cd1c5f258b395e9afaa3eda6d999bd66d961b5df27f86785b33626662e983ea3) |
 | **Over-cap agent fill rejected on-chain by the policy** (FAILED tx) | [`ccde8c27…`](https://stellar.expert/explorer/testnet/tx/ccde8c279f5712399bbecd12b4acbeddd129f0eb55adb337cd8a7fc8403f0bff) |
-| **A put repays a loan.** Health at 1.0005, XLM near the limit: the agent sells 131 XLM of an 805 XLM put for 1.92 USDC | [`709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) |
-| …and repays with it five seconds later: health back to 1.030 | [`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) |
-| **A liquidation stopped.** It was already open on the same loan of another account… | [`d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) |
-| …the repayment, paid by the put, closes it | [`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) |
-| The same loan without a put, in the same fall: 267 of its 800 XLM are sold | [`91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) |
-| **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
+| **A put repays a loan.** Health at 1.0005, XLM near the limit: the agent sells 127 XLM of an 802 XLM put for 1.91 USDC | [`8621d121…`](https://stellar.expert/explorer/testnet/tx/8621d1211c72334a7d8dddbcd898ffc449c57cca14fbaa5ac48de409eac57bf8) |
+| …and repays with it five seconds later: health back to 1.030 | [`c1d57c44…`](https://stellar.expert/explorer/testnet/tx/c1d57c4466a8c6e7f307cacacb044f99098a399a8894e4357b9d846927e8f431) |
+| **A liquidation stopped.** It was already open on the same loan of another account… | [`1d30478f…`](https://stellar.expert/explorer/testnet/tx/1d30478f1c11eeef60d90afafd959b8c0fa77561008a078768f3e07007f6ade0) |
+| …the repayment, paid by the put, closes it | [`f84d0f3b…`](https://stellar.expert/explorer/testnet/tx/f84d0f3bcdaeb5544a7e3ba8ab58c4796c0cc20b04c8899b11ca9456697c6a08) |
+| The same loan without a put, in the same fall: 241 of its 800 XLM are sold | [`f5ebe70b…`](https://stellar.expert/explorer/testnet/tx/f5ebe70baaae2832edda725645c0e06b5232964ee2487b59409c24eed0f08352) |
+| **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) |
 | Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 | A maker that registered by itself (ours) wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |

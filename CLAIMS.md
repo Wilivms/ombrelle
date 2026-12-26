@@ -41,25 +41,25 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 ## Innovation
 
-**A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost a third of its collateral in the same fall.**
-<br>On testnet, on a pool we opened with Blend's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.
+**A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost 30 % of its collateral in the same fall.**
+<br>On testnet, on a pool we opened with Blend v2.1's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.
 
-- [transaction `709ef66b…`](https://stellar.expert/explorer/testnet/tx/709ef66beb30bbe5462723d90e5797af75bb103dcccb9d2d98fc0ad444bd0408) succeeded
-- [transaction `9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f) succeeded
-- [transaction `91e86daf…`](https://stellar.expert/explorer/testnet/tx/91e86daf8e4e21f8274c2d670d828be8adc324dc97416142edee87c20033b29d) succeeded
+- [transaction `8621d121…`](https://stellar.expert/explorer/testnet/tx/8621d1211c72334a7d8dddbcd898ffc449c57cca14fbaa5ac48de409eac57bf8) succeeded
+- [transaction `c1d57c44…`](https://stellar.expert/explorer/testnet/tx/c1d57c4466a8c6e7f307cacacb044f99098a399a8894e4357b9d846927e8f431) succeeded
+- [transaction `f5ebe70b…`](https://stellar.expert/explorer/testnet/tx/f5ebe70baaae2832edda725645c0e06b5232964ee2487b59409c24eed0f08352) succeeded
 - See: [docs/loan-guard.md](docs/loan-guard.md), [docs/PROOF.md](docs/PROOF.md), [agent/src/loans.ts](agent/src/loans.ts), <https://ombrelle.vercel.app/#loans>
 
-**It also stops a liquidation that has already started: opened on Blend, then closed 70 seconds later by a repayment the put paid for.**
+**It also stops a liquidation that has already started: opened on Blend, then closed 55 seconds later by a repayment the put paid for.**
 <br>Until someone fills the liquidation. The loans were opened close to their limit; XLM's real price did the rest.
 
-- [transaction `d145913f…`](https://stellar.expert/explorer/testnet/tx/d145913fe8c4f444e6c2d817167b25cc7b1ce4ec75499e1da021dc90e84e29b1) succeeded
-- [transaction `ee955f27…`](https://stellar.expert/explorer/testnet/tx/ee955f27e4eba13bf5f995714d49c4671e6913b5607de6cc07102ddc7c6641c7) succeeded
-- [transaction `10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) succeeded
+- [transaction `1d30478f…`](https://stellar.expert/explorer/testnet/tx/1d30478f1c11eeef60d90afafd959b8c0fa77561008a078768f3e07007f6ade0) succeeded
+- [transaction `8be3cf28…`](https://stellar.expert/explorer/testnet/tx/8be3cf287c4d866f3c6be9abb92566fad2574956dfee148016aaf3bc6cdf54ff) succeeded
+- [transaction `f84d0f3b…`](https://stellar.expert/explorer/testnet/tx/f84d0f3bcdaeb5544a7e3ba8ab58c4796c0cc20b04c8899b11ca9456697c6a08) succeeded
 - See: [deployments/testnet-loan-demo.json](deployments/testnet-loan-demo.json)
 
 **The agent can repay only with money the put earned. We used its real key to repay with the user's own USDC: the contract refused, on-chain. It also refuses to move the collateral, borrow, or make any other call.**
 
-- [transaction `b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) **failed, on purpose**
+- [transaction `f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) **failed, on purpose**
 - [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…`
 - See: [contracts/ombrelle_policy/loan_guard/src/lib.rs](contracts/ombrelle_policy/loan_guard/src/lib.rs), [contracts/ombrelle_policy/loan_guard/src/test.rs](contracts/ombrelle_policy/loan_guard/src/test.rs), [scripts/loan-demo.ts](scripts/loan-demo.ts)
 

@@ -6,7 +6,7 @@
 
 **Does it work?** On XLM's real prices since 2019, 278 of 2,722 two-week loans were liquidated alone and 16 with the guard, for 3.9 % of the debt ([replay, method and limits](replay-loans.md)).
 
-**Seen for real.** On 26 December we opened three identical loans a hair above their limit, and XLM fell 0.6 % by itself. The guarded one was repaid by its put. The one with no put lost 267 of its 800 XLM. The third had a guard that started after its liquidation had opened: the repayment closed it. [Every transaction](PROOF.md).
+**Seen for real.** On 26 December we opened three identical loans a hair above their limit, and XLM slipped 0.1 % by itself. The guarded one was repaid by its put. The one with no put lost 241 of its 800 XLM. The third had a guard that started after its liquidation had opened: the repayment closed it. [Every transaction](PROOF.md).
 
 ## What the user signs
 One rule on their own smart account, checked by one contract: [`loan_guard`](../contracts/ombrelle_policy/loan_guard/src/lib.rs). It has no admin and can't be upgraded. The agent's key may make three calls; everything else is refused.
@@ -30,7 +30,7 @@ Selling late and little keeps the most cover for the rest of the fall. It needs 
 It looks every minute. The price a Blend pool reads changes every five.
 
 ## The pool
-Blend's public test pool lends another test USDC, which our options don't pay in. So we opened our own with **Blend v2's unmodified code**, deployed by hash from what Blend uploaded, and the factors of its largest mainnet pool (XLM 0.75, USDC 0.95). Its prices are Reflector's; [`loan_oracle`](../contracts/loan_oracle/src/lib.rs) only translates token addresses into Reflector's symbols, and nobody can set a price. Its backstop holds test tokens we issued: Blend requires one to open a pool, and it protects nobody here.
+Blend's public test pool lends another test USDC, which our options don't pay in. So we opened our own with **Blend v2.1's unmodified code**, deployed by hash: the pool, factory and backstop code v2.1 shares with v2, and the Comet v1.1 token its backstop has taken since, copied from mainnet (v1.0 had an accounting bug). It has the factors of Blend's largest mainnet pool, Fixed v2.1 (XLM 0.75, USDC 0.95). Its prices are Reflector's; [`loan_oracle`](../contracts/loan_oracle/src/lib.rs) only translates token addresses into Reflector's symbols, and nobody can set a price. Its backstop holds test tokens we issued: Blend requires one to open a pool, and it protects nobody here.
 
 ```bash
 node scripts/loan-pool.ts               # what is deployed, and whether it lends
@@ -40,7 +40,7 @@ node scripts/loan-demo.ts open mine 800 1.05 7   # a guarded loan of your own, o
 ## Limits
 - **A mainnet loan can be read here, not repaid.** The guard needs the borrower's account to be a smart account that accepts such a rule, and an options market on mainnet.
 - **It isn't a guarantee.** In the replay, 1 loan in 17 that would have been liquidated still is. A very fast fall can use the put up, a maker may not be buying, and our agent may be down.
-- **It isn't the cheapest way to lose nothing.** In that demonstration the put cost 12.37 USDC, most of which it was still worth afterwards, while the liquidation cost its owner about 1.10 USDC: XLM had barely moved and the buyer took a thin margin. The put pays when XLM falls further, it keeps the XLM, and on average it costs more than it gives back, like any insurance ([figures](replay.md)).
+- **It isn't the cheapest way to lose nothing.** In that demonstration the put cost 12.67 USDC, most of which it was still worth afterwards, while the liquidation cost its owner about 1.49 USDC: XLM had barely moved and the buyer took a thin margin. The put pays when XLM falls further, it keeps the XLM, and on average it costs more than it gives back, like any insurance ([figures](replay.md)).
 - **The makers who buy the put back are ours for now.** Each pays from its own vault and nothing forces it to quote.
 - **If the user sells the put themselves,** the contract can't know it. It would count a payout they didn't get. The agent does check, and uses only what the put really paid.
 - **One asset owed.** Loans in several assets are read, not guarded.
