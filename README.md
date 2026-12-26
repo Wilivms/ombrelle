@@ -253,7 +253,7 @@ npm install && npm run dev      # http://localhost:5173
 ```bash
 G=https://merry-measured-bulldog.eur-1.aiven.app
 curl -s $G/api/status                      # services, makers, next expiry, contract lifetime
-curl -s "$G/api/indexer/series?asset=XLM"  # listed options; take an id whose expiry is ahead
+curl -s "$G/api/indexer/series?asset=XLM&status=live"  # listed options: take an id
 curl -s -X POST $G/api/rfq -H 'content-type: application/json' \
      -d '{"instrument":{"type":"Put","legs":[<id>]},"side":"buy","size":"500"}'
 curl -s -X POST $G/api/agent/intent -H 'content-type: application/json' \
