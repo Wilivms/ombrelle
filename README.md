@@ -86,7 +86,7 @@ The deployed contracts are built and signed by GitHub: `gh attestation verify <f
 | **A market maker** | Joins by itself with a 100 USDC bond (plus working capital) and runs a small server that signs quotes ([guide](docs/MAKERS.md), [one-command example](examples/maker-min/maker.ts)) | Order flow, without sending a transaction per trade |
 | **A custodian or exchange** | Buys puts per client, and is paid to one tagged address per client | Payouts that look like any client deposit |
 
-On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)). **702 million XLM (84 million USD) sits in Blend's lending pools**, nearly all of it as collateral. One account is 99.5 % of that; of the 12 other loans active this week, 8 would be liquidated if XLM fell by 40 % ([every figure](docs/blend-xlm.md), reproducible with `node scripts/blend-xlm.ts`).
+On mainnet, accounts tagged as exchanges hold **4.03 B XLM, 11.31 % of the circulating supply** (a lower bound, [method](docs/market-data.md)). **701 million XLM (81 million USD) sits in Blend's lending pools**, 99.9 % of it in Fixed v2.1 and nearly all as collateral. One account is 99.7 % of that; of the 10 other loans active this week, 7 would be liquidated if XLM fell by 40 % ([every figure](docs/blend-xlm.md), reproducible with `node scripts/blend-xlm.ts`).
 
 ## Would it have helped? Seven years replayed
 We priced a 5-day put 10 % under the market on each of 2,754 days since 2019, with the live quoter's code and only the data known that day. The XLM prices are real; the premiums are our model's, since no XLM option traded then.

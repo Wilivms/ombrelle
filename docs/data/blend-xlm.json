@@ -1,135 +1,102 @@
 {
- "read_at": "2026-12-26T00:56:52.500Z",
- "ledger": 66190973,
+ "read_at": "2026-12-26T21:05:21.292Z",
+ "ledger": 66205444,
  "rpc": "https://rpc.lightsail.network",
  "pools": [
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm_supplied": 700196785.3537711,
-   "xlm_supplied_usd": 83294709.38889925,
-   "borrowed_usd": 23909223.563185398,
-   "unpriced_assets": 0
-  },
-  {
-   "pool": "CACSQWCMKG45TUHCQ3LXHOB7YEEJH4W376ZHQPXH2IZ3TE4NJHFZMCY7",
-   "xlm_supplied": 1271990.8352618823,
-   "xlm_supplied_usd": 151599.93811718398,
-   "borrowed_usd": 316181.64910158585,
+   "version": "v2.1",
+   "xlm_supplied": 700199641.9436032,
+   "xlm_supplied_usd": 81024441.80707437,
+   "borrowed_usd": 23912218.856074307,
    "unpriced_assets": 0
   },
   {
    "pool": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
-   "xlm_supplied": 604642.0132724853,
-   "xlm_supplied_usd": 71927.60925688158,
-   "borrowed_usd": 56505.65597131819,
-   "unpriced_assets": 0
-  },
-  {
-   "pool": "CAUTPSQDAJEUV5XEU3EXFVYRGDJLEJGVTFJCFZCSPTDCREAMZ573VF4D",
-   "xlm_supplied": 127327.7,
-   "xlm_supplied_usd": 15128.89905522,
-   "borrowed_usd": 11130.402329939347,
-   "unpriced_assets": 0
-  },
-  {
-   "pool": "CDOU4OEOBWACSNAH7T72IAR4JXJDNS4ZFVHT7TWILVKVBOR3DZT3VSK2",
-   "xlm_supplied": 77.3704755,
-   "xlm_supplied_usd": 9.1619795972835,
-   "borrowed_usd": 5.614946306160466,
+   "version": "v2",
+   "xlm_supplied": 603473.3910411865,
+   "xlm_supplied_usd": 69831.64761240015,
+   "borrowed_usd": 56475.30706155878,
    "unpriced_assets": 0
   }
  ],
  "loans": [
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 14665.208493750955,
-   "usd": 1744.5585372081198,
-   "liquidation_price": 0.09324867835307883,
-   "fall_pct": 21.612758721005697
+   "xlm": 62524.96162572101,
+   "usd": 7235.150964474257,
+   "liquidation_price": 0.11050102707404293,
+   "fall_pct": 4.506865007628214
   },
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 23478.3084387401,
-   "usd": 2792.9560935640834,
-   "liquidation_price": 0.0915168701437403,
-   "fall_pct": 23.068561316302006
+   "xlm": 23478.30847942352,
+   "usd": 2716.820639666668,
+   "liquidation_price": 0.0915765939700632,
+   "fall_pct": 20.8610428184963
   },
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 62524.96151737721,
-   "usd": 7437.906897145675,
-   "liquidation_price": 0.0826073149013377,
-   "fall_pct": 30.558162979398197
-  },
-  {
-   "pool": "CACSQWCMKG45TUHCQ3LXHOB7YEEJH4W376ZHQPXH2IZ3TE4NJHFZMCY7",
-   "xlm": 762000.3248829622,
-   "usd": 90817.63712059105,
-   "liquidation_price": 0.081896640432379,
-   "fall_pct": 31.28508008479467
-  },
-  {
-   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 11780.010085940838,
-   "usd": 1401.3382198134361,
-   "liquidation_price": 0.07820643797768571,
-   "fall_pct": 34.25765349600643
-  },
-  {
-   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 70554.87844385639,
-   "usd": 8393.137784802711,
-   "liquidation_price": 0.07621782679985796,
-   "fall_pct": 35.92933128232587
-  },
-  {
-   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 1003434.7495470786,
-   "usd": 119367.59437137093,
-   "liquidation_price": 0.07570969963310012,
-   "fall_pct": 36.35647606898165
+   "xlm": 15662.760703520866,
+   "usd": 1812.4351501207614,
+   "liquidation_price": 0.08678956677160835,
+   "fall_pct": 24.99791146649446
   },
   {
    "pool": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
-   "xlm": 16004.73253575614,
-   "usd": 1903.9069777210145,
-   "liquidation_price": 0.07530848018941644,
-   "fall_pct": 36.69375146948407
+   "xlm": 15004.733731251376,
+   "usd": 1736.2907693922305,
+   "liquidation_price": 0.08035842073625914,
+   "fall_pct": 30.555600048861663
+  },
+  {
+   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+   "xlm": 13632.010109146267,
+   "usd": 1577.4444081919914,
+   "liquidation_price": 0.07788780253791204,
+   "fall_pct": 32.69066687472279
+  },
+  {
+   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+   "xlm": 70554.8785661145,
+   "usd": 8164.342439132219,
+   "liquidation_price": 0.07625213691763148,
+   "fall_pct": 34.104181681016584
+  },
+  {
+   "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
+   "xlm": 1003434.7512858391,
+   "usd": 116113.65636674242,
+   "liquidation_price": 0.07576852191591348,
+   "fall_pct": 34.52211365745378
   },
   {
    "pool": "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
-   "xlm": 10073.53279145764,
-   "usd": 1198.3373873390092,
-   "liquidation_price": 0.06267695603080425,
-   "fall_pct": 47.312136088228506
+   "xlm": 10073.533588074031,
+   "usd": 1165.6710273842923,
+   "liquidation_price": 0.06266892066538379,
+   "fall_pct": 45.84256943679122
   },
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 10987.599496706282,
-   "usd": 1307.0738485286824,
-   "liquidation_price": 0.05130860263952398,
-   "fall_pct": 56.86866681837945
+   "xlm": 10987.59951574569,
+   "usd": 1271.4432630839315,
+   "liquidation_price": 0.05131671181505701,
+   "fall_pct": 55.652957999781364
   },
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 7250.030794752778,
-   "usd": 862.4564133129957,
-   "liquidation_price": 0.048962359964924755,
-   "fall_pct": 58.840978854122206
+   "xlm": 7250.030807315695,
+   "usd": 838.9460149055044,
+   "liquidation_price": 0.04897009832362176,
+   "fall_pct": 57.680862036930215
   },
   {
    "pool": "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-   "xlm": 698524062.266424,
-   "usd": 83095723.92315152,
-   "liquidation_price": 0.04770665315008976,
-   "fall_pct": 59.896558351961794
-  },
-  {
-   "pool": "CACSQWCMKG45TUHCQ3LXHOB7YEEJH4W376ZHQPXH2IZ3TE4NJHFZMCY7",
-   "xlm": 1335.0664276246623,
-   "usd": 159.11748905687566,
-   "liquidation_price": 0.000721542523376363,
-   "fall_pct": 99.39459376541629
+   "xlm": 698524063.4768325,
+   "usd": 80830550.23409785,
+   "liquidation_price": 0.047714193047974036,
+   "fall_pct": 58.76619432026455
   }
  ]
 }

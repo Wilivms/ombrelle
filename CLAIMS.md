@@ -95,8 +95,8 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - `rows.2.prepaid` in [docs/data/replay-loans.json](docs/data/replay-loans.json) is `181`
 - See: [docs/replay-loans.md](docs/replay-loans.md), [scripts/replay-loans.py](scripts/replay-loans.py)
 
-**702 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.**
-<br>One account is 99.5 % of it. The other loans we saw hold 2 million XLM.
+**701 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.**
+<br>One account is 99.7 % of it. The other loans we saw hold 1.2 million XLM. Pools of protocols derived from Blend are left out.
 
 - `pools.0.xlm_supplied` in [docs/data/blend-xlm.json](docs/data/blend-xlm.json) ≥ 700000000
 - See: [docs/blend-xlm.md](docs/blend-xlm.md), [scripts/blend-xlm.ts](scripts/blend-xlm.ts)

@@ -16,16 +16,40 @@ const reader = new Account(StrKey.encodeEd25519PublicKey(Buffer.alloc(32)), "0")
 const address = (a: string) => nativeToScVal(a, { type: "address" });
 const symbol = (s: string) => nativeToScVal(s, { type: "symbol" });
 
+/** A free server refuses calls when it is busy. */
+async function again<T>(f: () => Promise<T>): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await f();
+    } catch (e) {
+      if (i === 6) throw e;
+      await new Promise((r) => setTimeout(r, 1000 * 2 ** i));
+    }
+  }
+}
+
 async function read(id: string, fn: string, ...args: xdr.ScVal[]): Promise<any> {
   const tx = new TransactionBuilder(reader, { fee: "100", networkPassphrase: Networks.PUBLIC })
     .addOperation(new Contract(id).call(fn, ...args))
     .setTimeout(60)
     .build();
   await pause();
-  const r = await server.simulateTransaction(tx);
+  const r = await again(() => server.simulateTransaction(tx));
   if (rpc.Api.isSimulationError(r)) throw new Error(`${fn} on ${id}: ${r.error.slice(0, 120)}`);
   return scValToNative(r.result!.retval);
 }
+
+/** Blend's factories on mainnet (docs.blend.capital/mainnet-deployments): a pool none of them made isn't Blend's. Other protocols derived
+ *  from Blend, like BLNT, emit the same events. */
+const FACTORIES = {
+  v1: "CCZD6ESMOGMPWH2KRO4O7RGTAPGTUPFWFQBELQSS7ZUK63V3TZWETGAG",
+  v2: "CDSYOAVXFY7SM5S64IZPPPYB4GVGGLMQVFREPSQQEZVIWXX5R23G4QSU",
+  "v2.1": "CACUXRNBUFV7BFPKUDLVJFQI6H7EHHNSJPOFJSCWJCYUUYMORM6C63AL",
+};
+const versionOf = async (pool: string): Promise<string | null> => {
+  for (const [v, factory] of Object.entries(FACTORIES)) if (await read(factory, "is_pool", address(pool))) return v;
+  return null;
+};
 
 const USER_EVENTS = ["borrow", "repay", "supply_collateral", "withdraw_collateral"];
 /** Blend's user events of the RPC's window (about 7 days), in one pass: [pool, asset, user]. */
@@ -33,7 +57,7 @@ async function activity(): Promise<{ pool: string; asset: string; user: string }
   const { oldestLedger, latestLedger } = await server.getHealth();
   const filters = USER_EVENTS.map((n) => ({ type: "contract" as const, topics: [[symbol(n).toXDR("base64"), "*", "*"]] }));
   const out = [];
-  let r = await server.getEvents({ startLedger: oldestLedger + 100, filters, limit: 1000 });
+  let r = await again(() => server.getEvents({ startLedger: oldestLedger + 100, filters, limit: 1000 }));
   for (;;) {
     for (const e of r.events) {
       const [asset, user] = [e.topic[1], e.topic[2]].map((t) => String(scValToNative(t)));
@@ -41,7 +65,7 @@ async function activity(): Promise<{ pool: string; asset: string; user: string }
     }
     if (Number(BigInt(r.cursor.split("-")[0]) >> 32n) >= latestLedger) return out;
     await pause();
-    const next = await server.getEvents({ cursor: r.cursor, filters, limit: 1000 });
+    const next = await again(() => server.getEvents({ cursor: r.cursor, filters, limit: 1000 }));
     if (next.cursor === r.cursor) return out;
     r = next;
   }
@@ -52,7 +76,13 @@ const seen = await activity();
 const pools = [...new Set(seen.filter((e) => e.asset === XLM).map((e) => e.pool))];
 
 const rows = [], loans = [];
+let foreign = 0;
 for (const pool of pools) {
+  const version = await versionOf(pool);
+  if (!version) {
+    foreign++;
+    continue;
+  }
   const { oracle } = await read(pool, "get_config");
   const decimals = await read(oracle, "decimals");
   const assets: string[] = await read(pool, "get_reserve_list");
@@ -75,6 +105,7 @@ for (const pool of pools) {
   const xlm = reserves.find((r) => r.asset === XLM)!;
   rows.push({
     pool,
+    version,
     xlm_supplied: xlm.supplied,
     xlm_supplied_usd: xlm.supplied * (xlm.price ?? 0),
     borrowed_usd: reserves.reduce((s, r) => s + r.borrowed * (r.price ?? 0), 0),
@@ -131,9 +162,9 @@ Read on ${day}, ledger ${start.sequence}, by \`node scripts/blend-xlm.ts\` (read
 
 **${n(total / 1e6)} million XLM (${n(usd / 1e6)} million USD) is supplied to Blend's lending pools, nearly all of it as collateral.** If XLM falls far enough, that collateral is sold to liquidators at a discount.
 
-| Pool | XLM supplied | USD | Borrowed in the pool, USD |
-|---|---:|---:|---:|
-${rows.map((r) => `| [\`${r.pool.slice(0, 6)}…${r.pool.slice(-4)}\`](https://stellar.expert/explorer/public/contract/${r.pool}) | ${n(r.xlm_supplied)} | ${n(r.xlm_supplied_usd)} | ${n(r.borrowed_usd)} |`).join("\n")}
+| Pool | Blend | XLM supplied | USD | Borrowed in the pool, USD |
+|---|---|---:|---:|---:|
+${rows.map((r) => `| [\`${r.pool.slice(0, 6)}…${r.pool.slice(-4)}\`](https://stellar.expert/explorer/public/contract/${r.pool}) | ${r.version} | ${n(r.xlm_supplied)} | ${n(r.xlm_supplied_usd)} | ${n(r.borrowed_usd)} |`).join("\n")}
 
 **One account is ${n((big / total) * 100, 1)} % of it.** Without it, the loans below hold ${n(rest.reduce((s, l) => s + l.xlm, 0))} XLM. That is the honest size of the everyday market today, on this protocol, among people who did something this week.
 
@@ -154,6 +185,7 @@ On the [Loans page](https://ombrelle.vercel.app/#loans), *Already borrowing on B
 
 ## Limits
 - Pools are the ones where someone moved XLM collateral in the RPC's window (7 days). A pool nobody touched is missing.
+- Only pools made by one of Blend's own factories count. ${foreign} other pool${foreign === 1 ? "" : "s"} with XLM collateral, from protocols derived from Blend, ${foreign === 1 ? "was" : "were"} seen and left out.
 - Borrowers are the ones seen in the same window: there are more loans than these.
 - A liquidation price assumes only XLM moves.
 `,

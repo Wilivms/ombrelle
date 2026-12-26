@@ -16,12 +16,10 @@ import { invocation } from "./wallet/chain.ts";
 /** Free public servers: one refuses calls when it is busy, so the next try goes to the other. */
 const SERVERS = ["https://rpc.lightsail.network", "https://mainnet.sorobanrpc.com"].map((url) => new rpc.Server(url));
 const XLM = "CAS3J7GYLGXMF6TDJBBYYSE3HQ6BBSMLNUQ34T6TZMYMW2EVH34XOWMA";
-/** The Blend pools where XLM was used as collateral in the week before 26 December 2026 (scripts/blend-xlm.ts), largest first. */
+/** Blend's Fixed v2.1 and Fixed v2: the pools made by Blend's factories where XLM was used as collateral in the week before 26 December 2026 (scripts/blend-xlm.ts), largest first. */
 export const POOLS = [
   "CBAKAZUEJBAFA2DCGBRS2WKJT3FNIMJBHTFL76AY7XMAVEINQNNIQWAO",
-  "CACSQWCMKG45TUHCQ3LXHOB7YEEJH4W376ZHQPXH2IZ3TE4NJHFZMCY7",
   "CAJJZSGMMM3PD7N33TAPHGBUGTB43OC73HVIK2L2G6BNGGGYOSSYBXBD",
-  "CAUTPSQDAJEUV5XEU3EXFVYRGDJLEJGVTFJCFZCSPTDCREAMZ573VF4D",
 ];
 
 const address = (a: string) => new Address(a).toScVal();

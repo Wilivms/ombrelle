@@ -357,8 +357,8 @@
     {
       "id": "exposure",
       "criterion": "Market fit",
-      "claim": "702 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.",
-      "limit": "One account is 99.5 % of it. The other loans we saw hold 2 million XLM.",
+      "claim": "701 million XLM sits in Blend's lending pools on mainnet, nearly all of it as collateral.",
+      "limit": "One account is 99.7 % of it. The other loans we saw hold 1.2 million XLM. Pools of protocols derived from Blend are left out.",
       "see": [
         "docs/blend-xlm.md",
         "scripts/blend-xlm.ts"
