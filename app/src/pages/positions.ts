@@ -1,4 +1,5 @@
 import { post } from "../api.ts";
+import { expiryEvent } from "../calendar.ts";
 import { txUrl } from "../config.ts";
 import { day, esc, num, price, signed, strike, timeLeft, usd } from "../format.ts";
 import { closeValue, contractLegs, INSTRUMENT, LABEL, readOffers, result, type Ask, type Position } from "../options.ts";
@@ -103,6 +104,16 @@ function gauge(p: Position): string {
   return `<svg viewBox="0 0 ${w} 74" role="img" aria-label="${p.asset} at ${price(p.asset, spot)}, strike ${strike(p.asset, k)}">${out}<rect x="${x(k) - 2}" y="18" width="4" height="34" rx="2" fill="#0b2239"/><circle cx="${x(spot)}" cy="35" r="8" fill="#ffd900" stroke="#0b2239" stroke-width="2"/>${label(k, 12, `strike ${strike(p.asset, k)}`, 600)}${label(spot, 70, `now ${price(p.asset, spot)}`, 400)}</svg>`;
 }
 
+const reminder = (p: Position) =>
+  `data:text/calendar;charset=utf-8,${encodeURIComponent(
+    expiryEvent({
+      id: p.tx,
+      title: `${title(p)}: ${kind(p)} expires`,
+      details: `It settles by itself at 08:00 UTC. You can close it before that: https://ombrelle.vercel.app/#positions\n${txUrl(p.tx)}`,
+      expiry: p.expiry,
+    }),
+  )}`;
+
 function drawCard(p: Position | undefined) {
   const el = $("#card");
   if (!p) {
@@ -133,7 +144,7 @@ function drawCard(p: Position | undefined) {
   facts.push(["Time left", timeLeft(p.expiry)]);
   paint(
     el,
-    `<h3 aria-level="2">${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}</p>${view.who === "demo" ? `<p class="note">A position of the demo account, not yours.</p>` : ""}`,
+    `<h3 aria-level="2">${title(p)}</h3><p class="mute">${kind(p)} from ${esc(p.maker)}, ${day(p.expiry)}</p>${gauge(p)}<p style="margin-bottom:14px;font-weight:500">${outlook(p)}</p><dl class="kv">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl><div>${actions(p)}</div><p class="note">${link(txUrl(p.tx), "See the trade on-chain")}${expired(p) ? "" : ` · <a href="${reminder(p)}" download="ombrelle-${p.asset}-${day(p.expiry, { day: "numeric", month: "short" }).replace(" ", "-")}.ics">Add the expiry to a calendar</a>`}</p>${view.who === "demo" ? `<p class="note">A position of the demo account, not yours.</p>` : ""}`,
   );
 }
 

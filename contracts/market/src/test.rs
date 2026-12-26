@@ -1219,6 +1219,32 @@ fn fills_fixings_settlement_and_claims_never_extend_code_or_instance() {
     assert!(fill_rent <= 12, "fill bumped {fill_rent} entries");
 }
 
+/// How long the network keeps what a user would miss. Written in days on purpose, not with the contract's constants.
+#[test]
+fn a_position_outlives_its_expiry_by_two_weeks_and_a_vault_lasts_120_days() {
+    use soroban_sdk::testutils::storage::Persistent as _;
+    const DAY: u32 = 86_400 / 5;
+    let m = setup();
+    let id = m.put(1_100_000);
+    let pos = m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S));
+    let ttl = |k: DataKey| m.env.as_contract(&m.market.address, || m.env.storage().persistent().get_ttl(&k));
+    let to_expiry = ((EXP - NOW) / 5) as u32;
+    for k in [
+        DataKey::Position(pos),
+        DataKey::Series(id),
+        DataKey::OpenInterest(id),
+        DataKey::ExpiryPositions(Underlying::Xlm, EXP),
+    ] {
+        assert_eq!(ttl(k), to_expiry + 14 * DAY);
+    }
+    let vault = DataKey::Balance(m.maker.clone(), m.usdc.address.clone());
+    assert_eq!(ttl(vault.clone()), 120 * DAY);
+    // it isn't extended at each trade (that would cost rent every time), only once half of it is used
+    at(&m.env, NOW + 1_000);
+    m.fill(&m.quote(Instrument::Put(id), Side::TakerBuys, 1000 * S, 2 * S));
+    assert_eq!(ttl(vault), 120 * DAY - 200);
+}
+
 #[test]
 fn no_contract_source_extends_instance_or_code() {
     for (name, src) in [
