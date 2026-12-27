@@ -32,7 +32,7 @@ Between 10:43 and 10:57 UTC, three more accounts bought the put the site opens o
 
 It wasn't us. We don't know who they are, whether they are four people or one, or whether a friend passed the link on. The same caution applies: free test money, so no sign of demand.
 
-## A second friend, 27 December 2026
+## The builder's brother, 27 December 2026
 
 On his phone, with his own passkey account, without a wallet. He bought position 133, a call spread on 1,000 XLM for 2.66 USDC ([transaction](https://stellar.expert/explorer/testnet/tx/91f7fe03637f077efbe02b8f30e3faecb961b5117e3f26cffe607b4d339c5a7c)). The account and the passkey worked, and he found the waiting times acceptable. The phone version was the weak point:
 
@@ -42,7 +42,14 @@ On his phone, with his own passkey account, without a wallet. He bought position
 | Hard to find one's way | The bottom bar has icons, four pages and *More*, in place of six words. The home page asks what you want to do. On *Trade*, the dates and strikes come before the ticket, so an option is chosen and quoted on one screen |
 | The animations are not smooth | The sea was redrawn on every frame of a scroll. It now stops while the page moves, and pages change in a third of a second. While scrolling, the median frame went from 52 to 17 ms, on the same test machine, without a graphics card. We have not measured it on his phone |
 
-The same day at 12:21 UTC, he opened his own market maker from the site, with the sentence it offers: 150 USDC to sell XLM puts, and a 100 USDC bond. It is [live](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ) and answers every request with his rules. The first friend had opened one on 25 December and closed it the same day; this one stays open. The money and the rules are his. The program and the reference prices are still ours. An hour later, at 13:22 UTC, he bought a put on 1,000 XLM at 0.110 from the reference maker (position 150, [transaction](https://stellar.expert/explorer/testnet/tx/027c86604534c7a96b3bb0108fc57d01771aa0c045cf9561093622f31cd3aa96)).
+The same day at 12:21 UTC, he opened his own market maker from the site, with the sentence it offers: 150 USDC to sell XLM puts, and a 100 USDC bond. It is [live](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ) and answers every request with his rules. The first friend had opened one on 25 December and closed it the same day; this one stays open. The money and the rules are his. The program and the reference prices are still ours. On the same account, at 13:22 UTC, a put on 1,000 XLM at 0.110 was bought from the reference maker (position 150, [transaction](https://stellar.expert/explorer/testnet/tx/027c86604534c7a96b3bb0108fc57d01771aa0c045cf9561093622f31cd3aa96)), then 15 XLM were posted for a loan of 0.91 USDC and the guard was signed. [The hosted agent watches it](https://merry-measured-bulldog.eur-1.aiven.app/api/agent/guards?account=CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ). It has had nothing to repay so far.
+
+He is family, so this is a usability test on somebody else's phone and account, not outside demand. Position 157 on that account is ours: the builder borrowed the phone to try *Play*, and found two faults.
+
+| What happened | What changed |
+|---|---|
+| *Play* used the account already connected. It had 5 XLM left, step 3 locks 10, and the message was a raw contract error | *Play* always opens its own throwaway account, and the error is said in words |
+| On another friend's phone, *Connect* said "Importing a module script failed": we had put a new version online while he had the page open | The page fetches its files ahead, and takes the new version by itself |
 
 ## Next
 The same test with other people, without a message to guide them. If you try it, tell us what stopped you: [open an issue](https://github.com/Wilivms/ombrelle/issues).

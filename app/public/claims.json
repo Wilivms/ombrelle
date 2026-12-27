@@ -170,7 +170,7 @@
       "id": "outside-user",
       "criterion": "Working product",
       "claim": "Someone outside the team bought an option on his own phone, and opened and closed his own maker.",
-      "limit": "A friend, on testnet: a usability test, not market demand.",
+      "limit": "A friend and a family member, on testnet: a usability test, not market demand.",
       "see": [
         "docs/users.md"
       ],
@@ -301,7 +301,7 @@
       "id": "competition",
       "criterion": "Innovation",
       "claim": "Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.",
-      "limit": "We run every maker live today but one: a friend's, opened from the site with his rules and test money, on our program.",
+      "limit": "We run every maker live today but one: the builder's brother's, opened from the site with his rules and test money, on our program.",
       "see": [
         "docs/MAKERS.md",
         "shared/src/rfq.ts"
@@ -537,7 +537,7 @@
   "not_claimed": [
     "Being the first options venue on Stellar: Lusty and Writ exist on testnet.",
     "Organic volume: almost every trade so far is ours, and the public stats leave our checks out.",
-    "Independent makers: we run all of them but one, a friend's, which runs on our program.",
+    "Independent makers: we run all of them but one, the builder's brother's, which runs on our program.",
     "An audit, or readiness for mainnet. The admin key is trusted.",
     "That the loan guard saves every loan, or that it can act on a mainnet loan."
   ]

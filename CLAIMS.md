@@ -34,7 +34,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - See: <https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements>, [contracts/oracle_guard/src/aggregate.rs](contracts/oracle_guard/src/aggregate.rs)
 
 **Someone outside the team bought an option on his own phone, and opened and closed his own maker.**
-<br>A friend, on testnet: a usability test, not market demand.
+<br>A friend and a family member, on testnet: a usability test, not market demand.
 
 - [transaction `94f40b82…`](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) succeeded
 - See: [docs/users.md](docs/users.md)
@@ -76,7 +76,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - See: [contracts/ombrelle_policy/market_limits/src/lib.rs](contracts/ombrelle_policy/market_limits/src/lib.rs), [docs/architecture.md](docs/architecture.md)
 
 **Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.**
-<br>We run every maker live today but one: a friend's, opened from the site with his rules and test money, on our program.
+<br>We run every maker live today but one: the builder's brother's, opened from the site with his rules and test money, on our program.
 
 - [transaction `cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb) succeeded
 - [transaction `7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) succeeded
@@ -157,6 +157,6 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 - Being the first options venue on Stellar: Lusty and Writ exist on testnet.
 - Organic volume: almost every trade so far is ours, and the public stats leave our checks out.
-- Independent makers: we run all of them but one, a friend's, which runs on our program.
+- Independent makers: we run all of them but one, the builder's brother's, which runs on our program.
 - An audit, or readiness for mainnet. The admin key is trusted.
 - That the loan guard saves every loan, or that it can act on a mainnet loan.
