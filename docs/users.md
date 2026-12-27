@@ -27,5 +27,15 @@ We walked the same path to see what could have stopped the four, and found two f
 | On a phone, once the quotes arrive, *Buy* was hidden under the bottom bar while the 30 seconds ran | The page scrolls to it |
 | Mistral had sold all it allows itself on that option. The site still showed its price, 0.88 USDC, and the best signed quote was then 1.13 | Makers publish the size they have left (`ask_size`, `bid_size`), and the site passes over a maker with no room |
 
+## A second friend, 27 December 2026
+
+On his phone, with his own passkey account, without a wallet. He bought position 133, a call spread on 1,000 XLM for 2.66 USDC ([transaction](https://stellar.expert/explorer/testnet/tx/91f7fe03637f077efbe02b8f30e3faecb961b5117e3f26cffe607b4d339c5a7c)). The account and the passkey worked, and he found the waiting times acceptable. The phone version was the weak point:
+
+| What he said | What changed |
+|---|---|
+| Too much text, everything is big | At 390 px wide the home page went from 6,006 px to 1,761, and from 1,075 words to 265. The rest is one tap away, folded under its title |
+| Hard to find one's way | The bottom bar has icons, four pages and *More*, in place of six words. The home page asks what you want to do. On *Trade*, the dates and strikes come before the ticket, so an option is chosen and quoted on one screen |
+| The animations are not smooth | The sea was redrawn on every frame of a scroll. It now stops while the page moves, and pages change in a third of a second. While scrolling, the median frame went from 52 to 17 ms, on the same test machine, without a graphics card. We have not measured it on his phone |
+
 ## Next
 The same test with other people, without a message to guide them. If you try it, tell us what stopped you: [open an issue](https://github.com/Wilivms/ombrelle/issues).
