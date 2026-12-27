@@ -60,7 +60,7 @@ async function drawSecondKey() {
   if (!box || on === null || session.wallet !== w) return;
   box.innerHTML = on
     ? `<p class="qk on"><b>Quantum-safe key on</b><span>Every signature of yours now needs two. ${link(QUANTUM, "What it covers")}</span><button class="lnk" data-do="unsecond">Remove it</button></p>`
-    : `<p class="qk"><b>Quantum-safe key</b><span>A second signature that a quantum computer shouldn't be able to forge, from the same touch. ${link(QUANTUM, "How")}</span><button class="lnk" data-do="second">Add it</button></p>`;
+    : `<p class="qk"><b>Quantum-safe key</b><span>A second signature that a quantum computer shouldn't be able to forge, from the same touch. If this passkey is lost, nobody can recover the account. ${link(QUANTUM, "How")}</span><button class="lnk" data-do="second">Add it</button></p>`;
 }
 
 function drawProgress(title: string) {

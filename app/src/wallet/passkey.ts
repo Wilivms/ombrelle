@@ -108,7 +108,10 @@ function wallet(address: string): AgentWallet {
     },
     installRules: (draft, progress) => installRules(address, draft, progress),
     removeRule: (rule) => ownerCall(address, "remove_context_rule", [u32(rule)]).then((r) => r.hash),
-    hasSecondKey: async () => !!(await secondKeyOf(address)),
+    hasSecondKey: async () => {
+      second = undefined; // it may have been removed in another tab
+      return !!(await secondKeyOf(address));
+    },
     addSecondKey: (progress) => addSecondKey(address, progress),
     removeSecondKey: async (progress) => {
       const key = await secondKeyOf(address);
@@ -128,6 +131,9 @@ function wallet(address: string): AgentWallet {
 // ------------------------------------------------------------------ the second key (quantum.ts)
 /** The second key the account asks for, read from its owner's rule. Once found it is kept: signing must not wait for it twice. */
 let second: { account: string; id: Uint8Array; signer: number } | undefined;
+document.addEventListener("visibilitychange", () => {
+  second = undefined; // back from another tab, which may have changed it
+});
 async function secondKeyOf(account: string) {
   if (second?.account === account) return second;
   const rule = await read(account, "get_context_rule", [u32(OWNER_RULE)]);

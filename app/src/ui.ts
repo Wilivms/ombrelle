@@ -55,7 +55,7 @@ export function roll(el: HTMLElement, text: string) {
   const digits = Array.from({ length: 10 }, (_, n) => `<b style="height:1.1em">${n}</b>`).join("");
   const cell = (c: string, i: number) =>
     /\d/.test(c)
-      ? `<span data-n="${c}"><b style="transform:translateY(${-(old[i] >= 0 ? old[i] : 0) * 1.1}em)">${digits}</b></span>`
+      ? `<span data-n="${c}"><b style="transform:translateY(${-(old[i] >= 0 ? old[i] : Number(c)) * 1.1}em)">${digits}</b></span>`
       : `<span data-n="-1">${esc(c)}</span>`;
   el.innerHTML = `<span class="vh">${esc(text)}</span><span class="roll" aria-hidden="true">${[...text].map(cell).join("")}</span>`;
   requestAnimationFrame(() =>

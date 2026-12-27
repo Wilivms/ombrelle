@@ -151,7 +151,7 @@ Account `CBLF2GMG…4PYR`, a software passkey, `scripts/quantum-demo.ts`. [What 
 | The second key is added to the owner's rule | [`82e2d7f1…`](https://stellar.expert/explorer/testnet/tx/82e2d7f12d1ee9ddb828725038833eb32d7d861d2a5b7dd614ae7ea32ef8f309) |
 | Both keys send 1 XLM | [`b5e3a68f…`](https://stellar.expert/explorer/testnet/tx/b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f) |
 | The passkey alone tries the same: refused (FAILED on purpose) | [`157c4698…`](https://stellar.expert/explorer/testnet/tx/157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8) |
-| On the site, with both keys: a put bought by an account that has the second key | [`845e283f…`](https://stellar.expert/explorer/testnet/tx/845e283f58cd3b642b6b6ae9185df9d52feec13d18b15233a9a132730d65ea7f) |
+| From the site's code, run on our machine before it went online: a put bought by an account that has the second key | [`845e283f…`](https://stellar.expert/explorer/testnet/tx/845e283f58cd3b642b6b6ae9185df9d52feec13d18b15233a9a132730d65ea7f) |
 
 ## Payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.

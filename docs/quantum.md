@@ -21,6 +21,8 @@
 | The transaction's fee payer, and the network itself | No. They still use Ed25519; Stellar plans them [for later](https://stellar.org/quantum-readiness) |
 
 - **It is an option, off by default.** Our options last two months at most, so today's gain is small. It is a step towards accounts that hold money for years.
+- **Both keys come from one passkey.** The second key protects against forged signatures, not against somebody who has your passkey and can unlock it. If the passkey is lost, or stops giving the secret, nobody can recover the account.
+- **Tried with a simulated passkey only** (Chromium's virtual authenticator), here and on the live site. Not yet with a real Touch ID or Face ID.
 - **You need the same passkey.** In a browser that can't give the secret, the account can't sign. Remove the second key first if you are moving to one.
 - **Which passkeys.** Those that support PRF: iCloud Keychain and Google Password Manager do, in recent browsers. An account made on Ombrelle before 27 December 2026 may not. The site says so and changes nothing.
 - **Not audited,** and we are not the first on Stellar: Nido, Manatee Wallet and Crossmint have [accounts with ML-DSA](https://developers.stellar.org/docs/build/quantum-readiness/ecosystem). Here it protects an account that trades options.
