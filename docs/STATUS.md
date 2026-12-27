@@ -1,6 +1,12 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-27 14:10 UTC. Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-27 15:20 UTC. Deadline: 2026-12-29 20:00 UTC._
+
+## Gateway on `6080543`, one test maker removed (2026-12-27, 15:13–15:19 UTC)
+- **Gateway:** `roll`, healthy at 15:17:26 UTC; mm-open was off for about two minutes to free a node, and is on again. No other service changed. Before: `41fb50a`.
+- **Four new accounts opened at the same second** through `POST /api/faucet`: four times 200, in 2.4 to 9.1 s, 20 XLM each on-chain. One went alone ([`8d0d2800…`](https://stellar.expert/explorer/testnet/tx/8d0d28003cc16e5aabcdd1c76ff8a85278e1c43945dcf8e6b42eeb8f1d668d50)), the other three together in one transaction ([`9fac69cc…`](https://stellar.expert/explorer/testnet/tx/9fac69cc69df08682105ed3f8acb29040afbb8fd28ebc1c33684f3b9bea4a9ce)). The USDC part, which needs the wallet to sign a trustline, was not part of this test.
+- **`remove_maker`** by the market's admin on `CAGN5OZR…Z2CG`, our own test of 26 December ([`a2a0d4b9…`](https://stellar.expert/explorer/testnet/tx/a2a0d4b9f937d9c2a6af98be8016aa8485f89c917c9b23c363ca7139fd61c684), 15:13:40 UTC). It no longer quotes and can't join again. Its 100 USDC bond went back to its vault, 150 test USDC that only its owner can withdraw. The maker of the builder's brother, `CAXOAZFR…XZPJ`, is untouched and live.
+- **Makers left:** Reference, Mistral, Sirocco, mm-open, one hosted maker of ours (`CCPZPIWP…5YP2`) and the brother's.
 
 ## Play: the whole product, one button per step (2026-12-27)
 `#play` (`app/src/play.ts`, `app/src/pages/play.ts`). Eight steps on a throwaway test account, or on the account already connected; *Play it all for me* runs them in a row (about 1 min 40). **Online** since 27 December, 14:02 UTC (`b2a1a42`), and played there to the end.
@@ -8,7 +14,7 @@ _Last update: 2026-12-27 14:10 UTC. Deadline: 2026-12-29 20:00 UTC._
 - **A step that fails** says why, stops the automatic run, and can be tried again or skipped. The game survives a reload (session storage).
 - **Fixed the same day, after Wiliams tried it on his iPhone:** Play used the account already connected, which had 5 XLM left where step 3 locks 10. It now always plays on its own throwaway account. An error of the token contract (`#10`) is said in words.
 - **"Importing a module script failed"** (a friend, on his phone): a deploy had replaced the files of the page he had open. The site now fetches those files ahead, and takes the new version by itself when one is missing.
-- **Two visitors at the same second:** the faucet's transactions carried the same sequence number, and all but one timed out (3 of 4 in our test). `gateway/src/batch.ts` groups them in one transaction (8 accounts in 4 s). **Not deployed yet: it needs a gateway roll.** Until then the site asks again by itself.
+- **Two visitors at the same second:** the faucet's transactions carried the same sequence number, and all but one timed out (3 of 4 in our test). `gateway/src/batch.ts` groups them in one transaction (8 accounts in 4 s). **Deployed on `6080543`** (gateway, 27 December, 15:17 UTC).
 - **Checked** with WebKit (Safari's engine) at iPhone size: two games in a row; with a passkey account connected: one game, no signature asked.
 - **Home, on the way:** the headline went under the menu on laptops 720 to 768 px high, and the parasol covered the text around 1,024 px wide. Both fixed.
 
