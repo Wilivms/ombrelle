@@ -46,6 +46,7 @@ for (const [name, wasm] of [
   ["policy_transfer_to", "policy_transfer_to_wasm"],
   ["policy_loan_guard", "policy_loan_guard_wasm"],
   ["loan_oracle", "loan_oracle_wasm"],
+  ["mldsa_verifier", "mldsa_verifier_wasm"],
 ]) {
   const { entries } = await server.getLedgerEntries(new Contract(deployed[name]).getFootprint());
   const runs = !!entries[0]?.val.toXDR("hex").includes(deployed[wasm]);

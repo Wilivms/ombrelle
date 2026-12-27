@@ -1,0 +1,17 @@
+{
+  "at": "2026-12-27T12:39:26.410Z",
+  "account": "CBLF2GMGMXSDIYPUJ5W2TCIE6I3HBX4LHGXDTYHUQM2NSWFZLWDC4PYR",
+  "verifier": "CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB",
+  "txs": {
+    "fund": "346ac5519c96e122c2ef8c867bb73a4a4ced26a9935d3829eeb1789ee9755925",
+    "passkey_alone_before": "c6259f7c4a96dd2a939ad4610884689d42649b3e0d8317a90d2cad836f266baa",
+    "add_quantum_key": "82e2d7f12d1ee9ddb828725038833eb32d7d861d2a5b7dd614ae7ea32ef8f309",
+    "both_keys": "b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f",
+    "passkey_alone_after": "157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8"
+  },
+  "refused": {
+    "the passkey alone": "account #3002",
+    "the passkey and somebody else's quantum-safe key": "account #3002",
+    "the passkey alone, to remove the quantum-safe key": "account #3002"
+  }
+}

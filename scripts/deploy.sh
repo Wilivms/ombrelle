@@ -149,6 +149,18 @@ for p in market_limits transfer_to loan_guard; do
   save "policy_${p}_wasm" "$hash"
 done
 
+# the quantum-safe key's verifier (docs/quantum.md): stateless and immutable, like the policies
+hash=$(stellar contract upload --network "$NETWORK" --source "$ADMIN" --wasm "$WASM_DIR/mldsa_verifier.wasm" 2>/dev/null | tail -1)
+id=$(state mldsa_verifier)
+if [ -n "$id" ] && [ "$(state mldsa_verifier_wasm)" = "$hash" ] && stellar contract info interface --network "$NETWORK" --id "$id" >/dev/null 2>&1; then
+  log "mldsa_verifier: up to date ($id)"
+else
+  id=$(stellar contract deploy --network "$NETWORK" --source "$ADMIN" --wasm-hash "$hash" | tail -1)
+  log "mldsa_verifier: deployed $id"
+fi
+save mldsa_verifier "$id"
+save mldsa_verifier_wasm "$hash"
+
 log "market: register maker $MM_ADDR (reference)"
 inv "$ADMIN" "$MARKET" register_maker --maker "$MM_ADDR" --pubkey "$SIGNER_HEX" >/dev/null
 # every other maker in deployments/makers.json whose keys are on this machine;

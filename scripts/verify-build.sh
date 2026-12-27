@@ -54,5 +54,6 @@ policy_market_limits_wasm contracts/ombrelle_policy/target/wasm32v1-none/release
 policy_transfer_to_wasm contracts/ombrelle_policy/target/wasm32v1-none/release/transfer_to_policy.wasm
 policy_loan_guard_wasm contracts/ombrelle_policy/target/wasm32v1-none/release/loan_guard_policy.wasm
 loan_oracle_wasm target/wasm32v1-none/release/loan_oracle.wasm
+mldsa_verifier_wasm target/wasm32v1-none/release/mldsa_verifier.wasm
 LIST
 exit $bad

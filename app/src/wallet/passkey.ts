@@ -1,11 +1,43 @@
 /** Passkey smart account (Smart Account Kit): no seed phrase, no fees. Every write goes through the gateway's relay. */
 import { Address, StrKey, xdr } from "@stellar/stellar-sdk";
+import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { IndexedDBStorage, SmartAccountKit } from "smart-account-kit";
 import { post, submit } from "../api.ts";
 import { CONTRACTS, GATEWAY, PASSPHRASE, RPC_URL, SMART_ACCOUNT } from "../config.ts";
-import { address as addr, authFor, i128, invocation, landed, latestLedger, u32, u64 } from "./chain.ts";
+import { address as addr, authFor, i128, invocation, landed, latestLedger, read, u32, u64 } from "./chain.ts";
+import { addSignature, keyFrom, PRF_INPUT, same, signerFor, type SecondKey } from "./quantum.ts";
 import { GUARD } from "../loan.ts";
 import type { AgentDraft, AgentLimits, AgentWallet, GuardTerms, Prepared, Progress, TransferLimits } from "./types.ts";
+
+/** Set while a second key is needed: the next touch of the passkey also gives the secret behind it. */
+let wantsSecret = false;
+/** The last thing the passkey signed, and that secret. Used once, right after. */
+let touched: { challenge: Uint8Array; secret?: Uint8Array } | undefined;
+const fromBase64Url = (s: string) => Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
+
+/** Every new passkey is asked to be able to give that secret: many can't start later. */
+const newPasskey: typeof startRegistration = (options) =>
+  startRegistration({
+    ...options,
+    optionsJSON: { ...options.optionsJSON, extensions: { ...options.optionsJSON.extensions, prf: {} } as object },
+  });
+
+const askPasskey: typeof startAuthentication = async (options) => {
+  touched = undefined;
+  if (!wantsSecret) return startAuthentication(options);
+  const extensions = { ...options.optionsJSON.extensions, prf: { eval: { first: PRF_INPUT } } } as object;
+  const answer = await startAuthentication({ ...options, optionsJSON: { ...options.optionsJSON, extensions } });
+  const results = answer.clientExtensionResults as { prf?: { results?: { first?: BufferSource } } };
+  const first = results.prf?.results?.first;
+  touched = {
+    challenge: fromBase64Url(options.optionsJSON.challenge),
+    secret:
+      first &&
+      (ArrayBuffer.isView(first) ? new Uint8Array(first.buffer, first.byteOffset, first.byteLength) : new Uint8Array(first)),
+  };
+  delete results.prf; // the kit has no use for the secret, and must not store it
+  return answer;
+};
 
 const kit = new SmartAccountKit({
   rpcUrl: RPC_URL,
@@ -16,6 +48,7 @@ const kit = new SmartAccountKit({
   rpName: "Ombrelle",
   relayerUrl: `${GATEWAY}/api/relay`,
   storage: new IndexedDBStorage(),
+  webAuthn: { startRegistration: newPasskey, startAuthentication: askPasskey },
 });
 // The kit's own client adds X-Client-* headers, which the gateway's CORS policy doesn't allow. Same request, without them.
 if (kit.relayer)
@@ -75,8 +108,99 @@ function wallet(address: string): AgentWallet {
     },
     installRules: (draft, progress) => installRules(address, draft, progress),
     removeRule: (rule) => ownerCall(address, "remove_context_rule", [u32(rule)]).then((r) => r.hash),
-    disconnect: () => kit.disconnect(),
+    hasSecondKey: async () => !!(await secondKeyOf(address)),
+    addSecondKey: (progress) => addSecondKey(address, progress),
+    removeSecondKey: async (progress) => {
+      const key = await secondKeyOf(address);
+      if (!key) throw new Error("This account has no second key.");
+      progress("Waiting for your passkey");
+      const { hash } = await ownerCall(address, "remove_signer", [u32(OWNER_RULE), u32(key.signer)]);
+      second = undefined;
+      return hash;
+    },
+    disconnect: () => {
+      second = undefined;
+      return kit.disconnect();
+    },
   };
+}
+
+// ------------------------------------------------------------------ the second key (quantum.ts)
+/** The second key the account asks for, read from its owner's rule. Once found it is kept: signing must not wait for it twice. */
+let second: { account: string; id: Uint8Array; signer: number } | undefined;
+async function secondKeyOf(account: string) {
+  if (second?.account === account) return second;
+  const rule = await read(account, "get_context_rule", [u32(OWNER_RULE)]);
+  const at = rule.signers.findIndex((s: unknown[]) => s[0] === "External" && s[1] === CONTRACTS.mldsaVerifier);
+  second = at < 0 ? undefined : { account, id: new Uint8Array(rule.signers[at][2]), signer: Number(rule.signer_ids[at]) };
+  return second;
+}
+
+const NO_SECRET =
+  "This passkey can't make a second key in this browser. A new account can, with a passkey saved in iCloud Keychain or Google Password Manager. Nothing was changed.";
+/** The key behind the passkey's last touch. */
+async function touchedKey(): Promise<{ key: SecondKey; challenge: Uint8Array }> {
+  const t = touched;
+  touched = undefined;
+  if (!t?.secret) throw new Error(NO_SECRET);
+  return { key: await keyFrom(t.secret), challenge: t.challenge };
+}
+
+/** Have the passkey sign, and add the second signature when the account asks for one. What the passkey signs is the digest both must sign. */
+async function withSecondKey(
+  account: string,
+  passkeySigns: () => Promise<xdr.SorobanAuthorizationEntry>,
+): Promise<xdr.SorobanAuthorizationEntry> {
+  const wanted = await secondKeyOf(account);
+  if (!wanted) return passkeySigns();
+  wantsSecret = true;
+  try {
+    const entry = await passkeySigns();
+    const { key, challenge } = await touchedKey();
+    if (!same(key.id, wanted.id)) throw new Error("This passkey doesn't give the second key this account asks for.");
+    const credentials = (entry as any).credentials.address ?? (entry as any).credentials.addressV2;
+    credentials.signature = addSignature(credentials.signature, signerFor(CONTRACTS.mldsaVerifier, key.id), key.sign(challenge));
+    return entry;
+  } finally {
+    wantsSecret = false;
+  }
+}
+
+/**
+ * Two touches. The first makes the key and has the live verifier check a signature from it; the second signs the change, and must
+ * give the same key again. Only then is it sent: from there on the account refuses anything without both signatures.
+ */
+async function addSecondKey(account: string, progress: Progress): Promise<string> {
+  if (await secondKeyOf(account)) throw new Error("This account already has its second key.");
+  wantsSecret = true;
+  try {
+    progress("Touch 1 of 2: making the key");
+    await askPasskey({
+      optionsJSON: {
+        challenge: btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(32))))
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_")
+          .replace(/=/g, ""),
+        rpId: location.hostname,
+        userVerification: "required",
+        allowCredentials: [{ id: kit.credentialId!, type: "public-key" }],
+      },
+    });
+    const { key, challenge } = await touchedKey();
+    progress("Checking it on Stellar");
+    const bytes = (b: Uint8Array) => xdr.ScVal.scvBytes(b as Uint8Array<ArrayBuffer>);
+    await read(CONTRACTS.mldsaVerifier, "verify", [bytes(challenge), bytes(key.id), bytes(key.sign(challenge))]);
+    progress("Touch 2 of 2: adding it to your account");
+    const signer = signerFor(CONTRACTS.mldsaVerifier, key.id);
+    const { hash } = await ownerCall(account, "add_signer", [u32(OWNER_RULE), signer], async () => {
+      if (!same((await touchedKey()).key.id, key.id))
+        throw new Error("The passkey gave two different keys. Nothing was changed.");
+      progress("Settling on Stellar");
+    });
+    return hash;
+  } finally {
+    wantsSecret = false;
+  }
 }
 
 /** Sign the entries that act for this account: one rule id per authorised call, all under the owner's rule. */
@@ -89,10 +213,14 @@ async function sign(p: Prepared, address: string): Promise<Pick<Prepared, "func"
     const ours = credentials && Address.fromScAddress(credentials.address).toString() === address;
     auth.push(
       ours
-        ? await kit.signAuthEntry(entry, {
-            contextRuleIds: Array(calls(e.rootInvocation)).fill(OWNER_RULE),
-            expiration: p.latest_ledger + 60,
-          })
+        ? (
+            await withSecondKey(address, () =>
+              kit.signAuthEntry(e as xdr.SorobanAuthorizationEntry, {
+                contextRuleIds: Array(calls(e.rootInvocation)).fill(OWNER_RULE),
+                expiration: p.latest_ledger + 60,
+              }),
+            )
+          ).toXDR("base64")
         : entry,
     );
   }
@@ -105,7 +233,7 @@ const relay = async (signed: Pick<Prepared, "func" | "auth">) => landed(await su
  * passkey signs exactly this call. The kit normally takes an AssembledTransaction, but the SDK can't assemble one at
  * testnet's current rent (the fee overflows a uint32), so this hands it the same three things without the fee.
  */
-async function ownerCall(account: string, fn: string, args: xdr.ScVal[]) {
+async function ownerCall(account: string, fn: string, args: xdr.ScVal[], beforeSending?: () => Promise<void>) {
   const func = invocation(account, fn, args);
   const prepared = await authFor(func);
   const auth = prepared.auth.map((a) => xdr.SorobanAuthorizationEntry.fromXDR(a, "base64"));
@@ -117,13 +245,14 @@ async function ownerCall(account: string, fn: string, args: xdr.ScVal[]) {
     }: {
       authorizeEntry: (e: xdr.SorobanAuthorizationEntry) => Promise<xdr.SorobanAuthorizationEntry>;
     }) {
-      for (const i of auth.keys()) auth[i] = await authorizeEntry(auth[i]);
+      for (const i of auth.keys()) auth[i] = await withSecondKey(account, () => authorizeEntry(auth[i]));
     },
   };
   await kit.signAdmin(call as unknown as Parameters<typeof kit.signAdmin>[0], {
     expiration: prepared.latest_ledger + 60,
     resolveContextRuleIds: async () => [OWNER_RULE],
   });
+  await beforeSending?.();
   return relay({ func: prepared.func, auth: auth.map((a) => a.toXDR("base64")) });
 }
 

@@ -1,8 +1,9 @@
 /** Connect dialog and account panel. */
-import { contractUrl } from "../config.ts";
+import { contractUrl, REPO } from "../config.ts";
 import { esc, num, short, usd } from "../format.ts";
 import { $, link } from "../ui.ts";
 import { connect, disconnect, fund, onSession, session, type Method } from "../wallet/session.ts";
+import { hasAgent } from "../wallet/types.ts";
 import { readable } from "./trade.ts";
 
 const dialog = () => $<HTMLDialogElement>("#dlg");
@@ -45,7 +46,21 @@ function drawAccount(error?: string, note?: string) {
   $("#dlgBody").innerHTML =
     `<h3 id="dt" style="font-size:23px">Your account</h3><p class="addr mute" style="margin:8px 0 14px">${link(contractUrl(w.address), w.address)}</p>
 <dl class="kv"><div><dt>USDC</dt><dd>${b ? usd(b.USDC) : "…"}</dd></div><div><dt>XLM</dt><dd>${b ? num(b.XLM) : "…"}</dd></div><div><dt>Network fees</dt><dd>paid for you</dd></div></dl>${failure(error)}${note ? `<p class="mute" role="status" style="margin-bottom:12px">${esc(note)}</p>` : ""}
-<button class="btn" data-do="fund">Get test funds</button><button class="btn ghost" data-do="disconnect">Disconnect</button>${quiet("close", "Close")}`;
+<div id="second"></div><button class="btn" data-do="fund">Get test funds</button><button class="btn ghost" data-do="disconnect">Disconnect</button>${quiet("close", "Close")}`;
+  void drawSecondKey();
+}
+
+const QUANTUM = `${REPO}/blob/main/docs/quantum.md`;
+/** The quantum-safe key: only a passkey account can ask for two signatures. */
+async function drawSecondKey() {
+  const w = session.wallet;
+  if (!hasAgent(w)) return;
+  const on = await w.hasSecondKey().catch(() => null);
+  const box = document.querySelector("#second");
+  if (!box || on === null || session.wallet !== w) return;
+  box.innerHTML = on
+    ? `<p class="qk on"><b>Quantum-safe key on</b><span>Every signature of yours now needs two. ${link(QUANTUM, "What it covers")}</span><button class="lnk" data-do="unsecond">Remove it</button></p>`
+    : `<p class="qk"><b>Quantum-safe key</b><span>A second signature that a quantum computer shouldn't be able to forge, from the same touch. ${link(QUANTUM, "How")}</span><button class="lnk" data-do="second">Add it</button></p>`;
 }
 
 function drawProgress(title: string) {
@@ -120,6 +135,18 @@ export function mountWallet() {
         (p) => fund(p),
         (text) => drawAccount(text),
         () => drawAccount(undefined, "Your test funds arrived."),
+      );
+    const w = session.wallet;
+    if ((action === "second" || action === "unsecond") && hasAgent(w))
+      void run(
+        action === "second" ? "Adding your quantum-safe key" : "Removing your quantum-safe key",
+        async (p) => void (action === "second" ? await w.addSecondKey(p) : await w.removeSecondKey(p)),
+        (text) => drawAccount(text),
+        () =>
+          drawAccount(
+            undefined,
+            action === "second" ? "Your account now asks for both signatures." : "Your passkey signs alone again.",
+          ),
       );
     if (action === "disconnect") void disconnect().then(() => d.close());
   };

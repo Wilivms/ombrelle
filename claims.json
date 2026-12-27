@@ -352,6 +352,35 @@
       ]
     },
     {
+      "id": "quantum",
+      "criterion": "Innovation",
+      "claim": "A passkey account can add a second key made to resist quantum computers (ML-DSA-65, new in Protocol 30). It then refuses anything its owner signs with the passkey alone. One touch gives both signatures.",
+      "limit": "It protects what the owner signs. The agent's key, the makers' quotes and the network's own signatures are still Ed25519. No quantum computer can forge them today. Other Stellar wallets offer ML-DSA accounts too.",
+      "see": [
+        "docs/quantum.md",
+        "contracts/mldsa_verifier/src/lib.rs",
+        "app/src/wallet/quantum.ts",
+        "deployments/testnet-quantum.json"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8",
+          "successful": false
+        },
+        {
+          "type": "code",
+          "contract": "CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB",
+          "sha256": "3aa6e7b326e95fb9387944dddda8037386533f5f5fb2b15657cc196e7d3969ab"
+        }
+      ]
+    },
+    {
       "id": "loan-replay",
       "criterion": "Market fit",
       "claim": "On XLM's real prices since 2019, 278 of 2,722 two-week loans were liquidated alone and 16 with the put and the guard, for 3.9 % of the debt. The same money repaid on day one would have left 181.",
@@ -442,7 +471,7 @@
     {
       "id": "tests",
       "criterion": "Code quality",
-      "claim": "626 automated tests run on every push, and the live site is checked once a day.",
+      "claim": "634 automated tests run on every push, and the live site is checked once a day.",
       "see": [
         ".github/workflows/tests.yml",
         "https://github.com/Wilivms/ombrelle/actions"

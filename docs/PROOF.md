@@ -142,6 +142,17 @@ Anyone can join as a maker with a 100 USDC bond. The first self-registered maker
 | Market + guard upgraded in place: option tokens, no call pays a code/instance TTL bump | [`3a812c05…`](https://stellar.expert/explorer/testnet/tx/3a812c054552ae027b3fc6dccbd6f88ec7ab18706a3467269dcdc49fe93d92f0) |
 | Keeper `ExtendFootprintTTL` step on the market code (fee-bumped, rent paid by the keeper) | [`956c3662…`](https://stellar.expert/explorer/testnet/tx/956c366276aa4792e749548b7e2d88996a6f210db5b067a59eb95b4166f2f936) |
 
+## The quantum-safe key (27 December 2026)
+Account `CBLF2GMG…4PYR`, a software passkey, `scripts/quantum-demo.ts`. [What it covers](quantum.md).
+
+| What | Transaction |
+|---|---|
+| Before: the passkey alone sends 1 XLM | [`c6259f7c…`](https://stellar.expert/explorer/testnet/tx/c6259f7c4a96dd2a939ad4610884689d42649b3e0d8317a90d2cad836f266baa) |
+| The second key is added to the owner's rule | [`82e2d7f1…`](https://stellar.expert/explorer/testnet/tx/82e2d7f12d1ee9ddb828725038833eb32d7d861d2a5b7dd614ae7ea32ef8f309) |
+| Both keys send 1 XLM | [`b5e3a68f…`](https://stellar.expert/explorer/testnet/tx/b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f) |
+| The passkey alone tries the same: refused (FAILED on purpose) | [`157c4698…`](https://stellar.expert/explorer/testnet/tx/157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8) |
+| On the site, with both keys: a put bought by an account that has the second key | [`845e283f…`](https://stellar.expert/explorer/testnet/tx/845e283f58cd3b642b6b6ae9185df9d52feec13d18b15233a9a132730d65ea7f) |
+
 ## Payouts to muxed contract addresses
 Custodial smart accounts receive each client's payout like a normal client deposit (`W…:id`), with no Ombrelle-specific code.
 

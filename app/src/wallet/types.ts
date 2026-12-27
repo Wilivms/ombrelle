@@ -33,6 +33,10 @@ export interface AgentWallet extends Wallet {
   call(func: xdr.HostFunction, progress: Progress): Promise<string>;
   installRules(draft: AgentDraft, progress: Progress): Promise<{ rules: Policy["rules"]; txs: string[] }>;
   removeRule(rule: number): Promise<string>;
+  /** a second, quantum-safe key that must sign everything the owner signs (docs/quantum.md) */
+  hasSecondKey(): Promise<boolean>;
+  addSecondKey(progress: Progress): Promise<string>;
+  removeSecondKey(progress: Progress): Promise<string>;
 }
 export const hasAgent = (w: Wallet | null): w is AgentWallet => w?.kind === "passkey";
 

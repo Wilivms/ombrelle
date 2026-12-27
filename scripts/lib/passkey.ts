@@ -2,6 +2,7 @@
 // client data), checked on-chain by the same verifier as a browser's passkey. Only the fingerprint prompt is missing.
 import { createHash, generateKeyPairSync, randomBytes, sign as ecdsa, type KeyObject } from "node:crypto";
 import { spawnSync } from "node:child_process";
+import { ml_dsa65 } from "@noble/post-quantum/ml-dsa.js";
 import { Address, authorizeEntry, Networks, xdr } from "@stellar/stellar-sdk";
 import { authDigest, entryAddress, SAK, struct, toEntry } from "../../shared/src/smartaccount.ts";
 
@@ -9,6 +10,23 @@ const N = BigInt("0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc63
 const RP = "ombrelle.vercel.app";
 const sha = (b: Buffer | string) => createHash("sha256").update(b).digest();
 const vec = (xs: xdr.ScVal[]) => xdr.ScVal.scvVec(xs);
+
+/** A second, quantum-safe key as the site makes it (app/src/wallet/quantum.ts), from a random seed instead of a passkey. */
+export class SecondKey {
+  private key = ml_dsa65.keygen(randomBytes(32));
+  private verifier: string;
+  /** `verifier`: contracts/mldsa_verifier */
+  constructor(verifier: string) {
+    this.verifier = verifier;
+  }
+  get signer(): xdr.ScVal {
+    return vec([xdr.ScVal.scvSymbol("External"), new Address(this.verifier).toScVal(), xdr.ScVal.scvBytes(sha(Buffer.from(this.key.publicKey)))]);
+  }
+  sign(digest: Buffer): xdr.ScVal {
+    const signature = ml_dsa65.sign(digest, this.key.secretKey, { context: Buffer.from("ombrelle/mldsa65/v1"), extraEntropy: false });
+    return xdr.ScVal.scvBytes(Buffer.concat([this.key.publicKey, signature]));
+  }
+}
 
 export class Passkey {
   private key: KeyObject;
@@ -35,21 +53,21 @@ export class Passkey {
     if (r.status !== 0) throw new Error(`deploy failed: ${r.stderr.slice(-300)}`);
     return r.stdout.trim().split("\n").at(-1)!;
   }
-  /** Sign the entries that act for `account`, under the owner's own rule (id 0) for every call they cover. */
-  async sign(auth: string[], account: string, validUntil: number): Promise<string[]> {
+  /** Sign the entries that act for `account`, under the owner's own rule (id 0) for every call they cover, with `second` too if given. */
+  async sign(auth: string[], account: string, validUntil: number, second?: SecondKey): Promise<string[]> {
     const signer = vec([xdr.ScVal.scvSymbol("External"), new Address(SAK.webauthnVerifier).toScVal(), xdr.ScVal.scvBytes(this.keyData)]);
     const calls = (i: any): number => 1 + i.subInvocations.reduce((n: number, s: any) => n + calls(s), 0);
     return Promise.all(auth.map(async (b64) => {
       const entry = toEntry(b64);
       if (entryAddress(entry) !== account) return b64;
       const rules = Array(calls((entry as any).rootInvocation)).fill(0) as number[];
-      const signed = await authorizeEntry(entry, async (_: unknown, payload: Uint8Array) => ({
-        signatureScVal: struct({
-          signers: xdr.ScVal.scvMap([new xdr.ScMapEntry({ key: signer, val: xdr.ScVal.scvBytes(this.assertion(authDigest(account, Buffer.from(payload), rules)).toXDR()) })]),
-          context_rule_ids: vec(rules.map((r) => xdr.ScVal.scvU32(r))),
-        }),
-        address: account,
-      }), validUntil, Networks.TESTNET, account);
+      const signed = await authorizeEntry(entry, async (_: unknown, payload: Uint8Array) => {
+        const digest = authDigest(account, Buffer.from(payload), rules);
+        const signatures = [new xdr.ScMapEntry({ key: signer, val: xdr.ScVal.scvBytes(this.assertion(digest).toXDR()) })];
+        if (second) signatures.push(new xdr.ScMapEntry({ key: second.signer, val: second.sign(digest) }));
+        signatures.sort((a, b) => Buffer.compare(a.key.toXDR(), b.key.toXDR())); // as Soroban sorts a map
+        return { signatureScVal: struct({ signers: xdr.ScVal.scvMap(signatures), context_rule_ids: vec(rules.map((r) => xdr.ScVal.scvU32(r))) }), address: account };
+      }, validUntil, Networks.TESTNET, account);
       return signed.toXDR("base64");
     }));
   }

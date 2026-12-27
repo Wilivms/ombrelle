@@ -11,6 +11,7 @@ export const CONTRACTS = {
   loanGuard: deployment.policy_loan_guard,
   loanPool: deployment.loan_pool,
   loanOracle: deployment.loan_oracle,
+  mldsaVerifier: deployment.mldsa_verifier,
   usdc: deployment.usdc,
   xlm: deployment.xlm,
 };

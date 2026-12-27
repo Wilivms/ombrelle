@@ -2,6 +2,12 @@
 
 _Last update: 2026-12-27 10:45 UTC. Deadline: 2026-12-29 20:00 UTC._
 
+## A quantum-safe key for passkey accounts (2026-12-27)
+[quantum.md](quantum.md), DECISIONS E36. New contract `mldsa_verifier` `CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB`, code and instance paid to 15 March 2027. The site only: no service and no other contract changed.
+- **Checked against testnet with a virtual passkey that supports PRF:** key added, page reloaded, a put bought, agent rules signed, a loan opened, guarded and repaid, a hosted maker opened and closed, key removed. With a passkey without PRF: a clear message, nothing changed, the account still trades.
+- **Not checked:** a physical Touch ID or Face ID.
+- After a testnet reset, `scripts/deploy.sh` deploys it too.
+
 ## Computer version, simplified (2026-12-27)
 - **Trade:** dates and strikes first, then the ticket, with the payoff chart under it: all three on one screen. The option on the ticket is in the address (`#trade/XLM/protect/<expiry>/<strike>/<size>`), so a reload, the back button or a shared link finds it.
 - **Home:** the four things one can do come right after the quick quote, and replace the separate section on loans. *Live strikes* and *Updated* are gone from the strip.

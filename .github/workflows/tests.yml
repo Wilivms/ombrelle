@@ -96,4 +96,5 @@ jobs:
             contracts/ombrelle_policy/target/wasm32v1-none/release/transfer_to_policy.wasm
             contracts/ombrelle_policy/target/wasm32v1-none/release/loan_guard_policy.wasm
             target/wasm32v1-none/release/loan_oracle.wasm
+            target/wasm32v1-none/release/mldsa_verifier.wasm
 

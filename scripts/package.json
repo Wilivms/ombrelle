@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Testnet operations: funding, signing quotes, filling, settlement",
   "dependencies": {
+    "@noble/post-quantum": "0.8.1",
     "@stellar/stellar-sdk": "17.5.0"
   },
   "scripts": {

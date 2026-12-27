@@ -2728,3 +2728,39 @@ nav .ic {
     gap: 20px;
   }
 }
+
+/* ------------------------------------------------------------------ account: the second key */
+.qk {
+  display: grid;
+  gap: 2px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--wash);
+  font-size: 15px;
+}
+.qk span {
+  color: var(--mute);
+}
+.qk b {
+  font-weight: 600;
+}
+.qk.on b::before {
+  content: "";
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  margin-right: 8px;
+  border-radius: 50%;
+  background: var(--ok);
+}
+.lnk {
+  justify-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

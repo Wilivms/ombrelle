@@ -77,6 +77,10 @@
     {
       "id": "our full check of the live site, 26 Dec 2026",
       "address": "GCK5P7TG7LZUHC3PJ463ZSFAXQ5G54PP424VMNUECI2OVIAOLVQKOAUO"
+    },
+    {
+      "id": "our check of the quantum-safe key, 27 Dec 2026",
+      "address": "CDF25SSO7ZC7HJIFYQMUZ33OT5E2QQO5MIWVGXFYTQ3H72SKWOYIEROO"
     }
   ],
   "test_takers": [
@@ -335,6 +339,18 @@
     {
       "id": "our check of the simplified computer version on the live site, 27 Dec 2026",
       "address": "CCM6WIFTY3P7EWOQZ4T53NYINB5OEGODRKYTIGBUIBTWE3LLLBHAI7VJ"
+    },
+    {
+      "id": "our check of the quantum-safe key, 27 Dec 2026",
+      "address": "CCHCQNONVOVIZF6YMXQVQGYWCYLRK52VFOHUKT7HGHG2HAWQYGSIDUKJ"
+    },
+    {
+      "id": "our check of the quantum-safe key, 27 Dec 2026",
+      "address": "CBP7YMCK6KDJ6XTZQLX6GSV2QKBQ7HFD3JA3TRDSLCT7PSEXVHE43GST"
+    },
+    {
+      "id": "our check of the quantum-safe key, 27 Dec 2026",
+      "address": "CDF25SSO7ZC7HJIFYQMUZ33OT5E2QQO5MIWVGXFYTQ3H72SKWOYIEROO"
     }
   ]
 }

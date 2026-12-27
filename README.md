@@ -52,6 +52,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **Your own market maker** | *Maker* | Keep the sentence, press *Write the rules*, compare its prices with ours, then *Sign and start* (two signatures) | Your maker answers price requests. *Close and withdraw* gives your money back |
 | **Try to cheat it** (no account) | Home, *Try to cheat it* | Halve a maker's price, reuse an old quote, settle too early, overspend as the agent | The live contracts refuse, in their own words |
 | **Oracle guard** | Home, *The last fixings* | Pick a past expiry | The price each oracle gave, and the one used |
+| **Quantum-safe key** (passkey accounts) | Your balance, top right | Press *Add it* | Every signature of yours now needs two keys, with the same touch. *Remove it* goes back |
 | **Check us** (no account) | *Ledger*, *Check us* | Press *Run the checks* | Contract code, collateral, last settlements and a refused trade, read from Stellar by your browser |
 | **Public ledger** | *Ledger* | Open any proof | Every trade, and what the makers earned |
 
@@ -71,7 +72,7 @@ The deployed contracts are built and signed by GitHub: `gh attestation verify <f
 | Criterion | Where to look |
 |---|---|
 | **Working product** (30) | [The live site](https://ombrelle.vercel.app) · [service status](https://merry-measured-bulldog.eur-1.aiven.app/api/status) · [every settlement and its oracle sources](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements) · [proof on testnet](#proof-on-testnet) |
-| **Innovation** (25) | [A put that repays a loan](docs/loan-guard.md) · [what is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
+| **Innovation** (25) | [A put that repays a loan](docs/loan-guard.md) · [what is different here](#what-is-different-here) · [agent limits enforced on-chain](#the-agent-can-only-do-what-you-signed) · [oracle guard](#the-oracle-guard) · [a quantum-safe key](docs/quantum.md) · [Protocol 30 payouts](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses) |
 | **Market fit** (25) | [Who it is for](#who-it-is-for) · [who borrows against XLM, read on mainnet](docs/blend-xlm.md) · [2,722 loans replayed](docs/replay-loans.md) · [seven years of XLM replayed](docs/replay.md) · [measured XLM held by exchanges](docs/market-data.md) · [pricing against what really happened](docs/calibration.md) · [what the first testers did, and what we changed](docs/users.md) |
 | **Code quality** (20) | [Tests](#tests) · [cost of each operation](docs/costs.md) · [security review and fixes](SECURITY.md) · [architecture](docs/architecture.md) · [every decision and its alternatives](docs/DECISIONS.md) |
 
@@ -121,6 +122,7 @@ Options on XLM already exist on Stellar testnet, and we are not the first. This 
 | New this year | What it does here |
 |---|---|
 | **Protocol 30, muxed contract addresses** ([CAP-84](https://stellar.org/blog/developers/bell-protocol-30-upgrade-guide), mainnet on 23 November) | A custodian's smart account receives each client's payout on its own `W…:id` address ([details](#built-on-bell-protocol-30-payouts-to-muxed-contract-addresses)) |
+| **Protocol 30, ML-DSA signatures** ([CAP-87](https://developers.stellar.org/docs/build/quantum-readiness)) | A passkey account can add a second key made to resist quantum computers, signed with the same touch ([what it covers](docs/quantum.md)) |
 | **Chainlink on Stellar** ([14 October](https://stellar.org/blog/foundation-news)) and **RedStone** ([March](https://www.crowdfundinsider.com/2026/03/265236-redstone-launches-stellar-network-oracle-infrastructure/)) | Two of the independent sources behind every settlement price |
 | **Smart accounts with policies** (OpenZeppelin 0.8.0, Smart Account Kit) | The agent's limits live in the user's account, not in our server |
 
@@ -212,6 +214,7 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | TransferToPolicy (rules B/C) | [`CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) |
 | makers (registered on-chain, own vaults) | Reference `GBXDBMMA…7XGA` · Mistral `GCXNGYEW…AHPC` · Sirocco `GASWUNBC…H226` · maker-min `GBPKSCWD…DKOF` (all operated by us, see `deployments/makers.json`) · self-registered: maker-min `GANRSEU6…7QF5` (ours, hosted on Aiven, joined [`cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb)) |
 | LoanGuardPolicy | [`CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) |
+| ML-DSA verifier (quantum-safe key) | [`CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB`](https://stellar.expert/explorer/testnet/contract/CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB) |
 | Blend v2.1 pool for the loans (Blend's code, opened by us) | [`CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN`](https://stellar.expert/explorer/testnet/contract/CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN) |
 | custodian demo smart account (CAP-84) | [`CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3`](https://stellar.expert/explorer/testnet/contract/CCV2UGVIFVAYLK6HC2LELLREZGLMMOVCVSXWB267HY5BBACW6ORDJVH3) |
 | demo user smart account | [`CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD`](https://stellar.expert/explorer/testnet/contract/CCACJR3B67DZZAPRMCI6ZHH375QXUREQV2AHFR25PALXJ4RWF5XJHKYD) |
@@ -232,6 +235,8 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | The same loan without a put, once XLM had slipped 0.05 %: 241 of its 800 XLM are sold | [`f5ebe70b…`](https://stellar.expert/explorer/testnet/tx/f5ebe70baaae2832edda725645c0e06b5232964ee2487b59409c24eed0f08352) |
 | **At expiry, unattended.** The hosted agent repays a fourth loan with the 3.51 USDC its put paid out, 80 seconds after the settlement | [`5aba4f2f…`](https://stellar.expert/explorer/testnet/tx/5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb) |
 | **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) |
+| **Quantum-safe key**: an account that asks for both keys accepts a transfer signed by both… | [`b5e3a68f…`](https://stellar.expert/explorer/testnet/tx/b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f) |
+| …and refuses the same one signed by the passkey alone (FAILED tx) | [`157c4698…`](https://stellar.expert/explorer/testnet/tx/157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8) |
 | Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
 | A maker that registered by itself (ours) wins a request on the live site: 1,000 XLM put for 1.51 USDC | [`7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) |
@@ -292,15 +297,15 @@ node scripts/loan-demo.ts open mine 800 1.05 7     # a loan on testnet, its put 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-626 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, and the day's options are settled.
+634 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, and the day's options are settled.
 
 | Suite | Command | Tests |
 |---|---|---:|
-| `market`, `oracle_guard`, `loan_oracle`, shared types | `cargo test` | 161 |
+| `market`, `oracle_guard`, `loan_oracle`, `mldsa_verifier`, shared types | `cargo test` | 166 |
 | Smart-account limits, loan guard | `cd contracts/ombrelle_policy && cargo test` | 27 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
 | RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 256 |
-| Front: option logic, positions, loans, maker page, calendar | `cd app && npm install && npm test` | 32 |
+| Front: option logic, positions, loans, maker page, calendar, second key | `cd app && npm install && npm test` | 35 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 144 |
 
 - **In a real browser**, on every push: each page on a computer and a phone, with live data, for script errors, overflow and accessibility ([`browser.check.ts`](app/test/browser.check.ts)).
@@ -341,6 +346,7 @@ contracts/oracle_guard   settlement price from several oracles                  
 contracts/option_token   SEP-41 option token (OpenZeppelin 0.8.0)                         soroban-sdk 28
 contracts/ombrelle_policy  limits on the agent, loan guard (OpenZeppelin account policies) soroban-sdk 28
 contracts/loan_oracle    Reflector's prices for the Blend test pool                       soroban-sdk 30
+contracts/mldsa_verifier  checks the quantum-safe key's signatures                         soroban-sdk 30
 app/         site: trade, protect, loans, maker, positions, ledger (TypeScript, Vite), on Vercel
 gateway/     public API: RFQ, relay, faucet, sponsored fees
 quoter/      market maker (Python 3.12): pricing, RFQ server, hedging

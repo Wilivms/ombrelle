@@ -92,6 +92,9 @@ The agent's ed25519 key is an `External` signer on two context rules of the user
 
 - **Loan guard** (DECISIONS E33): one rule of type `Default` + `LoanGuardPolicy`. It lets the agent sell the one put that covers a Blend loan and repay with what it earned, and refuses every other call. Described in [loan-guard.md](loan-guard.md).
 
+### mldsa_verifier
+Stateless, no admin. Implements the `Verifier` interface of `stellar-accounts` 0.8.0 for ML-DSA-65 with Protocol 30's host function (CAP-87). Used as a second `External` signer in a passkey account's owner rule ([quantum.md](quantum.md)).
+
 ## Off-chain flows
 
 ### RFQ → fill → settle

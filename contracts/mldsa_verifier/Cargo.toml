@@ -1,0 +1,18 @@
+[package]
+name = "mldsa-verifier"
+description = "Checks an ML-DSA-65 (post-quantum) signature for an OpenZeppelin smart account"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["lib", "cdylib"]
+doctest = false
+
+[dependencies]
+soroban-sdk = { workspace = true }
+
+[dev-dependencies]
+soroban-sdk = { workspace = true, features = ["testutils"] }
+ml-dsa = "0.1.3"

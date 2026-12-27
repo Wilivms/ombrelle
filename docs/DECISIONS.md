@@ -794,3 +794,12 @@ Full description: [loan-guard.md](loan-guard.md).
 - **What we had.** The pool, factory and backstop code were already v2.1's; the token was Comet v1.0. Our loans never touched it, but a bad debt would have.
 - **Now.** A new pool with v2.1's exact set of code (`scripts/loan-pool.ts`). Comet v1.1 is fetched from Blend's mainnet contract and its hash checked before it is uploaded. The three loans and the attack were run again on it.
 - **On mainnet** we read v2.1 and v2, and only pools one of Blend's factories made. BLNT, derived from Blend, emits the same events: it was counted by mistake and is now left out (0.2 % of the XLM).
+
+### E36. A quantum-safe key, as an option (2026-12-27)
+[docs/quantum.md](quantum.md) says what it covers.
+- **Why.** Protocol 30 brought ML-DSA to contracts, and our users' accounts are contracts: the whole product (trades, agent rules, loans, makers) works behind it with no change to the market, the gateway or the services.
+- **In the owner's existing rule, not a new one.** The rule asks for every signer it lists. A second rule beside it would have left the passkey's own as a way around.
+- **The key comes from the passkey** (PRF), so there is nothing to back up. The alternative, 24 words, would have ended the promise of an account without a seed phrase.
+- **Off by default.** Not every passkey gives the secret, and an account that asks for it can't sign without it.
+- **Our own verifier.** OpenZeppelin has none. The two community ones have a demo without a licence, or a format made for another wallet. Ours is one check in 1.8 KB, with nothing to administer.
+- **Not done:** the agent's and the makers' keys. The market checks quotes with Ed25519, and that contract doesn't change for this.
