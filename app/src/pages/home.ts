@@ -3,7 +3,7 @@ import { CONTRACTS, contractUrl, txUrl } from "../config.ts";
 import { day, esc, price, short, shortDay, strike, usd, utcTime, type Asset } from "../format.ts";
 import { bestPrice, defaultStrike, expiries, hasRoom, MAKERS, strikesFor, type Series, spread } from "../options.ts";
 import { live } from "../store.ts";
-import { $, $$, link, roll, segmented, still } from "../ui.ts";
+import { $, $$, link, paint, roll, segmented, still } from "../ui.ts";
 import { openTicket } from "./trade.ts";
 
 const now = () => Date.now() / 1000;
@@ -85,18 +85,23 @@ function drawQuick(from?: number) {
   roll($("#qp"), usd(best.price * QUICK_SIZE));
   $("#qs").textContent = live.spot.XLM.toFixed(4);
   $("#qm").textContent = "the best price wins";
-  $("#qk3").innerHTML = s.quotes
-    .map((q, i) => ({ q, i }))
-    .filter(({ q, i }) => q.ask && (i === best.index || hasRoom([], s, "protect", i, QUICK_SIZE)))
-    .sort((a, b) => a.q.ask - b.q.ask)
-    .map(
-      ({ q, i }) => `<li${i === best.index ? ' class="on"' : ""}><small>${MAKERS[i].name}</small>${usd(q.ask * QUICK_SIZE)}</li>`,
-    )
-    .join("");
+  paint(
+    $("#qk3"),
+    s.quotes
+      .map((q, i) => ({ q, i }))
+      .filter(({ q, i }) => q.ask && (i === best.index || hasRoom([], s, "protect", i, QUICK_SIZE)))
+      .sort((a, b) => a.q.ask - b.q.ask)
+      .map(
+        ({ q, i }) =>
+          `<li${i === best.index ? ' class="on"' : ""}><small>${MAKERS[i].name}</small>${usd(q.ask * QUICK_SIZE)}</li>`,
+      )
+      .join(""),
+  );
   $("#shade").innerHTML = `${strike("XLM", s.strike)} floor<small>until ${day(quick.expiry)}</small>`;
-  $("#qx").innerHTML = dates
-    .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === quick.expiry}">${shortDay(x)}</button>`)
-    .join("");
+  paint(
+    $("#qx"),
+    dates.map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === quick.expiry}">${shortDay(x)}</button>`).join(""),
+  );
 }
 
 // ------------------------------------------------------------------ strip
@@ -108,13 +113,16 @@ const nextFixing = () => {
 export const cells = (rows: [string, string, string?][]) =>
   rows.map(([k, v, id]) => `<div><dt>${k}</dt><dd${id ? ` id="${id}"` : ""}>${v}</dd></div>`).join("");
 function drawStrip() {
-  $("#strip").innerHTML = cells([
-    ["XLM price", live.spot.XLM.toFixed(4)],
-    ["Next fixing in", "", "cd"],
-    ["Makers online", live.makersOnline.replace("/", " of ")],
-    ["Live strikes", String(live.series.length)],
-    ["Updated", utcTime(live.updatedAt)],
-  ]);
+  paint(
+    $("#strip"),
+    cells([
+      ["XLM price", live.spot.XLM.toFixed(4)],
+      ["Next fixing in", "", "cd"],
+      ["Makers online", live.makersOnline.replace("/", " of ")],
+      ["Live strikes", String(live.series.length)],
+      ["Updated", utcTime(live.updatedAt)],
+    ]),
+  );
   tick();
 }
 function tick() {
@@ -146,12 +154,15 @@ function drawFixings() {
   const list = fixings();
   if (!list.length) return;
   if (!list.some((f) => keyOf(f) === fixing)) fixing = keyOf(list.find((f) => f.asset === "XLM") ?? list[0]);
-  $("#fixl").innerHTML = list
-    .map(
-      (f) =>
-        `<li><button type="button" data-k="${keyOf(f)}" aria-pressed="${keyOf(f) === fixing}"><span>${f.asset}</span><span>${day(f.expiry)}</span><span>${price(f.asset, f.price)}</span></button></li>`,
-    )
-    .join("");
+  paint(
+    $("#fixl"),
+    list
+      .map(
+        (f) =>
+          `<li><button type="button" data-k="${keyOf(f)}" aria-pressed="${keyOf(f) === fixing}"><span>${f.asset}</span><span>${day(f.expiry)}</span><span>${price(f.asset, f.price)}</span></button></li>`,
+      )
+      .join(""),
+  );
 }
 
 /** Push feeds publish when the price has moved enough, so the last value can be older than the expiry. */
@@ -298,6 +309,7 @@ export function mountHome() {
     drawFixing();
     $(`#fixl [data-k="${fixing}"]`).focus();
   };
+  $("[data-way=earn]").onclick = () => openTicket({ asset: "XLM", strategy: "earn", strike: 0 });
   setInterval(tick, 1000);
 }
 

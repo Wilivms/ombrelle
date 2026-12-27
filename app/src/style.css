@@ -1743,7 +1743,7 @@ body:not(.live) .shoreend {
 .pill.o {
   background: var(--sun);
 }
-@media (max-width: 640px) {
+@media (max-width: 900px) {
   .stk thead {
     display: none;
   }
@@ -2126,5 +2126,546 @@ body:not(.loaded) .wait {
   .twins,
   .past7 {
     grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* ------------------------------------------------------------------ phones: one task per screen, the rest folded */
+.slim,
+.foldh,
+.ways,
+#more,
+#moreMenu,
+nav .ic {
+  display: none;
+}
+@media (max-width: 600px) {
+  .wide,
+  .foldh ~ .head h2 {
+    display: none;
+  }
+  .slim {
+    display: inline;
+  }
+  body {
+    font-size: 15px;
+    line-height: 1.45;
+  }
+  main {
+    padding-bottom: calc(92px + env(safe-area-inset-bottom));
+    background: #e9dbc3 url(/img/sand-tile.webp) 0 0/267px;
+  }
+  body:not([data-p="home"]) main::before {
+    height: 84px;
+  }
+  .lay {
+    border-radius: 16px;
+    box-shadow: 0 6px 18px -6px rgba(74, 52, 20, 0.34);
+  }
+  h2,
+  .box h2,
+  .foot h2 {
+    font-size: 21px;
+    line-height: 1.15;
+  }
+  .btn {
+    min-height: 46px;
+  }
+
+  /* the bar: four pages and the rest */
+  header .wrap,
+  .past header .wrap {
+    min-height: 60px;
+  }
+  header .btn {
+    min-height: 40px;
+    padding: 0 16px;
+  }
+  .logo {
+    font-size: 18px;
+  }
+  nav {
+    left: 10px;
+    right: 10px;
+    bottom: calc(10px + env(safe-area-inset-bottom));
+    padding: 5px;
+    gap: 2px;
+  }
+  nav .ic {
+    display: block;
+    margin: 0 auto 2px;
+  }
+  nav > .xtra {
+    display: none;
+  }
+  nav > a,
+  #more {
+    display: block;
+    flex: 1;
+    min-height: 50px;
+    padding: 6px 2px 5px;
+    border: 0;
+    border-radius: 12px;
+    background: none;
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: 0;
+    text-align: center;
+  }
+  nav a:hover,
+  .past nav a:hover {
+    background: none;
+  }
+  #more.cur,
+  nav > a[aria-current="page"],
+  .past nav > a[aria-current="page"] {
+    background: var(--sun);
+  }
+  #moreMenu:not([hidden]) {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    display: grid;
+    width: 270px;
+    padding: 6px;
+    border-radius: 16px;
+    background: #fff;
+    box-shadow: 0 10px 34px rgba(11, 34, 57, 0.3);
+    animation: up 0.18s ease-out;
+  }
+  #moreMenu a {
+    padding: 11px 14px;
+    border-radius: 11px;
+    font-size: 16px;
+    font-weight: 600;
+    text-align: left;
+  }
+  #moreMenu a[aria-current="page"] {
+    background: var(--wash);
+  }
+  #moreMenu small,
+  .ways small,
+  .fold small {
+    display: block;
+    font-size: 13.5px;
+    font-weight: 400;
+    letter-spacing: 0;
+    color: var(--mute);
+  }
+
+  /* home */
+  .hero .wrap {
+    padding-block: 72px 20px;
+  }
+  .hero h1 {
+    font-size: 36px;
+  }
+  .hero .sub {
+    margin-top: 10px !important;
+    font-size: 16px;
+  }
+  .slot {
+    height: 134px;
+  }
+  .tag {
+    top: 236px;
+    padding: 6px 10px;
+    font-size: 14px;
+  }
+  #home .strip > div:nth-child(n + 3) {
+    display: none;
+  }
+  .strip > div {
+    padding: 11px 16px;
+  }
+  .strip dt {
+    font-size: 13px;
+  }
+  .strip dd {
+    font-size: 18px;
+  }
+  .ways {
+    display: block;
+    padding-top: 26px;
+  }
+  .ways h2 {
+    margin-bottom: 12px;
+  }
+  .ways li + li {
+    border-top: 1px solid var(--line);
+  }
+  .ways a {
+    position: relative;
+    display: block;
+    padding: 12px 40px 12px 16px;
+    text-decoration: none;
+  }
+  .ways b {
+    font-weight: 600;
+    font-size: 16px;
+  }
+  .ways a::after {
+    content: "";
+    position: absolute;
+    right: 18px;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    margin-top: -5px;
+    border: solid var(--ink);
+    border-width: 2px 2px 0 0;
+    rotate: 45deg;
+  }
+
+  /* a folded section is one line */
+  .sec,
+  .sec0 {
+    padding-block: 0;
+  }
+  .sec0 {
+    display: block;
+  }
+  .sec0 > .box + .box {
+    margin-top: 14px;
+  }
+  :is(.ways, .duo, .led, .desk) + .sec,
+  .wrap:not(.sec):not(.sec0) + .sec {
+    margin-top: 26px;
+  }
+  .foldh {
+    display: block;
+    border-bottom: 1px solid rgba(90, 76, 55, 0.3);
+  }
+  .fold {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 62px;
+    padding: 9px 4px;
+    border: 0;
+    background: none;
+    font-weight: 600;
+    font-size: 17px;
+    line-height: 1.25;
+    letter-spacing: -0.01em;
+    text-align: left;
+  }
+  .fold small {
+    margin-top: 1px;
+    color: var(--dim);
+  }
+  .fold::after {
+    content: "";
+    flex: none;
+    width: 9px;
+    height: 9px;
+    margin: -5px 8px 0;
+    border: solid var(--ink);
+    border-width: 0 2px 2px 0;
+    rotate: 45deg;
+    transition: rotate 0.2s;
+  }
+  .fold[aria-expanded="true"]::after {
+    rotate: 225deg;
+    margin-top: 5px;
+  }
+  .foldh:has(.fold[aria-expanded="false"]) ~ * {
+    display: none !important;
+  }
+  .foldh ~ :last-child:not(.prop) {
+    margin-bottom: 28px;
+  }
+  .foldh ~ .head,
+  .foldh ~ div > .head {
+    display: block;
+    margin: 14px 0 16px;
+  }
+  .foldh ~ div > .head h2 {
+    display: none;
+  }
+  .foldh ~ .head .btn {
+    margin-top: 0;
+  }
+  .sec > .prop {
+    display: none;
+  }
+  .head p {
+    font-size: 15px;
+  }
+  .foot,
+  .shoreend,
+  body:not(.live) .foot,
+  body:not(.live) .shoreend {
+    margin: 34px 0 calc(-92px - env(safe-area-inset-bottom));
+    border-top: 5px solid rgba(255, 255, 255, 0.85);
+    background:
+      linear-gradient(rgba(3, 84, 130, 0.5), rgba(3, 72, 112, 0.82)),
+      url(/img/water.webp) center/cover;
+  }
+  .foot .wrap,
+  .shoreend .wrap {
+    padding-block: 34px calc(108px + env(safe-area-inset-bottom));
+  }
+  .foot .wrap > p {
+    margin: 8px 0 16px !important;
+    font-size: 15px !important;
+  }
+  .foot .row {
+    margin-top: 28px;
+  }
+
+  /* trade: date, strike, ticket on one screen; the chart after */
+  .bar {
+    padding-block: 90px 12px;
+    gap: 10px 14px;
+  }
+  .spot {
+    font-size: 19px;
+  }
+  .seg button {
+    min-height: 38px;
+  }
+  #tStrat {
+    display: flex;
+    flex: 1 0 100%;
+  }
+  #tStrat button {
+    flex: 1;
+    padding: 0 4px;
+  }
+  .desk {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+    padding-bottom: 20px;
+  }
+  .desk > div {
+    display: contents;
+  }
+  .desk .book {
+    order: 1;
+    margin: 0;
+    padding: 4px 0 10px;
+  }
+  .desk .tick {
+    order: 2;
+  }
+  .desk .pay {
+    order: 3;
+  }
+  .scroll,
+  #chain tbody {
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  #tExp {
+    padding-inline: 8px;
+  }
+  #chain table {
+    display: block;
+  }
+  #chain thead,
+  #chain .spotrow,
+  #chain td:last-child {
+    display: none;
+  }
+  #chain tbody {
+    position: relative;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 6px 12px 0;
+  }
+  #chain tr {
+    flex: none;
+    display: block;
+    min-width: 78px;
+    padding: 7px 10px;
+    border-radius: 11px;
+    background: var(--wash);
+    text-align: center;
+  }
+  #chain tr[aria-selected="true"] {
+    background: var(--ink);
+    color: #fff;
+  }
+  #chain tr td,
+  #chain tbody tr:hover td,
+  #chain tr[aria-selected="true"] td {
+    display: block;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    text-align: center;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  #chain td.hs,
+  #chain tr td:last-child {
+    display: none !important;
+  }
+  #chain td:first-child {
+    padding: 0;
+  }
+  #chain td:first-child button {
+    font-size: 16px;
+  }
+  .tick {
+    padding: 16px;
+  }
+  .tick h3 {
+    font-size: 19px;
+  }
+  .size {
+    margin: 12px 0;
+  }
+  .size input {
+    height: 48px;
+    font-size: 21px;
+  }
+  .kv {
+    gap: 6px;
+    margin-bottom: 14px;
+  }
+  .race {
+    gap: 6px;
+    margin-bottom: 12px;
+  }
+  .lane {
+    min-height: 44px;
+  }
+  .clock {
+    margin-bottom: 10px;
+  }
+  .note {
+    margin-top: 10px;
+    font-size: 13.5px;
+  }
+  .pay svg {
+    height: 220px;
+  }
+
+  /* the calm pages */
+  .calm,
+  .led {
+    padding-top: 92px;
+  }
+  .pro h1,
+  .mine h1,
+  .led h1 {
+    font-size: 27px;
+    line-height: 1.08;
+  }
+  .pro h1 + p {
+    margin-top: 8px !important;
+  }
+  .duo {
+    gap: 16px;
+  }
+  .under {
+    padding-top: 0;
+  }
+  body:not(.live) .under {
+    padding: 0;
+    background: none;
+  }
+  .duo.mine .under {
+    min-height: 0;
+    padding-top: 132px;
+  }
+  .duo.mine .b {
+    margin-top: 0;
+  }
+  .mine .lead {
+    min-height: 0;
+    margin: 8px 0 14px;
+  }
+  .slip {
+    width: 100%;
+    padding: 18px;
+  }
+  .slip h3,
+  .card h3 {
+    font-size: 19px;
+    margin-bottom: 12px;
+  }
+  .card h3 {
+    margin-bottom: 2px;
+  }
+  .say {
+    margin-top: 16px;
+  }
+  .say textarea {
+    min-height: 78px;
+    padding: 14px 16px 4px;
+    font-size: 17px;
+  }
+  .eg {
+    margin-top: 8px;
+  }
+  .eg button {
+    font-size: 14.5px;
+  }
+  .lsform {
+    margin-top: 16px;
+    padding: 18px;
+  }
+  .pol li,
+  .twins > li,
+  .lnin,
+  .lnout {
+    padding: 16px 18px;
+  }
+  .pol q {
+    font-size: 16px;
+  }
+  .twins .big2 {
+    margin-top: 8px;
+    font-size: 27px;
+  }
+  .ct li {
+    padding: 14px 18px;
+  }
+  .plot {
+    min-height: 0;
+  }
+  .plot .num {
+    font-size: 36px;
+  }
+  .cloth {
+    height: 84px;
+  }
+}
+@media (max-width: 370px) {
+  .size {
+    padding: 0 10px;
+    gap: 6px;
+  }
+  .size input {
+    min-width: 0;
+    flex-basis: 50px;
+  }
+  .size button {
+    padding: 0 8px;
+  }
+  .lsform .two2 {
+    gap: 10px;
+  }
+  .quick {
+    padding: 14px;
+  }
+  .quick .top > span {
+    display: none;
+  }
+  #tStrat button {
+    font-size: 14px;
+  }
+  .ex button {
+    padding-inline: 0;
+    font-size: 13.5px;
   }
 }

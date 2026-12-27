@@ -204,7 +204,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
       } else {
         const card = document.querySelector(`#${page} [data-shade]`),
           sea = document.querySelector(`#${page} [data-sea]`),
-          Yt = W < 600 ? 84 : 100,
+          Yt = W <= 600 ? 72 : 100,
           o = L.fx == null ? { fx: 0, fy: 0, k: 0.75 } : L;
         L = {
           W,
@@ -222,7 +222,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
           ring: 0,
           spots: {},
         };
-        if (card && card.offsetWidth) {
+        if (card && card.offsetWidth && (W > 600 || page === "positions")) {
           /* where the card rests: while a page slides in, its box on screen is still on the way there */
           const r = { left: 0, top: 0, width: card.offsetWidth },
             k = Math.min(0.8, Math.max(0.46, r.width / 560));
@@ -240,6 +240,12 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
           L.fy = o.fy;
         }
       }
+      /* a phone paints the top of the page only, once and for all where it lies: the browser scrolls it like any picture, and
+         nothing is computed once it is out of sight. Below, the sand is a plain background (style.css) */
+      L.stop = W > 600 ? 0 : Math.min(H, page === "home" ? hero.offsetHeight + 60 : L.sun ? L.fy + 760 * L.k : L.g[1] + 110);
+      if (L.stop) L.g[2] = 1e6;
+      const fade = L.stop ? "linear-gradient(#000 calc(100% - 90px),transparent)" : "";
+      cv.style.webkitMaskImage = cv.style.maskImage = fade;
     };
     lay();
     new ResizeObserver(lay).observe(main);
@@ -279,7 +285,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
       },
       { passive: true },
     );
-    let Q = Math.min(devicePixelRatio || 1, 1.5),
+    let Q = Math.min(devicePixelRatio || 1, innerWidth <= 600 ? 1.15 : 1.5),
       slow = 0,
       last = 0,
       on = false;
@@ -299,13 +305,14 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
     };
     const mix = (a, b, e) => a + (b - a) * e;
     let lastY = -1,
+      movedAt = 0,
       bornAt = 0;
     const draw = (now) => {
       const t = still ? 7.2 : now / 1000,
         { W, H: doc, spots } = L,
         vh = innerHeight,
-        y0 = Math.max(0, Math.min(scrollY - OVER, doc - vh)),
-        ch = Math.min(vh + 2 * OVER, doc - y0),
+        y0 = L.stop ? 0 : Math.max(0, Math.min(scrollY - OVER, doc - vh)),
+        ch = L.stop ? Math.round(Math.max(L.stop, F ? Math.min(F.stop || 0, vh) : 0)) : Math.min(vh + 2 * OVER, doc - y0),
         w = Math.round(W * Q),
         h = Math.round(ch * Q);
       if (born && !bornAt) {
@@ -314,7 +321,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
       }
       let e = 1;
       if (F) {
-        const a = Math.min(1, Math.max(0, (now - t0) / 950));
+        const a = Math.min(1, Math.max(0, (now - t0) / (L.stop ? 600 : 950)));
         e = a < 0.5 ? 4 * a * a * a : 1 - Math.pow(-2 * a + 2, 3) / 2;
         if (a >= 1) {
           pan[0] += (dir * W * 0.5) / L.U;
@@ -325,6 +332,12 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
       /* the calm pages stand still once their water and parasol are off screen: nothing to redraw, no battery used */
       const sea = L.kind < 2 || scrollY < L.g[1] + 90 || scrollY + vh > L.g[2] - 260,
         sunny = L.sun && L.fy + 1100 * L.k > scrollY;
+      if (L.stop && !fresh && !F) {
+        // out of sight, or a finger is moving the page: every frame goes to the scroll
+        if (scrollY !== lastY) movedAt = now;
+        lastY = scrollY;
+        if (scrollY > ch || now - movedAt < 160) return;
+      }
       if (!fresh && !F && (still || (!sea && !sunny)) && scrollY === lastY && now - bornAt > 400) return;
       fresh = false;
       lastY = scrollY;

@@ -298,6 +298,7 @@ export function drawPositions() {
   paint($("#held"), open.map(row).join(""));
   drawCard(p);
   paint($("#past"), closed.length ? history(closed) : "");
+  $("#past").parentElement!.hidden = !closed.length;
 }
 
 function row(p: Position): string {

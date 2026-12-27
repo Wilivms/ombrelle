@@ -290,6 +290,8 @@ function drawPolicies() {
       : "";
     return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, ${p.floor === null ? "" : `floor ${strike(p.asset, p.floor)} USD, `}until ${day(p.end, SHORT)}${p.floor === null ? "" : `, up to ${usd(p.budget)} USDC ${p.budgetKind === "total" ? "in all" : "a week"}`}${own ? "" : ". Demo account"}</p>${stop}</li>`;
   };
+  // folded on a phone, except when one of the rules is yours
+  if (session.policies.length) $("#pol").parentElement!.querySelector(".fold")!.setAttribute("aria-expanded", "true");
   paint($("#pol"), [...session.policies.map((p) => card(p, true)), ...live.policies.map((p) => card(p, false))].join(""));
 }
 

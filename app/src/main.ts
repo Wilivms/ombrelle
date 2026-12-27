@@ -46,6 +46,14 @@ onUpdate(() => {
   offline(minutes >= 2 ? `The testnet gateway isn't answering: these prices are ${minutes} minutes old. Trying again.` : "");
 });
 onSession(() => draw(page(), false));
+// on a phone, the sections after the first are folded: what depends on their width is drawn when they open
+addEventListener("click", (e) => {
+  const b = (e.target as Element).closest<HTMLElement>(".fold");
+  if (!b) return;
+  const open = b.getAttribute("aria-expanded") !== "true";
+  b.setAttribute("aria-expanded", String(open));
+  if (open) draw(page(), true);
+});
 let width = innerWidth;
 addEventListener("resize", () => {
   if (width === innerWidth) return; // a phone's address bar moving

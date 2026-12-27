@@ -54,6 +54,12 @@ for (const [device, viewport] of [
     await page.evaluate((p) => void (location.hash = p), name);
     await page.waitForSelector(`body[data-p=${name}] #${name}`, { state: "visible" });
     await page.waitForTimeout(1200);
+    // on a phone the sections after the first are folded: check them open
+    for (const fold of await page
+      .locator(`#${name} .fold[aria-expanded=false]:visible`)
+      .all()
+      .then((all) => all.reverse()))
+      await fold.click();
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
     check(wide <= 0, `${device}, ${name}: nothing overflows${wide > 0 ? `, except by ${wide} px` : ""}`);
     // the footer's white text is on the sea, which is drawn on a canvas: axe only sees the sand colour behind it
@@ -66,6 +72,12 @@ for (const [device, viewport] of [
     check(!found.length, `${device}, ${name}: accessibility${found.length ? `\n        ${found.join("\n        ")}` : ""}`);
   }
 
+  if (device === "phone") {
+    await page.click("#more");
+    await page.click('#moreMenu a[href="#maker"]');
+    await page.waitForSelector("body[data-p=maker]");
+    check(await page.locator("#moreMenu").isHidden(), "phone: the More menu opens a page and closes");
+  }
   await page.evaluate(() => void (location.hash = "loans"));
   await page.fill("#ln-xlm", "20000");
   await page.fill("#ln-usdc", "1500");

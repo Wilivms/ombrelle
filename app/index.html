@@ -26,8 +26,89 @@
       <div class="wrap">
         <a class="logo" href="#home" aria-label="Ombrelle, home"><span data-para="34"></span>Ombrelle</a>
         <nav aria-label="Main">
-          <a href="#trade">Trade</a><a href="#protect">Protect</a><a href="#loans">Loans</a><a href="#maker">Maker</a
-          ><a href="#positions">Positions</a><a href="#ledger">Ledger</a>
+          <a href="#trade"
+            ><svg
+              class="ic"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M4 8h14l-4-4M20 16H6l4 4" /></svg
+            >Trade</a
+          ><a href="#protect"
+            ><svg
+              class="ic"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M3 12a9 9 0 0118 0zM12 12v6.5a2.2 2.2 0 01-4.4 0M12 3V2" /></svg
+            >Protect</a
+          ><a href="#loans"
+            ><svg
+              class="ic"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <ellipse cx="12" cy="6.5" rx="7.5" ry="3" />
+              <path d="M4.5 6.5v11c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3v-11M4.5 12c0 1.7 3.4 3 7.5 3s7.5-1.3 7.5-3" /></svg
+            >Loans</a
+          ><a href="#maker" class="xtra">Maker</a
+          ><a href="#positions"
+            ><svg
+              class="ic"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" /></svg
+            >Positions</a
+          ><a href="#ledger" class="xtra">Ledger</a
+          ><button type="button" id="more" aria-expanded="false" aria-controls="moreMenu">
+            <svg
+              class="ic"
+              width="22"
+              height="22"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.9"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M5 12h.01M12 12h.01M19 12h.01" stroke-width="3" /></svg
+            >More
+          </button>
+          <div id="moreMenu" hidden>
+            <a href="#maker">Maker<small>Sell options and keep the premiums</small></a>
+            <a href="#ledger">Ledger<small>Every trade and settlement, checkable</small></a>
+          </div>
         </nav>
         <div class="end"><button class="btn" id="connect">Connect</button></div>
       </div>
@@ -47,8 +128,8 @@
             <div>
               <h1>When XLM falls,<br />you're covered</h1>
               <p class="sub" style="margin-top: 18px">
-                Pick a floor price and a date. Market makers compete to cover you: if the market ends lower, you're paid the
-                difference in USDC.
+                Pick a floor price and a date. <span class="wide">Market makers compete to cover you: if</span
+                ><span class="slim">If</span> the market ends lower, you're paid the difference in USDC.
               </p>
             </div>
             <div class="slot"></div>
@@ -74,8 +155,30 @@
           <div class="tag" id="shade"></div>
         </div>
         <div class="wrap"><dl class="strip lay" id="strip"></dl></div>
+        <div class="wrap ways">
+          <h2>What do you want to do?</h2>
+          <ul class="lay">
+            <li>
+              <a href="#protect"><b>Protect my XLM</b><small>One sentence, and an agent does it</small></a>
+            </li>
+            <li>
+              <a href="#trade" data-way="earn"><b>Earn on my XLM</b><small>Get paid to sell it higher</small></a>
+            </li>
+            <li>
+              <a href="#loans"><b>Save a loan</b><small>A put repays it before liquidation</small></a>
+            </li>
+            <li>
+              <a href="#maker"><b>Be the market maker</b><small>Sell options, keep the premiums</small></a>
+            </li>
+          </ul>
+        </div>
 
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>The last fixings<small>How the price is set at expiry</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>The last fixings</h2>
             <p>
@@ -89,6 +192,11 @@
           </div>
         </div>
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Try to cheat it<small>Five dishonest calls, sent for real</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>Try to cheat it</h2>
             <p>No wallet needed. Send a dishonest call to the live contracts and read what they answer.</p>
@@ -99,6 +207,11 @@
           </div>
         </div>
         <div class="wrap sec on">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>What each maker charges<small>The shorter the towel, the better</small></span>
+            </button>
+          </h2>
           <div class="head">
             <div>
               <h2>The shorter the towel, the tighter the price</h2>
@@ -119,7 +232,7 @@
             style="right: -7%; bottom: -16%; width: clamp(230px, 27vw, 400px); height: clamp(300px, 34vw, 520px)"
           ></div>
         </div>
-        <div class="wrap sec">
+        <div class="wrap sec wide">
           <div class="head">
             <h2>Borrowed against XLM? A put can save the loan</h2>
             <a class="btn" href="#loans">See how it repays itself</a>
@@ -130,6 +243,11 @@
           </p>
         </div>
         <div class="wrap sec on">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>What runs on-chain<small>Five contracts, and the code</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>What runs on-chain</h2>
             <a class="btn" href="https://github.com/Wilivms/ombrelle">Read the code</a>
@@ -197,6 +315,11 @@
           <div class="under"><div class="slip lay" id="slip" data-shade></div></div>
         </div>
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Running on testnet now<small>The rules the agent follows</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>Running on testnet now</h2>
             <p>The agent checks them every five minutes and trades only inside the limits their owner signed.</p>
@@ -211,16 +334,36 @@
           <div>
             <h1>Borrow against XLM without losing it</h1>
             <p style="margin-top: 14px; max-width: 34em; color: var(--dim)">
-              If XLM falls too far, a lending pool sells your collateral at a discount. Here a put pays your debt down before
-              that, and an agent does it for you, day and night.
+              <span class="wide">If XLM falls too far, a lending pool sells your collateral at a discount. Here a</span
+              ><span class="slim">A</span> put pays your debt down before <span class="wide">that</span
+              ><span class="slim">the pool sells your XLM</span>, and an agent does it for you, day and night.
             </p>
             <div class="lay lsform" id="lsLoan"></div>
           </div>
           <div class="under"><div class="slip lay" id="lsSlip" data-shade></div></div>
         </div>
-        <div class="wrap sec" id="lsTwins"></div>
-        <div class="wrap sec" id="lsPast"></div>
+        <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>The same loan, with and without<small>Three real loans on testnet</small></span>
+            </button>
+          </h2>
+          <div id="lsTwins"></div>
+        </div>
+        <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Would it have worked?<small>2,722 loans replayed since 2019</small></span>
+            </button>
+          </h2>
+          <div id="lsPast"></div>
+        </div>
         <div class="wrap sec" id="loan">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Already borrowing on Blend?<small>Read your mainnet loan</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>Already borrowing on Blend?</h2>
             <p>
@@ -276,7 +419,14 @@
           <div class="under"><div class="slip card lay" id="card" data-shade></div></div>
           <div class="b"><ul class="held lay" id="held"></ul></div>
         </div>
-        <div class="wrap sec" id="past"></div>
+        <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Past positions<small>Settled or sold back</small></span>
+            </button>
+          </h2>
+          <div id="past"></div>
+        </div>
       </section>
 
       <section id="ledger">
@@ -285,6 +435,11 @@
           <dl class="strip lay" id="lstrip" style="margin-top: 24px"></dl>
         </div>
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Check us<small>Compare this site with public servers</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>Check us</h2>
             <p>
@@ -295,13 +450,23 @@
           <div id="pf"></div>
         </div>
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Every fill<small>All trades, with their proof</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>Every fill</h2>
             <div class="seg sand" id="lf" role="group" aria-label="Filter"></div>
           </div>
           <div class="lay pack" id="fills"></div>
         </div>
-        <div class="wrap two">
+        <div class="wrap two sec0">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>Were the prices right?<small>And what each maker earned</small></span>
+            </button>
+          </h2>
           <div class="lay box">
             <h2>Were the prices right?</h2>
             <p class="mute" style="margin: 14px 0 26px">
@@ -319,6 +484,11 @@
           </div>
         </div>
         <div class="wrap sec">
+          <h2 class="foldh">
+            <button type="button" class="fold" aria-expanded="false">
+              <span>One account, many clients<small>Payouts for a custodian</small></span>
+            </button>
+          </h2>
           <div class="head">
             <h2>One account, many clients</h2>
             <p>

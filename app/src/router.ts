@@ -27,9 +27,13 @@ function route() {
   const dir = Math.sign(PAGES.indexOf(to) - PAGES.indexOf(from));
   started = true;
 
+  const small = innerWidth <= 600; // a phone: less travel, less waiting
+
   const show = () => {
     const scroll = scrollY;
     document.body.dataset.p = to;
+    closeMore();
+    $("#more").classList.toggle("cur", to === "maker" || to === "ledger");
     for (const a of $$<HTMLAnchorElement>("nav a")) {
       if (a.hash === `#${to}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");
@@ -43,24 +47,37 @@ function route() {
     if (moved && !still)
       $(`#${to}`).animate(
         [
-          { opacity: 0, transform: `translateX(${dir * 70}px)` },
+          { opacity: 0, transform: `translateX(${dir * (small ? 22 : 70)}px)` },
           { opacity: 1, transform: "none" },
         ],
-        { duration: 560, delay: 240, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
+        { duration: small ? 260 : 560, delay: small ? 0 : 240, easing: "cubic-bezier(.2,.8,.2,1)", fill: "backwards" },
       );
   };
   if (!moved || still) return show();
   $(`#${from}`).animate(
     [
       { opacity: 1, transform: "none" },
-      { opacity: 0, transform: `translateX(${-dir * 50}px)` },
+      { opacity: 0, transform: small ? "none" : `translateX(${-dir * 50}px)` },
     ],
-    { duration: 170, easing: "ease-in" },
+    { duration: small ? 80 : 170, easing: "ease-in" },
   ).onfinish = show;
+}
+
+/** The pages that don't fit in a phone's bar. */
+function closeMore() {
+  $("#moreMenu").hidden = true;
+  $("#more").setAttribute("aria-expanded", "false");
 }
 
 export function startRouter(onPage: (p: Page) => void) {
   draw = onPage;
+  $("#more").onclick = () => {
+    const open = $("#moreMenu").hidden;
+    $("#moreMenu").hidden = !open;
+    $("#more").setAttribute("aria-expanded", String(open));
+  };
+  addEventListener("click", (e) => (e.target as Element).closest("#more") || closeMore());
+  addEventListener("keydown", (e) => e.key === "Escape" && closeMore());
   addEventListener("hashchange", route);
   addEventListener("scroll", markScroll, { passive: true });
   route();

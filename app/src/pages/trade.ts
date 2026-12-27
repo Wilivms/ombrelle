@@ -143,6 +143,23 @@ function drawChain() {
 const facts = (rows: [string, string][]) =>
   `<dl class="kv">${rows.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join("")}</dl>`;
 
+/** On a phone the dates and strikes are rows to swipe: keep them where the finger left them, and show what was picked. */
+let shown = "";
+function keepInView(redraw: () => void) {
+  const rows = () => [$("#tExp"), $("#chain tbody")].filter(Boolean);
+  const before = rows().map((r) => r.scrollLeft);
+  redraw();
+  const picked = `${t.asset}:${t.strategy}:${t.expiry}:${t.strike}`;
+  rows().forEach((r, i) => {
+    r.scrollLeft = before[i] ?? 0;
+    if (picked === shown) return;
+    const on = r.querySelector<HTMLElement>("[aria-pressed=true],[aria-selected=true]");
+    if (on)
+      r.scrollTo({ left: on.offsetLeft - (r.clientWidth - on.offsetWidth) / 2, behavior: shown && !still ? "smooth" : "auto" });
+  });
+  if (innerWidth <= 600) shown = picked;
+}
+
 /** What the trade means, for a given premium. */
 function terms(premium: number): [string, string][] {
   const { asset, size } = t;
@@ -211,7 +228,7 @@ function drawTicket() {
       .join("");
     paint(
       el,
-      `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" ${badSize ? 'aria-invalid="true" ' : ""}value="${esc(badSize?.raw ?? t.size)}"><span class="mute">${t.asset}</span>${chips}</div>${facts(terms(premium))}${error(badSize?.why ?? phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%" ${badSize ? "disabled" : ""}>Get quotes</button><p class="note">Indicative best price: ${usd(premium)} USDC, from ${MAKERS[best.index].name}.</p>`,
+      `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" ${badSize ? 'aria-invalid="true" ' : ""}value="${esc(badSize?.raw ?? t.size)}"><span class="mute">${t.asset}</span>${chips}</div>${facts(terms(premium))}${error(badSize?.why ?? phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%" ${badSize ? "disabled" : ""}>Get quotes</button><p class="note">Indicative, from ${MAKERS[best.index].name}. Every maker is asked for a signed price.</p>`,
     );
     return;
   }
@@ -422,7 +439,7 @@ export function mountTrade() {
     if (typeof v === "string") badSize = { raw, why: v };
     else {
       t.size = v;
-      drawChain();
+      keepInView(drawChain);
       drawPayoff();
     }
     drawTicket();
@@ -464,10 +481,15 @@ export function drawTrade() {
     bet: `A capped bet on ${t.asset}`,
     fall: `A capped bet against ${t.asset}`,
   }[t.strategy];
-  $("#tExp").innerHTML = expiries(live.series, t.asset, Date.now() / 1000)
-    .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === t.expiry}">${shortDay(x)}</button>`)
-    .join("");
-  drawChain();
+  keepInView(() => {
+    paint(
+      $("#tExp"),
+      expiries(live.series, t.asset, Date.now() / 1000)
+        .map((x) => `<button type="button" data-x="${x}" aria-pressed="${x === t.expiry}">${shortDay(x)}</button>`)
+        .join(""),
+    );
+    drawChain();
+  });
   drawPayoff();
   // don't redraw under someone typing a size
   if (phase.name === "idle" && document.activeElement?.id !== "sz") drawTicket();

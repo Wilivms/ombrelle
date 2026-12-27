@@ -74,11 +74,18 @@ export function segmented<T extends string | number>(
   value: T,
   onPick: (value: T) => void,
 ) {
-  el.innerHTML =
-    "<i></i>" +
-    items
-      .map(([v, label], i) => `<button type="button" data-i="${i}" aria-pressed="${v === value}">${esc(label)}</button>`)
-      .join("");
+  const key = JSON.stringify(items);
+  if (el.dataset.items === key)
+    for (const b of $$("button", el)) b.setAttribute("aria-pressed", String(items[Number(b.dataset.i)][0] === value));
+  else {
+    // new buttons only when the choices change: otherwise the thumb would jump instead of sliding
+    el.dataset.items = key;
+    el.innerHTML =
+      "<i></i>" +
+      items
+        .map(([v, label], i) => `<button type="button" data-i="${i}" aria-pressed="${v === value}">${esc(label)}</button>`)
+        .join("");
+  }
   const move = () => {
     const on = $("[aria-pressed=true]", el);
     const thumb = $("i", el);
