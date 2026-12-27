@@ -296,7 +296,7 @@
       "id": "competition",
       "criterion": "Innovation",
       "claim": "Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.",
-      "limit": "Every maker live today is run by us.",
+      "limit": "We run every maker live today but one: a friend's, opened from the site with his rules and test money, on our program.",
       "see": [
         "docs/MAKERS.md",
         "shared/src/rfq.ts"
@@ -311,6 +311,12 @@
           "type": "tx",
           "hash": "7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df",
           "successful": true
+        },
+        {
+          "type": "json",
+          "url": "https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ",
+          "path": "ours",
+          "is": false
         }
       ]
     },
@@ -526,7 +532,7 @@
   "not_claimed": [
     "Being the first options venue on Stellar: Lusty and Writ exist on testnet.",
     "Organic volume: almost every trade so far is ours, and the public stats leave our checks out.",
-    "Independent makers: the ones live today are all run by us, under separate keys and vaults.",
+    "Independent makers: we run all of them but one, a friend's, which runs on our program.",
     "An audit, or readiness for mainnet. The admin key is trusted.",
     "That the loan guard saves every loan, or that it can act on a mainnet loan."
   ]

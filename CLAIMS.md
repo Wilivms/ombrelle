@@ -76,10 +76,11 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - See: [contracts/ombrelle_policy/market_limits/src/lib.rs](contracts/ombrelle_policy/market_limits/src/lib.rs), [docs/architecture.md](docs/architecture.md)
 
 **Several makers compete on every request with signed quotes, and anyone can join as a maker without asking us.**
-<br>Every maker live today is run by us.
+<br>We run every maker live today but one: a friend's, opened from the site with his rules and test money, on our program.
 
 - [transaction `cc99ecb7…`](https://stellar.expert/explorer/testnet/tx/cc99ecb74f773c890f587990db335bb0c7222e0fbbcc452de656dbfbe6701dbb) succeeded
 - [transaction `7f443c83…`](https://stellar.expert/explorer/testnet/tx/7f443c8327b45cc88d77c0d9611d2518ccec0432b3f8b6b7d4e2b3509ce9e2df) succeeded
+- `ours` in [/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ) is `false`
 - See: [docs/MAKERS.md](docs/MAKERS.md), [shared/src/rfq.ts](shared/src/rfq.ts)
 
 **The settlement price drops a source that strays, waits rather than guesses, and records every source it used.**
@@ -156,6 +157,6 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 - Being the first options venue on Stellar: Lusty and Writ exist on testnet.
 - Organic volume: almost every trade so far is ours, and the public stats leave our checks out.
-- Independent makers: the ones live today are all run by us, under separate keys and vaults.
+- Independent makers: we run all of them but one, a friend's, which runs on our program.
 - An audit, or readiness for mainnet. The admin key is trusted.
 - That the loan guard saves every loan, or that it can act on a mainnet loan.

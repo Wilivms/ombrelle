@@ -351,6 +351,14 @@
     {
       "id": "our check of the quantum-safe key, 27 Dec 2026",
       "address": "CDF25SSO7ZC7HJIFYQMUZ33OT5E2QQO5MIWVGXFYTQ3H72SKWOYIEROO"
+    },
+    {
+      "id": "our check of the quantum-safe key on the live site, 27 Dec 2026",
+      "address": "CAC5YH5URFMZ53WMFOMESLKVACHCG6GDQINEDGMWK5UKQB5ECXNSVPVD"
+    },
+    {
+      "id": "our check of the quantum-safe key on the live site, 27 Dec 2026",
+      "address": "CANFCG3YPHRNFHOQEOWGDQQTG5TJWNMYV7OVG3BNYVU3BTZF7QOPZGO5"
     }
   ]
 }

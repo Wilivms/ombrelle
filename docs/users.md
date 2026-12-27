@@ -37,5 +37,7 @@ On his phone, with his own passkey account, without a wallet. He bought position
 | Hard to find one's way | The bottom bar has icons, four pages and *More*, in place of six words. The home page asks what you want to do. On *Trade*, the dates and strikes come before the ticket, so an option is chosen and quoted on one screen |
 | The animations are not smooth | The sea was redrawn on every frame of a scroll. It now stops while the page moves, and pages change in a third of a second. While scrolling, the median frame went from 52 to 17 ms, on the same test machine, without a graphics card. We have not measured it on his phone |
 
+The same day at 12:21 UTC, he opened his own market maker from the site, with the sentence it offers: 150 USDC to sell XLM puts, and a 100 USDC bond. It is [live](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ) and answers every request with his rules. It is the first maker whose money and rules aren't ours. The program and the reference prices still are.
+
 ## Next
 The same test with other people, without a message to guide them. If you try it, tell us what stopped you: [open an issue](https://github.com/Wilivms/ombrelle/issues).
