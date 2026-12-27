@@ -66,6 +66,16 @@ Each posted 800 XLM and borrowed 66.28 USDC on our Blend pool, at a health of 1.
 | Late: the repayment closes the liquidation, health 1.030 | [`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae) |
 | The agent's key tries to repay 1 USDC with the user's own money: refused, `loan_guard` error 18 (FAILED on purpose) | [`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb) |
 
+**A put that expires pays the loan back (27 December 2026, nobody at the keyboard)**
+
+800 XLM posted, 60.13 USDC borrowed, a put on 792 XLM at 0.120, on the first pool. The hosted agent watched it from the evening before.
+
+| What | Transaction |
+|---|---|
+| The owner signs the rule, for the hosted agent | [`d66bd277…`](https://stellar.expert/explorer/testnet/tx/d66bd277e7b54f9eef8fdf0503fa0f0707ca45826c300ffee9c6c059c70ce122) |
+| 08:02:50 UTC: the keeper settles XLM at 0.115574, 4.4 thousandths under the strike | [`5eddb0f1…`](https://stellar.expert/explorer/testnet/tx/5eddb0f176afc843e1a4998d997627b8f69d534ee4d5456a4cb0e717d7badc3a) |
+| 08:04:10 UTC: the agent repays 3.51 USDC, all the put paid; health goes from 1.099 to 1.167 | [`5aba4f2f…`](https://stellar.expert/explorer/testnet/tx/5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb) |
+
 **The protection agent**
 
 | What | Transaction |

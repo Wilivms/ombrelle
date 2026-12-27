@@ -39,6 +39,13 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - [transaction `94f40b82…`](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) succeeded
 - See: [docs/users.md](docs/users.md)
 
+**When a put expires, the hosted agent repays the loan with the payout by itself: on 27 December, 80 seconds after the settlement.**
+<br>On testnet; the account is ours, and nobody touched the services.
+
+- [transaction `5eddb0f1…`](https://stellar.expert/explorer/testnet/tx/5eddb0f176afc843e1a4998d997627b8f69d534ee4d5456a4cb0e717d7badc3a) succeeded
+- [transaction `5aba4f2f…`](https://stellar.expert/explorer/testnet/tx/5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb) succeeded
+- See: [docs/PROOF.md](docs/PROOF.md), [agent/src/loans.ts](agent/src/loans.ts)
+
 ## Innovation
 
 **A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost a third of its collateral in the same fall.**
