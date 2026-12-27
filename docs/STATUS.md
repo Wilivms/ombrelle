@@ -1,6 +1,6 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-26 19:55 UTC (everything deployed). Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-27 10:45 UTC. Deadline: 2026-12-29 20:00 UTC._
 
 ## Phone version (2026-12-27)
 Asked for by a friend who tested on his phone (`docs/users.md`). Under 600 px only; computers are unchanged.
@@ -11,7 +11,9 @@ Asked for by a friend who tested on his phone (`docs/users.md`). Under 600 px on
 
 ## The loan pool moves to Blend v2.1 (2026-12-26, 20:15–21:45 UTC)
 DECISIONS E35. New pool `CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN` (`deployments/testnet-loans.json`; the first one is in `testnet-loans-v2.json`), 5,600 USDC lent, rent paid to 15 March 2027. The three loans and the attack were run again on it.
-- **The hosted agent and gateway read `loan_pool` from `deployments/testnet.json`:** they are deployed with the merge of `blend-v2.1`. The loan on the first pool was repaid at expiry on 27 December, before the switch.
+- **Deployed on `41fb50a`** (27 December): gateway (10:17 UTC), agent (10:20). Both read `loan_pool` from `deployments/testnet.json`.
+- **Checked on the live site** (27 December, 10:32 UTC): a passkey account borrowed 0.91 USDC against 15 XLM, bought the put, signed the guard; the hosted agent read the loan on its next pass (health 1.362); the guard was stopped and the loan repaid. The hosted agent has not had to repay a loan on this pool yet.
+- The loan on the first pool was repaid at expiry on 27 December, before the switch.
 
 ## Full check of the live site (2026-12-26, 17:35–19:15 UTC)
 Every flow, on the live site, to the end: the four trades with a test account and with a passkey, the four early exits, a sentence to the agent up to its purchase (position 128), a maker opened and closed. All worked. Fixed on the way:
