@@ -6,6 +6,7 @@ _Last update: 2026-12-27 10:45 UTC. Deadline: 2026-12-29 20:00 UTC._
 - **Trade:** dates and strikes first, then the ticket, with the payoff chart under it: all three on one screen. The option on the ticket is in the address (`#trade/XLM/protect/<expiry>/<strike>/<size>`), so a reload, the back button or a shared link finds it.
 - **Home:** the four things one can do come right after the quick quote, and replace the separate section on loans. *Live strikes* and *Updated* are gone from the strip.
 - **Positions:** six past positions, then *Show all*. **Protect:** an agent waiting for a price is amber, no longer red. **Ledger:** results are plain text, no yellow badge on every row.
+- **Online** since 27 December, 11:41 UTC (`6619e86`), and checked there at 1440 px: account, purchase, position, rules.
 - **Everywhere:** a section's text sits under its title; less empty space between sections.
 
 ## Phone version (2026-12-27)
