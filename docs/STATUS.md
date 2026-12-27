@@ -6,6 +6,10 @@ _Last update: 2026-12-27 14:10 UTC. Deadline: 2026-12-29 20:00 UTC._
 `#play` (`app/src/play.ts`, `app/src/pages/play.ts`). Eight steps on a throwaway test account, or on the account already connected; *Play it all for me* runs them in a row (about 1 min 40). **Online** since 27 December, 14:02 UTC (`b2a1a42`), and played there to the end.
 - **Real:** a put bought, sold back, a covered call sold. The agent's answer is the live AI's, on the demo account. The two cheats are simulations answered by the live contracts. The loan's three transactions are read again from Horizon.
 - **A step that fails** says why, stops the automatic run, and can be tried again or skipped. The game survives a reload (session storage).
+- **Fixed the same day, after Wiliams tried it on his iPhone:** Play used the account already connected, which had 5 XLM left where step 3 locks 10. It now always plays on its own throwaway account. An error of the token contract (`#10`) is said in words.
+- **"Importing a module script failed"** (a friend, on his phone): a deploy had replaced the files of the page he had open. The site now fetches those files ahead, and takes the new version by itself when one is missing.
+- **Two visitors at the same second:** the faucet's transactions carried the same sequence number, and all but one timed out (3 of 4 in our test). `gateway/src/batch.ts` groups them in one transaction (8 accounts in 4 s). **Not deployed yet: it needs a gateway roll.** Until then the site asks again by itself.
+- **Checked** with WebKit (Safari's engine) at iPhone size: two games in a row; with a passkey account connected: one game, no signature asked.
 - **Home, on the way:** the headline went under the menu on laptops 720 to 768 px high, and the parasol covered the text around 1,024 px wide. Both fixed.
 
 ## A quantum-safe key for passkey accounts (2026-12-27)

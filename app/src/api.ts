@@ -22,7 +22,7 @@ export class Unconfirmed extends Error {
 /** Contract error numbers a user can meet, in words. */
 const CONTRACT_ERRORS: [RegExp, string][] = [
   [
-    /#10\b.*balance|resulting balance is not within|InsufficientBalance|balance is not sufficient/i,
+    /#10\b.*balance|\[C\w+#10, C\w+#10\]|resulting balance is not within|InsufficientBalance|balance is not sufficient/i,
     "Your balance is too low for this trade.",
   ],
   [/quote_invalid|expired/i, "The quote expired. Ask for new ones."],

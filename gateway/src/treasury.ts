@@ -9,6 +9,7 @@ import { Contract, PASSPHRASE, rpcServer } from "../../shared/src/chain.ts";
 import { HORIZON } from "../../shared/src/runway.ts";
 import { declaredResourceFee, feeBump, hostFn, SimulationError, zeroFeeTx } from "../../shared/src/smartaccount.ts";
 import { decodeInvocation } from "./app.ts";
+import { batcher, inTurn } from "./batch.ts";
 import type { FaucetChain } from "./faucet.ts";
 
 export const USDC_ISSUER = "GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5";
@@ -23,18 +24,39 @@ async function submitClassic(server: Horizon.Server, kp: Keypair, ops: any[]): P
   for (const op of ops) b.addOperation(op);
   const tx = b.build();
   tx.sign(kp);
-  const r = await server.submitTransaction(tx);
-  return r.hash;
+  try {
+    return (await server.submitTransaction(tx)).hash;
+  } catch (e: any) {
+    if (refused(e)) throw e;
+    // no answer in time: it may still land, until its 60 s are over. Paying again without looking could pay twice
+    const hash = Buffer.from(tx.hash()).toString("hex");
+    for (let i = 0; i < 23; i++) {
+      await new Promise((r) => setTimeout(r, 3000));
+      const seen = await fetch(`${HORIZON}/transactions/${hash}`, { signal: AbortSignal.timeout(10_000) }).then((x) => (x.ok ? (x.json() as Promise<{ successful: boolean }>) : null), () => null);
+      if (seen) {
+        if (seen.successful) return hash;
+        throw new Error(`transaction ${hash} failed`);
+      }
+    }
+    throw e;
+  }
 }
+/** Horizon answered that the transaction is invalid or failed, with its result codes. */
+const refused = (e: any) => Boolean(e?.response?.data?.extras?.result_codes);
+
+/** Every transaction of the treasury account, whoever asks: faucet, makers' grants, the USDC swap. */
+const treasuryTurn = inTurn();
 
 export function treasuryChain(kp: Keypair, usdcSac: string, xlmSac: string, horizon = HORIZON): FaucetChain {
   const server = new Horizon.Server(horizon);
-  const sacTransfer = async (token: string, to: string, x: number) => {
-    const c = await Contract.connect(token, {}, kp);
-    const r = await c.send("transfer", { from: kp.publicKey(), to, amount: BigInt(Math.round(x * 1e7)) });
-    if (!r.hash) throw new Error("transfer produced no transaction");
-    return r.hash;
-  };
+  const pay = batcher<any>(treasuryTurn, (ops) => submitClassic(server, kp, ops), refused);
+  const sacTransfer = (token: string, to: string, x: number) =>
+    treasuryTurn(async () => {
+      const c = await Contract.connect(token, {}, kp);
+      const r = await c.send("transfer", { from: kp.publicKey(), to, amount: BigInt(Math.round(x * 1e7)) });
+      if (!r.hash) throw new Error("transfer produced no transaction");
+      return r.hash;
+    });
   return {
     async account(address) {
       try {
@@ -47,11 +69,11 @@ export function treasuryChain(kp: Keypair, usdcSac: string, xlmSac: string, hori
     },
     async sendXlm(to, x, create) {
       if (to.startsWith("C")) return sacTransfer(xlmSac, to, x);
-      return submitClassic(server, kp, [create ? Operation.createAccount({ destination: to, startingBalance: amount(x) }) : Operation.payment({ destination: to, asset: Asset.native(), amount: amount(x) })]);
+      return pay(create ? Operation.createAccount({ destination: to, startingBalance: amount(x) }) : Operation.payment({ destination: to, asset: Asset.native(), amount: amount(x) }));
     },
     async sendUsdc(to, x) {
       if (to.startsWith("C")) return sacTransfer(usdcSac, to, x);
-      return submitClassic(server, kp, [Operation.payment({ destination: to, asset: USDC_ASSET, amount: amount(x) })]);
+      return pay(Operation.payment({ destination: to, asset: USDC_ASSET, amount: amount(x) }));
     },
     trustlineXdr: (address) => trustlineXdr(server, address),
   };
@@ -78,9 +100,8 @@ export async function swapXlmToUsdc(kp: Keypair, xlm: number, horizon = HORIZON)
   if (!best) throw new Error("no XLM -> USDC path on the testnet DEX");
   const min = Number(best.destination_amount) * 0.98;
   const path = best.path.map((p: any) => (p.asset_type === "native" ? Asset.native() : new Asset(p.asset_code, p.asset_issuer)));
-  const hash = await submitClassic(server, kp, [
-    Operation.pathPaymentStrictSend({ sendAsset: Asset.native(), sendAmount: amount(xlm), destination: kp.publicKey(), destAsset: USDC_ASSET, destMin: amount(min), path }),
-  ]);
+  const swap = Operation.pathPaymentStrictSend({ sendAsset: Asset.native(), sendAmount: amount(xlm), destination: kp.publicKey(), destAsset: USDC_ASSET, destMin: amount(min), path });
+  const hash = await treasuryTurn(() => submitClassic(server, kp, [swap]));
   return { hash, usdc_min: min };
 }
 

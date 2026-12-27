@@ -87,4 +87,27 @@ async function boot() {
   draw(page(), true);
   await restoreSession();
 }
-void boot();
+/** A new version went online while this page was open, and its older files are gone: take the new one, once a minute at most. */
+addEventListener("vite:preloadError", () => {
+  try {
+    if (Date.now() - Number(sessionStorage.getItem("ombrelle.reload")) < 60_000) return;
+    sessionStorage.setItem("ombrelle.reload", String(Date.now()));
+  } catch {
+    return; // nothing would stop a loop
+  }
+  location.reload();
+});
+/** The parts a click needs are fetched while nothing happens: a click is faster, and an update no longer breaks an open page. */
+const ahead = () => {
+  if ((navigator as any).connection?.saveData) return;
+  for (const part of [
+    () => import("./wallet/instant.ts"),
+    () => import("./wallet/passkey.ts"),
+    () => import("./cheat.ts"),
+    () => import("./proof.ts"),
+    () => import("./blend.ts"),
+  ])
+    void part().catch(() => {});
+};
+
+void boot().then(() => setTimeout(ahead, 2500));

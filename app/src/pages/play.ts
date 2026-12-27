@@ -2,9 +2,8 @@
 import { REPO, txUrl } from "../config.ts";
 import { esc, usd } from "../format.ts";
 import type { Offer } from "../options.ts";
-import { STEPS, type Outcome } from "../play.ts";
+import { newGame, playing, resume, STEPS, type Outcome } from "../play.ts";
 import { $, link, paint, parasol, still, tell } from "../ui.ts";
-import { session } from "../wallet/session.ts";
 import { button, facts } from "./protect.ts";
 import { readable } from "./trade.ts";
 
@@ -19,7 +18,10 @@ let next = 0;
 
 try {
   const kept = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
-  if (kept?.seen && kept.at <= STEPS.length) game = kept;
+  if (kept?.seen && kept.at <= STEPS.length) {
+    game = kept;
+    resume(game.account);
+  }
 } catch {
   /* a new game */
 }
@@ -66,10 +68,9 @@ function drawCard() {
       `<div class="big ${seen.refused ? "no" : "yes"}">${esc(seen.big)}</div><p style="margin-bottom:16px">${esc(seen.lead)}</p>${seen.offers ? lanes(seen.offers) : ""}${seen.facts ? facts(seen.facts.map(([k, v]) => [k, esc(v)])) : ""}${button("next", last ? "Finish" : `Next: ${STEPS[game.at + 1].name.replace(/^./, (c) => c.toLowerCase())}`)}${proofs(seen.proofs)}<p class="note">${auto ? `<button class="lnk" data-do="stop">Stop here</button>` : `More on <a href="#${page}">${name}</a>`}</p>`,
     );
   }
-  const opens = game.at === 0 && !session.wallet;
   paint(
     el,
-    `<h3 aria-level="2">${step.title}</h3><p style="margin-bottom:18px">${step.text}</p>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${button("run", error ? "Try again" : step.button)}${game.at === 0 ? `<div style="height:8px"></div>${button("auto", "Play it all for me", true)}` : ""}<p class="note">${opens ? "A test account with free test money opens in this browser. Nothing to install or sign." : `<button class="lnk" data-do="skip">Skip this step</button>`}</p>`,
+    `<h3 aria-level="2">${step.title}</h3><p style="margin-bottom:18px">${step.text}</p>${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${button("run", error ? "Try again" : step.button)}${game.at === 0 ? `<div style="height:8px"></div>${button("auto", "Play it all for me", true)}` : ""}<p class="note">${game.at === 0 ? "A test account with free test money opens in this browser. Nothing to install or sign, and your own account isn't used." : `<button class="lnk" data-do="skip">Skip this step</button>`}</p>`,
   );
 }
 
@@ -118,7 +119,7 @@ async function run() {
       tx: (id) => game.seen[id]?.proofs?.[0][1],
     });
     game.seen[step.id] = seen;
-    game.account = session.wallet?.address;
+    game.account = playing();
     keep();
     tell(`${seen.big}. ${seen.lead}`);
     if (!seen.refused) dispatchEvent(new CustomEvent("ombrelle:open", { detail: 60 }));
@@ -147,6 +148,6 @@ export function mountPlay() {
     if (action === "stop") ((auto = false), clearTimeout(next), drawPlay());
     if (action === "next") advance();
     if (action === "skip") ((auto = false), advance());
-    if (action === "again") ((game = { at: 0, seen: {} }), goTo(0));
+    if (action === "again") ((game = { at: 0, seen: {} }), newGame(), goTo(0));
   };
 }

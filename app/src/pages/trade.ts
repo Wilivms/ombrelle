@@ -407,6 +407,8 @@ async function buy() {
 export function readable(e: unknown): string {
   if (e instanceof ApiError) return e.message;
   const text = String((e as any)?.message ?? e);
+  if (/module script failed|dynamically imported module|preload/i.test(text))
+    return "The site was updated while this page was open. Reload it, then try again.";
   if (/NotAllowed|cancel|reject|denied|declined|closed the modal|timed out or was not allowed/i.test(text))
     return "You cancelled the signature. Nothing was sent.";
   return text.slice(0, 220);

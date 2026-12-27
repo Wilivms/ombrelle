@@ -18,9 +18,9 @@ import {
   type Position,
   type Strategy,
 } from "./options.ts";
-import { live } from "./store.ts";
-import { connect, refreshUntil, restoreSession, session } from "./wallet/session.ts";
-import type { Progress } from "./wallet/types.ts";
+import { live, loadPositions } from "./store.ts";
+import { connect, refresh, restoreSession, session } from "./wallet/session.ts";
+import type { Progress, Wallet } from "./wallet/types.ts";
 
 /** What a step found, kept as text and numbers: the page writes it. */
 export interface Outcome {
@@ -56,12 +56,32 @@ const FLOOR_SIZE = 1000;
 const CALL_SIZE = 10;
 export const SENTENCE = "Protect half my XLM until March";
 
-/** The visitor's account: the one already connected, or a throwaway one made now. */
-async function account(say: Progress) {
+/**
+ * The account that plays is always a throwaway one that signs by itself. A visitor's own passkey or wallet is left alone: it could
+ * be short of XLM, and would ask for a signature at every trade.
+ */
+let player: Wallet | null = null;
+/** the account that made the first trades of this game, if any: only it can sell what it bought */
+let since: string | undefined;
+export const resume = (address?: string) => void (since = address);
+export const playing = () => player?.address ?? since;
+export function newGame() {
+  player = null;
+  since = undefined;
+}
+async function account(say: Progress): Promise<Wallet> {
+  if (player) return player;
   if (!session.wallet) await restoreSession(0);
-  if (!session.wallet) await connect("instant", say);
-  if (!session.wallet) throw new Error("The test account didn't open. Try again.");
-  return session.wallet;
+  const first = !session.wallet;
+  if (first) await connect("instant", say);
+  const w = session.wallet;
+  const b = session.balances;
+  if (w?.kind === "instant" && (w.address === since || (!since && (first || (b && b.USDC >= 10 && b.XLM >= 18)))))
+    return (player = w);
+  const { gameAccount } = await import("./wallet/instant.ts");
+  const own = gameAccount(!since);
+  if (own.address !== since) await own.fund(say);
+  return (player = own);
 }
 
 /** An option the makers are quoting now: the one Trade would open on. */
@@ -85,13 +105,23 @@ async function trade(ask: Ask & { worth?: number }, t: Tools) {
   );
   if (!offers.length) throw new Error("No maker answered this time. Try again in a moment.");
   t.race(offers);
-  t.say(w.kind === "instant" ? "Taking the best price" : "Sign the best price in your wallet");
+  t.say("Taking the best price");
   const [{ quote, signature }] = offers;
   const prepared = await post("/api/fill/prepare", { taker: w.address, quote, signature });
-  return { offers, tx: await w.send(prepared, t.say) };
+  const tx = await w.send(prepared, t.say);
+  if (w === session.wallet) void refresh();
+  return { offers, tx };
 }
 const names = (offers: Offer[]) => offers.map(({ maker, premium }) => ({ maker, premium }));
-const mine = (tx?: string): Position | undefined => (tx ? session.positions.find((p) => p.tx === tx) : undefined);
+/** What the first step bought. The indexer lists it a few seconds after the trade. */
+async function bought(tx: string, owner: string): Promise<Position> {
+  for (let i = 0; i < 20; i++) {
+    const p = (await loadPositions(owner).catch(() => [])).find((x) => x.tx === tx);
+    if (p?.tradable) return p;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+  throw new Error("Your option isn't listed yet. Try again in a few seconds.");
+}
 
 const horizon = async (tx: string) => {
   const r = await fetch(`https://horizon-testnet.stellar.org/transactions/${tx}`, { signal: AbortSignal.timeout(15_000) });
@@ -141,13 +171,11 @@ export const STEPS: Step[] = [
     button: "Sell it back",
     more: ["positions", "Positions"],
     async run(t) {
-      const bought = t.tx("buy");
-      if (!bought) throw new Error("Buy the floor first: this step sells it back.");
-      await account(t.say);
+      const first = t.tx("buy");
+      if (!first) throw new Error("Buy the floor first: this step sells it back.");
+      const w = await account(t.say);
       t.say("Finding your option");
-      await refreshUntil(() => !!mine(bought)?.tradable);
-      const p = mine(bought);
-      if (!p?.tradable) throw new Error("Your option isn't listed yet. Try again in a few seconds.");
+      const p = await bought(first, w.address);
       const { offers, tx } = await trade(
         {
           instrument: { type: INSTRUMENT.protect, legs: contractLegs("protect", p.legs) },
