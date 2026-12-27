@@ -230,7 +230,9 @@ The LLM (Claude Opus 5.5) turns a sentence into a structured policy. Code valida
 One rule, checked by one contract without an admin ([`loan_guard`](contracts/ombrelle_policy/loan_guard)). The agent may sell the put that covers the loan, only when XLM is near the liquidation price on the oracle and never for less than 80 % of what it would pay; and it may repay the loan, **only with money the put earned**. The user's own USDC is out of reach, and every other call is refused. If a liquidation has already started, the repayment closes it. [Full description, settings and limits](docs/loan-guard.md).
 
 ### The quantum-safe key
-Signatures used today, passkeys included, could be forged by a large enough quantum computer. None exists yet. A passkey account can add a second key, ML-DSA-65, which Stellar can check since Protocol 30. The account then refuses anything its owner signs without both. The browser derives this key from the passkey at each touch and stores nothing; [`mldsa_verifier`](contracts/mldsa_verifier/src/lib.rs), a contract with no admin, checks it. It is off by default. [What it covers, and what it doesn't](docs/quantum.md).
+Signatures used today, passkeys included, could be forged by a large enough quantum computer. None exists yet. A passkey account can add a second key, ML-DSA-65, which Stellar can check since Protocol 30. The account then refuses anything its owner signs without both. The browser derives this key from the passkey at each touch and stores nothing; [`mldsa_verifier`](contracts/mldsa_verifier/src/lib.rs), a contract with no admin, checks it. [What it covers, and what it doesn't](docs/quantum.md).
+
+**Why it is a choice, not the default.** With it on, you can only sign where your passkey supports this second key, and not every browser does. No quantum computer can break today's signatures yet, and each transaction gets about 5 KB heavier. So you decide, and *Remove it* goes back at any time.
 
 ### Pricing
 - **BTC:** a volatility smile (SVI) fitted to live Deribit prices.
