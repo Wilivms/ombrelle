@@ -9,6 +9,9 @@ Market makers compete for every trade. Everything that could be owed is locked i
 ### ▶ [Play it: the whole product in 2 minutes, one button per step](https://ombrelle.vercel.app/#play)
 No wallet, no sign-up. *Play it all for me* does it in one click.
 
+### ▶ [Watch the demo, 2 min 20](https://youtu.be/H9LhbAyM5QM)
+Filmed on the live site, with the transactions it shows.
+
 [![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
 ## The idea in 2 minutes
