@@ -7,6 +7,7 @@ Asked for by a friend who tested on his phone (`docs/users.md`). Under 600 px on
 - **Layout:** last blocks of `app/src/style.css`. Secondary sections start with a `.foldh` title (`index.html`), opened in `main.ts`. `#more` opens Maker and Ledger.
 - **Sea:** `L.stop` in `beach.js`. On a phone the canvas covers the top of the page only, and is not redrawn while the page scrolls or once out of sight.
 - **Checked:** no overflow from 320 to 1440 px; accessibility with every section open (`check:browser`); on testnet at 390 px, an account with a passkey, a purchase, and a sentence turned into rules (not signed).
+- **Online** since 27 December, 10:46 UTC (`7e8d5fe`), and checked there at 390 px: account, purchase, position, rules.
 - **Tablets:** the tables of *Positions* and *Ledger* overflowed between 640 and 900 px; they now stack.
 
 ## The loan pool moves to Blend v2.1 (2026-12-26, 20:15–21:45 UTC)
