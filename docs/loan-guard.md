@@ -6,7 +6,7 @@
 
 **Does it work?** On XLM's real prices since 2019, 278 of 2,722 two-week loans were liquidated alone and 16 with the guard, for 3.9 % of the debt ([replay, method and limits](replay-loans.md)).
 
-**Seen for real.** On 26 December we opened three identical loans a hair above their limit, and XLM slipped 0.1 % by itself. The guarded one was repaid by its put. The one with no put lost 241 of its 800 XLM. The third had a guard that started after its liquidation had opened: the repayment closed it. [Every transaction](PROOF.md).
+**Seen for real.** On 26 December we opened three identical loans a hair above their limit. The guarded one was already under the trigger, so its put repaid part of it within seconds. Nine minutes later XLM had slipped 0.05 % by itself, and the one with no put was liquidated: 241 of its 800 XLM were sold. The third had a guard that started after its liquidation had opened: the repayment closed it. [Every transaction](PROOF.md).
 
 ## What the user signs
 One rule on their own smart account, checked by one contract: [`loan_guard`](../contracts/ombrelle_policy/loan_guard/src/lib.rs). It has no admin and can't be upgraded. The agent's key may make three calls; everything else is refused.
@@ -17,7 +17,7 @@ One rule on their own smart account, checked by one contract: [`loan_guard`](../
 | Repay the loan (`pool.submit`) | The loan, the payer and the refund are all the user's account. The requests are repayments in USDC, or closing a liquidation of that same loan |
 | Send USDC to the pool (`usdc.transfer`) | It is exactly the repayment just approved, **and the put earned that money**: past sales, plus the payout once the market has settled |
 
-So a stolen agent key can't take anything out, borrow, spend the user's USDC, sell the cover while the loan is safe, or give it away. We tried seven of these on a live account with the real key: [all refused](../deployments/testnet-loan-demo.json) (`node scripts/loan-demo.ts attack guarded`).
+So a stolen agent key can't take anything out, borrow, spend the user's USDC, sell the cover while the loan is safe, or give it away. We tried seven of these on a live account, signed with the real key: [all refused](../deployments/testnet-loan-demo.json) (`node scripts/loan-demo.ts attack guarded`). They are run against the live contract without being sent, except one, sent so that the refusal is [on-chain](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9).
 
 ## When the agent acts
 [`shared/src/loanguard.ts`](../shared/src/loanguard.ts) decides, with no AI in it:

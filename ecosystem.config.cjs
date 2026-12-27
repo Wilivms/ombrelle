@@ -27,6 +27,7 @@ module.exports = {
     app("keeper", "keeper", "src/main.ts"),
     app("indexer", "indexer", "src/main.ts"),
     app("agent", "agent", "src/main.ts"),
+    app("gateway", "gateway", "src/main.ts"),
     // makers (Python 3.12 venv managed by uv: `cd quoter && uv sync`), one
     // process per entry of deployments/makers.json; all operated by us on testnet
     maker("quoter", "reference"), // the reference maker, hedged on Noether

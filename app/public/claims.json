@@ -180,8 +180,8 @@
     {
       "id": "loan-guard",
       "criterion": "Innovation",
-      "claim": "A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost 30 % of its collateral in the same fall.",
-      "limit": "On testnet, on a pool we opened with Blend v2.1's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.",
+      "claim": "A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it was liquidated nine minutes later: 30 % of its collateral was sold.",
+      "limit": "On testnet, on a pool we opened with Blend v2.1's own code; the accounts and the liquidator are ours, the price is XLM's real one. The loans were opened a hair above their limit. The sale also cleared 26.39 USDC of debt, so its net cost was 1.49 USDC: the fall was tiny. Mainnet loans are only read.",
       "see": [
         "docs/loan-guard.md",
         "docs/PROOF.md",
@@ -340,6 +340,11 @@
       ],
       "checks": [
         {
+          "type": "tx",
+          "hash": "67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193",
+          "successful": true
+        },
+        {
           "type": "code",
           "contract": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
           "sha256": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598"
@@ -458,18 +463,7 @@
       "see": [
         "docs/DECISIONS.md"
       ],
-      "checks": [
-        {
-          "type": "code",
-          "contract": "CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P",
-          "sha256": "f2870de6a1673b62d9e4b92e96ae330d9e2528c31e13743f5e18590a98ab5598"
-        },
-        {
-          "type": "code",
-          "contract": "CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ",
-          "sha256": "d184920111e403de78729bdec222f7fa08bb198728963badbf6a79d4942c0a57"
-        }
-      ]
+      "checks": []
     },
     {
       "id": "built-by-github",

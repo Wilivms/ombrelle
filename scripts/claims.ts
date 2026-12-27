@@ -75,11 +75,16 @@ export async function run(c: Check): Promise<{ ok: boolean; found: string; noAns
   return { ok: same(v, c), found: `${c.path} = ${typeof v === "object" ? JSON.stringify(v)?.slice(0, 80) : String(v)}` };
 }
 
+/** What each contract is, from the deployment files. */
+const NAMES: Record<string, string> = Object.fromEntries(
+  Object.entries(JSON.parse(readFileSync(`${ROOT}deployments/testnet.json`, "utf8")) as Record<string, unknown>).filter(([, v]) => typeof v === "string" && /^C[A-Z2-7]{55}$/.test(v)).map(([k, v]) => [v as string, k.replace(/_/g, " ")]),
+);
+
 const command = (c: Check) =>
   c.type === "tx" ? `[transaction \`${c.hash.slice(0, 8)}…\`](https://stellar.expert/explorer/testnet/tx/${c.hash}) ${c.successful ? "succeeded" : "**failed, on purpose**"}`
-  : c.type === "code" ? `[\`${c.contract.slice(0, 8)}…\`](https://stellar.expert/explorer/testnet/contract/${c.contract}) runs code \`${c.sha256.slice(0, 12)}…\``
+  : c.type === "code" ? `[\`${c.contract.slice(0, 8)}…\`](https://stellar.expert/explorer/testnet/contract/${c.contract}) runs code \`${c.sha256.slice(0, 12)}…\`${NAMES[c.contract] ? ` (${NAMES[c.contract]})` : ""}`
   : c.type === "call" ? `\`${c.fn}\` on [\`${c.contract.slice(0, 8)}…\`](https://stellar.expert/explorer/testnet/contract/${c.contract}): \`${c.path}\` ${c.is !== undefined ? `is \`${c.is}\`` : `≥ ${c.min}`}`
-  : `\`${c.path}\` in ${c.type === "json" ? `[${new URL(c.url).pathname}](${c.url})` : `[${c.file}](${c.file})`} ${c.is !== undefined ? `is \`${c.is}\`` : c.min !== undefined ? `≥ ${c.min}` : `≤ ${c.max}`}`;
+  : `\`${c.path}\` in ${c.type === "json" ? `[${new URL(c.url).pathname}](${c.url})` : `[${c.file}](${c.file})`} ${c.is !== undefined ? `is \`${c.is}\`` : c.min !== undefined ? `≥ ${c.min}` : c.max !== undefined ? `≤ ${c.max}` : "is filled in"}`;
 
 function publish() {
   const { project, claims, not_claimed } = load();
@@ -87,7 +92,7 @@ function publish() {
     "# What we claim, and how to check it", "",
     "Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every check yourself, no key needed: `npm install && node scripts/claims.ts --check`.", "",
     ...(["Working product", "Innovation", "Market fit", "Code quality"] as const).flatMap((k) => [
-      `## ${k}`, "", ...claims.filter((c) => c.criterion === k).flatMap((c) => [`**${c.claim}**`, ...(c.limit ? [`<br>${c.limit}`] : []), "", ...c.checks.map((x) => `- ${command(x)}`), ...(c.see.length ? [`- See: ${c.see.map((s) => (s.startsWith("http") ? `<${s}>` : `[${s}](${s})`)).join(", ")}`] : []), ""]),
+      `## ${k}`, "", ...claims.filter((c) => c.criterion === k).flatMap((c) => [`**${c.claim}**`, ...(c.limit ? [`<br>${c.limit}`] : []), "", ...(c.checks.length ? c.checks.map((x) => `- ${command(x)}`) : ["- No automatic check: read the document"]), ...(c.see.length ? [`- See: ${c.see.map((s) => (s.startsWith("http") ? `<${s}>` : `[${s}](${s})`)).join(", ")}`] : []), ""]),
     ]),
     "## What we don't claim", "", ...not_claimed.map((x) => `- ${x}`), "",
   ].join("\n");
@@ -111,7 +116,7 @@ const ours = (c: Check) => c.type === "json" && /\.(aiven|vercel)\.app$/.test(ne
 
 /** Every claim, checked. Returns the number that failed. */
 export async function checkAll(print = console.log): Promise<number> {
-  let failed = 0, unchecked = 0;
+  let failed = 0, unchecked = 0, byHand = 0;
   for (const c of load().claims) {
     const results = await Promise.all(c.checks.map((x) => run(x).catch((e) => ({ ok: false, noAnswer: e instanceof NoAnswer && !ours(x), found: String(e?.message ?? e).slice(0, 160) }))));
     const ok = results.every((r) => r.ok);
@@ -119,9 +124,12 @@ export async function checkAll(print = console.log): Promise<number> {
     const unknown = !ok && results.every((r) => r.ok || ("noAnswer" in r && r.noAnswer));
     if (unknown) unchecked++;
     else if (!ok) failed++;
+    // nothing a machine can check: a reader has to open the documents
+    if (!c.checks.length) { byHand++; print(`read  ${c.claim}\n        ${c.see.join(", ")}`); continue; }
     print(`${ok ? "ok  " : unknown ? "????" : "FAIL"}  ${c.claim}`);
     for (const r of results) if (!r.ok) print(`        ${r.found}`);
   }
+  if (byHand) print(`\n${byHand} claim(s) marked "read": no automatic check, the evidence is a document.`);
   if (unchecked) print(`\n${unchecked} claim(s) marked ????: a public server refused to answer. Try again later; for GitHub's limit, set GITHUB_TOKEN.`);
   return failed;
 }

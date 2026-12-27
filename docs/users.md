@@ -1,4 +1,4 @@
-# What the first outside users did, and what we changed
+# What the first testers did, and what we changed
 
 ## A friend, 25 December 2026
 

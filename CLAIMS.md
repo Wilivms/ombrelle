@@ -12,12 +12,12 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 **The contracts on testnet run the code of this repository.**
 
-- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
-- [`CBESKFPL…`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) runs code `d184920111e4…`
-- [`CC2VQZMG…`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) runs code `7b28fa2acf01…`
-- [`CDKLWKK7…`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) runs code `b1699b592e09…`
-- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…`
-- [`CAXORL5T…`](https://stellar.expert/explorer/testnet/contract/CAXORL5TWBQHI32YMKYG3HMDAI5BI3CCDGUTFUWOUHQQAKCEVFOBVKD6) runs code `08f765ac34b6…`
+- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…` (market)
+- [`CBESKFPL…`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) runs code `d184920111e4…` (oracle guard)
+- [`CC2VQZMG…`](https://stellar.expert/explorer/testnet/contract/CC2VQZMGPF5RTI7QET4TQZNB2PG4KIGLDFTIZAQBXVJVN63YGODQXOHY) runs code `7b28fa2acf01…` (policy market limits)
+- [`CDKLWKK7…`](https://stellar.expert/explorer/testnet/contract/CDKLWKK7PMSGQQLGODXVIW6WOPBTI7A5QZWACVTBSUYJ4KVJMXBC7RQK) runs code `b1699b592e09…` (policy transfer to)
+- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…` (policy loan guard)
+- [`CAXORL5T…`](https://stellar.expert/explorer/testnet/contract/CAXORL5TWBQHI32YMKYG3HMDAI5BI3CCDGUTFUWOUHQQAKCEVFOBVKD6) runs code `08f765ac34b6…` (loan oracle)
 - See: [scripts/verify-build.sh](scripts/verify-build.sh), <https://github.com/Wilivms/ombrelle/attestations>
 
 **A passkey account buys an option with one signature and no fee, and can sell it back before expiry.**
@@ -48,8 +48,8 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 ## Innovation
 
-**A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it lost 30 % of its collateral in the same fall.**
-<br>On testnet, on a pool we opened with Blend v2.1's own code; the accounts and the liquidator are ours, the price is XLM's real one. Mainnet loans are only read.
+**A put repays its owner's Blend loan before it is liquidated, with no action from the owner. An identical loan without it was liquidated nine minutes later: 30 % of its collateral was sold.**
+<br>On testnet, on a pool we opened with Blend v2.1's own code; the accounts and the liquidator are ours, the price is XLM's real one. The loans were opened a hair above their limit. The sale also cleared 26.39 USDC of debt, so its net cost was 1.49 USDC: the fall was tiny. Mainnet loans are only read.
 
 - [transaction `8621d121…`](https://stellar.expert/explorer/testnet/tx/8621d1211c72334a7d8dddbcd898ffc449c57cca14fbaa5ac48de409eac57bf8) succeeded
 - [transaction `c1d57c44…`](https://stellar.expert/explorer/testnet/tx/c1d57c4466a8c6e7f307cacacb044f99098a399a8894e4357b9d846927e8f431) succeeded
@@ -67,7 +67,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 **The agent can repay only with money the put earned. We used its real key to repay with the user's own USDC: the contract refused, on-chain. It also refuses to move the collateral, borrow, or make any other call.**
 
 - [transaction `f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) **failed, on purpose**
-- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…`
+- [`CCKVUKCE…`](https://stellar.expert/explorer/testnet/contract/CCKVUKCEQ45JFIDKMQ6RAGBRO2TDUN5NCWMJIE72SDZBUNPWIN2DFULI) runs code `2af7a6a4f500…` (policy loan guard)
 - See: [contracts/ombrelle_policy/loan_guard/src/lib.rs](contracts/ombrelle_policy/loan_guard/src/lib.rs), [contracts/ombrelle_policy/loan_guard/src/test.rs](contracts/ombrelle_policy/loan_guard/src/test.rs), [scripts/loan-demo.ts](scripts/loan-demo.ts)
 
 **The AI only writes rules. The user's own account enforces them: a trade over the limit failed on-chain.**
@@ -84,12 +84,13 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 **The settlement price drops a source that strays, waits rather than guesses, and records every source it used.**
 
-- `settlements.0.used.1.source` in [/api/indexer/settlements](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements?limit=1) ≤ undefined
+- `settlements.0.used.1.source` in [/api/indexer/settlements](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements?limit=1) is filled in
 - See: [contracts/oracle_guard/src/aggregate.rs](contracts/oracle_guard/src/aggregate.rs), <https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements>
 
 **Payouts can go to Protocol 30 muxed contract addresses, one per client of a custodian.**
 
-- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
+- [transaction `67ad8795…`](https://stellar.expert/explorer/testnet/tx/67ad879534de0d580721564fe131c245ce489eb18b7784b9756a06b958853193) succeeded
+- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…` (market)
 - See: [docs/PROOF.md](docs/PROOF.md), [contracts/market/src/lib.rs](contracts/market/src/lib.rs)
 
 ## Market fit
@@ -130,8 +131,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 **We broke the two main contracts in 1,014 ways to test the tests. 20 changes go unnoticed, and none changes a price, a payout or who is paid.**
 
-- [`CCQV33D3…`](https://stellar.expert/explorer/testnet/contract/CCQV33D35Z4OPKDW355AW2PHVJNWEXQJZ3EWNPXJBI2TK6QBOJRLRT2P) runs code `f2870de6a167…`
-- [`CBESKFPL…`](https://stellar.expert/explorer/testnet/contract/CBESKFPLBVPYJKEBOMU5WY6HWUY4ZKCEF4Z4T3JG237KCNIHS4K7XSJJ) runs code `d184920111e4…`
+- No automatic check: read the document
 - See: [docs/DECISIONS.md](docs/DECISIONS.md)
 
 **GitHub builds the contracts from this repository and signs where they came from.**
@@ -141,6 +141,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 
 **Every design decision is written down with what was rejected and why, and so are the known weaknesses.**
 
+- No automatic check: read the document
 - See: [docs/DECISIONS.md](docs/DECISIONS.md), [SECURITY.md](SECURITY.md), [docs/architecture.md](docs/architecture.md)
 
 ## What we don't claim

@@ -46,9 +46,9 @@ The ones to open first are in the [README](../README.md#proof-on-testnet). `node
 
 Since then the keeper has settled, unattended, every expiry that had an open position; the others need no price. Two were late: XLM on 18 December by 38 minutes, and BTC on 24 December by two hours, because a refusal from Pyth blocked it. That cause is fixed ([E22](DECISIONS.md)). [Full list with each oracle's price](https://merry-measured-bulldog.eur-1.aiven.app/api/indexer/settlements).
 
-**The loan guard (26 December 2026): three identical loans, one real fall**
+**The loan guard (26 December 2026): three identical loans**
 
-Each posted 800 XLM and borrowed 65.97 USDC on our Blend v2.1 pool, at a health of 1.0005 with XLM at 0.115763. Then XLM's real price slipped to 0.115653. All the accounts, and the liquidator, are ours.
+Each posted 800 XLM and borrowed 65.97 USDC on our Blend v2.1 pool, at a health of 1.0005 with XLM at 0.115763. That is under the guard's trigger of 1.01, so it acted at once, at 20:51 UTC. Nine minutes later XLM's real price was 0.115708, 0.05 % lower: the two loans that nobody had repaid could be liquidated. All the accounts, and the liquidator, are ours.
 
 | What | Transaction |
 |---|---|
