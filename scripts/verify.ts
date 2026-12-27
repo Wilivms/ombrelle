@@ -1,6 +1,6 @@
 // Checks the README's on-chain claims against public Stellar testnet endpoints. No key, no .env, read-only.
 //   node scripts/verify.ts
-// 1. every transaction hash in README.md and docs/PROOF.md exists on Horizon, successful unless the README says FAILED
+// 1. every transaction hash in README.md, docs/PROOF.md and docs/users.md exists on Horizon, successful unless the README says FAILED
 // 2. every contract is live, and runs the WASM recorded in deployments/testnet.json
 // 3. the hosted services answer, and three makers return quotes signed for this market
 // 4. every claim of claims.json holds
@@ -12,7 +12,7 @@ const ROOT = new URL("..", import.meta.url).pathname;
 const HORIZON = "https://horizon-testnet.stellar.org";
 const RPC = process.env.STELLAR_RPC_URL || "https://soroban-testnet.stellar.org";
 const GATEWAY = process.env.GATEWAY_URL || "https://merry-measured-bulldog.eur-1.aiven.app";
-const claims = ["README.md", "docs/PROOF.md"].map((f) => readFileSync(ROOT + f, "utf8")).join("\n");
+const claims = ["README.md", "docs/PROOF.md", "docs/users.md"].map((f) => readFileSync(ROOT + f, "utf8")).join("\n");
 const deployed = JSON.parse(readFileSync(`${ROOT}deployments/testnet.json`, "utf8"));
 
 let failed = 0;
@@ -25,7 +25,7 @@ const json = async (url: string, init?: RequestInit) => {
   return { status: res.status, body: await res.json().catch(() => null) };
 };
 
-console.log("Transactions in README.md and docs/PROOF.md");
+console.log("Transactions in README.md, docs/PROOF.md and docs/users.md");
 /** one row per hash: a row that says FAILED must be a rejected transaction, any other a successful one */
 const rows = new Map<string, string>();
 for (const line of claims.split("\n"))

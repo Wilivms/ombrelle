@@ -56,7 +56,7 @@ You have now used the core of Ombrelle. The other features take about a minute e
 | **Check us** (no account) | *Ledger*, *Check us* | Press *Run the checks* | Contract code, collateral, last settlements and a refused trade, read from Stellar by your browser |
 | **Public ledger** | *Ledger* | Open any proof | Every trade, and what the makers earned |
 
-**Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet. Everything except the agent and the loan works without a passkey.
+**Good to know.** Earn locks your XLM, so try the agent first: it protects the XLM you hold. Your maker needs 250 USDC with its bond, so the site gives you 200 more test USDC, once per account and while the day's budget lasts. Varial (the former Freighter), xBull, Albedo and Lobstr work too, set to testnet. Everything except the agent, the loan and the quantum-safe key works without a passkey.
 
 ## Check it yourself
 This checks every transaction, contract and service named in this README, with no key and no setup beyond Node 24:
@@ -147,6 +147,7 @@ flowchart LR
     OG[oracle_guard<br/>settlement price]
     PA[market_limits + transfer_to<br/>loan_guard: limits on the agent]
     BL[Blend v2.1 pool<br/>loans against XLM]
+    PQ[mldsa_verifier<br/>optional second key]
   end
   O[(Reflector · Chainlink<br/>RedStone · Pyth)]
   N[Noether perps]
@@ -155,6 +156,7 @@ flowchart LR
   GW -- request --> Q -- signed quotes --> GW
   F -- one signature --> U --> M
   U -- installs limits --> PA
+  U -. second signature .-> PQ
   AG -- trades --> M
   AG -- repays with the put's money --> BL
   M & BL -. checked by .-> PA
@@ -189,6 +191,9 @@ The LLM (Claude Opus 5.5) turns a sentence into a structured policy. Code valida
 ### The loan guard
 One rule, checked by one contract without an admin ([`loan_guard`](contracts/ombrelle_policy/loan_guard)). The agent may sell the put that covers the loan, only when XLM is near the liquidation price on the oracle and never for less than 80 % of what it would pay; and it may repay the loan, **only with money the put earned**. The user's own USDC is out of reach, and every other call is refused. If a liquidation has already started, the repayment closes it. [Full description, settings and limits](docs/loan-guard.md).
 
+### The quantum-safe key
+Signatures used today, passkeys included, could be forged by a large enough quantum computer. None exists yet. A passkey account can add a second key, ML-DSA-65, which Stellar can check since Protocol 30. The account then refuses anything its owner signs without both. The browser derives this key from the passkey at each touch and stores nothing; [`mldsa_verifier`](contracts/mldsa_verifier/src/lib.rs), a contract with no admin, checks it. It is off by default. [What it covers, and what it doesn't](docs/quantum.md).
+
 ### Pricing
 - **BTC:** a volatility smile (SVI) fitted to live Deribit prices.
 - **XLM:** no listed option to fit, so a GARCH(1,1) volatility forecast with a parametric smile.
@@ -199,7 +204,7 @@ One rule, checked by one contract without an admin ([`loan_guard`](contracts/omb
 Passkey accounts are OpenZeppelin smart accounts created with Smart Account Kit; OpenZeppelin Channels relays their transactions. Classic wallets sign a zero-fee transaction that the gateway wraps in a fee-bump. When testnet rent spiked on 22 December 2026, one trade went from 0.4 to about 590 XLM of network fee: the gateway paid it, and users still saw 0.
 
 ## Built during the hackathon
-Everything in this repository was written for Stellar Hacks: Full Orbit. The first commit is from 16 December 2026, two days after submissions opened, and no code comes from an earlier project. AI coding agents wrote much of it; the history shows each step. Third-party code comes in as declared dependencies: OpenZeppelin contracts, Smart Account Kit, Stellar Wallets Kit, the Stellar SDKs.
+Everything in this repository was written for Stellar Hacks: Full Orbit. The first commit is from 16 December 2026, two days after submissions opened, and no code comes from an earlier project. AI coding agents wrote much of it; the history shows each step. Third-party code comes in as declared dependencies: OpenZeppelin contracts, Smart Account Kit, Stellar Wallets Kit, the Stellar SDKs, `@noble/post-quantum`. The loan pool runs Blend's own code.
 
 **Nothing in the product is mocked.** Trades, oracle prices, settlements, agent limits and hedges are real testnet transactions. Two things in the repository exist only for testing, and are named so: `contracts/local_oracles`, used on a private network where the real oracles don't exist, and TEST series, short expiries that are flagged on-chain and left out of every statistic.
 
@@ -331,9 +336,10 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **Testnet only, not audited.** The USDC and the options have no value.
 - **We run all the makers but one.** On 27 December a friend opened his from the site: [his rules and his test money](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ), our program. It answers requests and has not won one yet. The others are ours: Reference, Mistral and Sirocco (admin-registered), and three that registered by themselves: a maker-min we host on Aiven, and two hosted makers opened from the site to test it. They have separate keys and vaults, but one operator. On XLM, Mistral prices from the distribution of real past returns and Reference and Sirocco from a volatility model; on BTC all three use the same Deribit curve. Nobody outside has joined with a program of their own yet. A maker a visitor creates from a sentence uses their rules and funds but **our program and our reference model**: we label it that way, count it apart, and don't call it independent.
 - **The 100 USDC bond isn't slashable.** It sits outside the maker's tradable vault, so one bond backs one maker and fills never touch it; a maker needs 100 USDC plus working capital. Self-registered makers can open at most half of each series' cap (10 % each), and our headline stats count them apart. Takers are protected by full collateral, not by the bond.
-- **Almost all trades so far are ours.** Positions 1 to 99 are our checks and the agent's demo account. The first from another person is position 100 (25 December, [transaction](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b)): a friend of the team, on his own phone and account, who also opened and closed his own maker ([what we learned](docs/users.md)). The public stats leave our checks out; they stay visible on-chain ([list](deployments/testnet-accounts.json)). Five more puts, bought on 26 December ([111](https://stellar.expert/explorer/testnet/tx/7f26832d5ab53c32abb215f7bc5cfd00063719c5cb8a0e3c2269221cedb09bbd), [112](https://stellar.expert/explorer/testnet/tx/af985d5cb21c258633b1ad13d27ce20fcfe6789bf532d27c7cfe83035a7275ed), [117](https://stellar.expert/explorer/testnet/tx/c0679a79380e267c1973288bdaf176820ab431b038f7366bce5a7db2a5eafdbd), [118](https://stellar.expert/explorer/testnet/tx/1e0b6e6194d77755b510d88e80b4ff9184638a2138b1c1c73937d34c1c512e7b), [119](https://stellar.expert/explorer/testnet/tx/625426aee0c242b5492fa9759715e8350c8a99a04d451e429f1adccc8dc50f09)), come from accounts we don't know, opened with the site's one-click test account: free test money, so no sign of demand. Position 133 ([transaction](https://stellar.expert/explorer/testnet/tx/91f7fe03637f077efbe02b8f30e3faecb961b5117e3f26cffe607b4d339c5a7c)) is a second friend's, on his phone: what he said led to the phone version of the site.
+- **Almost all trades so far are ours.** Positions 1 to 99 are our checks and the agent's demo account. The first from another person is position 100 (25 December, [transaction](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b)): a friend of the team, on his own phone and account, who also opened and closed his own maker ([what we learned](docs/users.md)). The public stats leave our checks out; they stay visible on-chain ([list](deployments/testnet-accounts.json)). Two friends have tried it, and the second runs the maker above. Eight purchases on 26 and 27 December, and one agent policy, come from accounts we don't know, opened on the site with free test money: no sign of demand. [Each one, with its transaction](docs/users.md).
 - **XLM pricing is a model**, since there is no listed XLM option to compare with. A few days of data can't prove it right.
 - **The agent needs a passkey account.** Classic wallets can trade but can't carry its limits. It exits early only to save a loan.
+- **The quantum-safe key covers the owner's signature only.** The agent's key, makers' quotes and the network itself still use Ed25519. It has been tried with a simulated passkey, not yet with a real Touch ID or Face ID, and a lost passkey can't be recovered. Other Stellar wallets offer ML-DSA accounts too.
 - **The loan guard works on testnet loans.** A mainnet loan is read, not repaid. It isn't a guarantee either: in the replay, 1 liquidation in 17 still happens, and [what could make it worse](docs/replay-loans.md#what-could-make-it-worse-than-this) is written down.
 - **No floor after 26 February 2027.** Up to that day, a floor lasts until 08:00 UTC on the date you ask for. "Until March" is held by one put to 26 February at the exact strike, the last day we list before the services' end date; the days after it have no floor, and the agent's answer says so with the dates.
 - **An early exit needs a maker's bid.** There is no pool behind it.
