@@ -5,6 +5,7 @@ import { drawLedger, mountLedger } from "./pages/ledger.ts";
 import { drawLoan, mountLoan } from "./pages/loan.ts";
 import { drawLoans, mountLoans } from "./pages/loans.ts";
 import { drawMaker, mountMaker } from "./pages/maker.ts";
+import { drawPlay, mountPlay } from "./pages/play.ts";
 import { drawPositions, mountPositions, tickPositions } from "./pages/positions.ts";
 import { mountProof } from "./pages/proof.ts";
 import { drawProtect, mountProtect } from "./pages/protect.ts";
@@ -17,6 +18,7 @@ import { onSession, refresh, restoreSession } from "./wallet/session.ts";
 
 const DRAW: Record<Page, (fresh: boolean) => void> = {
   home: drawHome,
+  play: drawPlay,
   trade: drawTrade,
   protect: drawProtect,
   loans: () => (drawLoans(), drawLoan()),
@@ -29,6 +31,7 @@ const draw = (p: Page, fresh: boolean) => live.loaded && DRAW[p](fresh);
 
 for (const el of $$<HTMLElement>("[data-para]")) el.innerHTML = parasol(Number(el.dataset.para));
 mountHome();
+mountPlay();
 mountTrade();
 mountProtect();
 mountLoans();

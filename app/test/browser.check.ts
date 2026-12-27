@@ -17,7 +17,7 @@ const HEADERS = Object.fromEntries(
   JSON.parse(readFileSync(join(DIST, "../vercel.json"), "utf8")).headers[1].headers.map((h: any) => [h.key, h.value]),
 );
 const TYPES: Record<string, string> = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".webp": "image/webp", ".jpg": "image/jpeg", ".png": "image/png" }; // prettier-ignore
-const PAGES = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"];
+const PAGES = ["home", "play", "trade", "protect", "loans", "maker", "positions", "ledger"];
 
 let failed = 0;
 const check = (ok: boolean, what: string) => {

@@ -1,6 +1,12 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-27 10:45 UTC. Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-27 14:30 UTC. Deadline: 2026-12-29 20:00 UTC._
+
+## Play: the whole product, one button per step (2026-12-27)
+`#play` (`app/src/play.ts`, `app/src/pages/play.ts`). Eight steps on a throwaway test account, or on the account already connected; *Play it all for me* runs them in a row (1 min 43 on our test).
+- **Real:** a put bought, sold back, a covered call sold. The agent's answer is the live AI's, on the demo account. The two cheats are simulations answered by the live contracts. The loan's three transactions are read again from Horizon.
+- **A step that fails** says why, stops the automatic run, and can be tried again or skipped. The game survives a reload (session storage).
+- **Home, on the way:** the headline went under the menu on laptops 720 to 768 px high, and the parasol covered the text around 1,024 px wide. Both fixed.
 
 ## A quantum-safe key for passkey accounts (2026-12-27)
 [quantum.md](quantum.md), DECISIONS E36. New contract `mldsa_verifier` `CBP35TDADSDXE3BFCWKXROQCEJFT2UEWML4JWC334EJEFM6FRIOT53DB`, code and instance paid to 15 March 2027. The site only: no service and no other contract changed.

@@ -6,6 +6,11 @@
     "how": "Built for Stellar Hacks: Full Orbit, category Wild. Soroban contracts in Rust, services in TypeScript and Python, site in TypeScript. Everything runs on Stellar testnet; nothing in the product is simulated.",
     "links": [
       [
+        "Play",
+        "https://ombrelle.vercel.app/#play",
+        "the whole product in eight steps, one button each, no wallet: three real trades, the agent, two refused cheats, a repaid loan, the checks"
+      ],
+      [
         "README",
         "https://github.com/Wilivms/ombrelle/blob/main/README.md",
         "the idea in two minutes, how to try it, how to run it"

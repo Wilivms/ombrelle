@@ -338,6 +338,7 @@ main > section {
   display: none;
 }
 body[data-p="home"] #home,
+body[data-p="play"] #play,
 body[data-p="trade"] #trade,
 body[data-p="protect"] #protect,
 body[data-p="loans"] #loans,
@@ -776,17 +777,17 @@ body[data-p="ledger"] #ledger {
   margin-bottom: 10px;
   font-size: 26px;
 }
-.chr .big {
+:is(.chr, #plCard) .big {
   margin-bottom: 14px;
   font-weight: 600;
   font-size: clamp(44px, 5.6vw, 76px);
   line-height: 1;
   letter-spacing: -0.045em;
 }
-.chr .yes {
+:is(.chr, #plCard) .yes {
   color: var(--ok);
 }
-.chr .no {
+:is(.chr, #plCard) .no {
   color: var(--coral);
 }
 .plot {
@@ -2771,4 +2772,133 @@ nav .ic {
   font-weight: 600;
   text-decoration: underline;
   text-underline-offset: 3px;
+}
+
+/* ------------------------------------------------------------------ Play: eight steps, one button each */
+.pl {
+  display: inline-block;
+  margin-top: 16px;
+  font-weight: 600;
+  font-size: 18px;
+  color: #fff;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 5px;
+}
+.pl:hover {
+  text-decoration-color: var(--sun);
+}
+.plan {
+  list-style: none;
+  padding: 0;
+  margin-top: 28px;
+  overflow: hidden;
+}
+.plan li + li {
+  border-top: 1px solid var(--line);
+}
+.plan button {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 14px;
+  align-items: center;
+  width: 100%;
+  padding: 11px 18px;
+  border: 0;
+  background: none;
+  text-align: left;
+  transition: background 0.2s;
+}
+.plan button:disabled {
+  cursor: default;
+  color: inherit;
+  opacity: 1;
+}
+.plan button:not(:disabled):hover {
+  background: var(--wash);
+}
+.plan button[aria-current] {
+  background: #fff7c2;
+}
+.plan i {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  background: var(--wash);
+  font-style: normal;
+  font-weight: 600;
+  font-size: 15px;
+}
+.plan [aria-current] i {
+  background: var(--sun);
+}
+.plan .ok i {
+  background: var(--ink);
+  color: #fff;
+}
+.plan b {
+  display: block;
+  font-weight: 600;
+  font-size: 17px;
+  letter-spacing: -0.01em;
+}
+.plan small {
+  display: block;
+  font-size: 14.5px;
+  color: var(--mute);
+}
+@media (max-width: 600px) {
+  .pl {
+    margin-top: 10px;
+    font-size: 16px;
+  }
+  .plan button {
+    padding: 9px 14px;
+  }
+}
+@media (max-width: 600px) {
+  #play .under {
+    min-height: 0;
+    padding-top: 18px;
+  }
+}
+/* a laptop: the headline stays under the menu, and the quote above the fold */
+@media (min-width: 1200px) {
+  .hero .sub {
+    max-width: 25em;
+  }
+}
+@media (min-width: 901px) and (max-height: 800px) {
+  .hero .wrap {
+    padding-block: 84px 26px;
+    gap: 16px;
+  }
+  .hero h1 {
+    font-size: min(4.3vw, 54px);
+  }
+  .hero .sub {
+    margin-top: 12px !important;
+    font-size: 17px;
+    line-height: 1.35;
+  }
+  .pl {
+    margin-top: 10px;
+    font-size: 17px;
+  }
+  .quick {
+    padding: 15px 20px;
+  }
+  .quick .ladder {
+    margin-top: 6px;
+  }
+}
+/* the last menu words can be over the foam or the parasol */
+@media (min-width: 601px) {
+  body:not(.past) nav a {
+    text-shadow:
+      0 0 3px rgba(0, 42, 74, 0.85),
+      0 0 14px rgba(0, 42, 74, 0.75);
+  }
 }

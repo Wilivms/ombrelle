@@ -171,7 +171,9 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
           k = nar ? (W / 1000) * (W < 600 ? 1.08 : 0.84) : Math.max(W / 2000, Hh / 1125),
           slot = home.querySelector(".slot"),
           U = Math.max(78, 215 * k);
-        const fx = nar ? W - 2000 * k + (W < 600 ? 26 : 20) : W - 2000 * k,
+        const fx = nar
+            ? W - 2000 * k + (W < 600 ? 26 : 20)
+            : Math.max(W - 2000 * k, 500 - 1081 * k) /* the canopy stays clear of the words */,
           fy = nar ? top(slot) - 10 : (Hh - 1125 * k) / 2;
         /* the headline's own box: the swim ring stays clear of it */
         const words = document.createRange();
@@ -251,7 +253,7 @@ gl_FragColor=mode>1.5?vec4(vec3(.13,.11,.12)*c.a*al,c.a*al):vec4(c.rgb*lit,c.a)*
     new ResizeObserver(lay).observe(main);
     addEventListener("resize", lay);
     /* called by the router right after the page is swapped: `from` is how far the old page was scrolled */
-    const ORDER = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"];
+    const ORDER = ["home", "play", "trade", "protect", "loans", "maker", "positions", "ledger"];
     addEventListener("ombrelle:page", (e) => {
       const p0 = page,
         old = { ...L, scroll: e.detail.scroll };

@@ -6,6 +6,9 @@
 
 Market makers compete for every trade. Everything that could be owed is locked in a contract from the start. An AI agent can do the work, inside limits your own account enforces.
 
+### ▶ [Play it: the whole product in 2 minutes, one button per step](https://ombrelle.vercel.app/#play)
+No wallet, no sign-up. *Play it all for me* does it in one click.
+
 [![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
 ## The idea in 2 minutes
@@ -50,6 +53,21 @@ The AI only writes the rules. You read them and sign them, and the chain enforce
 
 ## Try it in 2 minutes
 Nothing to install and nothing to pay: test money is given to you and network fees are paid for you.
+
+**The short way: [Play](https://ombrelle.vercel.app/#play).** Eight steps, one button each, or all of them with *Play it all for me*:
+
+| Step | What happens | Real? |
+|---|---|---|
+| 1. Buy a floor | A test account opens, the makers compete, the best price wins | A transaction |
+| 2. Sell it back | The makers bid for your option before its expiry | A transaction |
+| 3. Get paid on your XLM | You sell a covered call | A transaction |
+| 4. Ask the agent | One sentence becomes limits | The live AI. You sign them on *Protect*, with a passkey |
+| 5. Turn the agent bad | It asks for 100 times its limit: refused | The live contract's answer, nothing is sent |
+| 6. Cheat a maker | You halve a signed price: refused | The live contract's answer, nothing is sent |
+| 7. Save a loan | An option repaid one of our loans on 27 December, unattended | Its transactions, read again from Stellar |
+| 8. Check us | Your browser compares our figures with Stellar and GitHub | Public servers, not ours |
+
+**Or by hand:**
 
 1. **Get an account.** Open [ombrelle.vercel.app](https://ombrelle.vercel.app), press *Connect*, then *Try it now with a test account*. One click, no wallet, no sign-up: you receive 100 test USDC and 20 XLM. For the AI agent, choose *Create an account with a passkey* instead (Touch ID, Face ID or a security key).
 2. **Buy protection.** Open *Trade* and press *Get quotes*. The makers answer side by side. Press *Buy for … USDC* within 30 seconds; the test account signs by itself.

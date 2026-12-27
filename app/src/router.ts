@@ -1,6 +1,6 @@
 import { $, $$, still } from "./ui.ts";
 
-export const PAGES = ["home", "trade", "protect", "loans", "maker", "positions", "ledger"] as const;
+export const PAGES = ["home", "play", "trade", "protect", "loans", "maker", "positions", "ledger"] as const;
 export type Page = (typeof PAGES)[number];
 const isPage = (s: string): s is Page => (PAGES as readonly string[]).includes(s);
 
@@ -33,7 +33,7 @@ function route() {
     const scroll = scrollY;
     document.body.dataset.p = to;
     closeMore();
-    $("#more").classList.toggle("cur", to === "maker" || to === "ledger");
+    $("#more").classList.toggle("cur", to === "play" || to === "maker" || to === "ledger");
     for (const a of $$<HTMLAnchorElement>("nav a")) {
       if (a.hash === `#${to}`) a.setAttribute("aria-current", "page");
       else a.removeAttribute("aria-current");

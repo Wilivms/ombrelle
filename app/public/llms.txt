@@ -7,6 +7,7 @@ Built for Stellar Hacks: Full Orbit, category Wild. Soroban contracts in Rust, s
 This site is a web app: its pages are drawn by JavaScript. The same information, readable without it:
 
 ## Start here
+- [Play](https://ombrelle.vercel.app/#play): the whole product in eight steps, one button each, no wallet: three real trades, the agent, two refused cheats, a repaid loan, the checks
 - [README](https://github.com/Wilivms/ombrelle/blob/main/README.md): the idea in two minutes, how to try it, how to run it
 - [CLAIMS](https://github.com/Wilivms/ombrelle/blob/main/CLAIMS.md): each claim with its evidence, by judging criterion
 - [The loan guard](https://github.com/Wilivms/ombrelle/blob/main/docs/loan-guard.md): a put that repays a Blend loan before it is liquidated
