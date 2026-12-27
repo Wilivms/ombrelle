@@ -33,13 +33,7 @@ function drawFills() {
   const rows = live.fills.filter((f) => filter === "all" || (filter === "open" ? running(f) : f.asset === filter));
   const cut = showAll ? rows : rows.slice(0, FIRST);
   const state = (f: (typeof rows)[number]) =>
-    running(f)
-      ? '<span class="pill o">Open</span>'
-      : f.status === "sold"
-        ? '<span class="pill">Sold back</span>'
-        : f.payout
-          ? `<span class="pill">Paid ${usd(f.payout)}</span>`
-          : '<span class="pill">Expired</span>';
+    running(f) ? "Open" : f.status === "sold" ? "Sold back" : f.payout ? `Paid ${usd(f.payout)}` : "Expired";
   const line = (f: (typeof rows)[number]) =>
     `<tr><td><strong style="font-weight:600">${f.asset} ${INSTRUMENT[f.instrument] ?? f.instrument}</strong> ${f.strikes.map((k) => strike(f.asset, k)).join(" to ")}</td><td data-l="Size">${num(f.size)}</td><td data-l="Premium, USDC">${usd(f.premium)}</td><td data-l="Maker">${esc(f.maker)}</td><td data-l="Expiry">${day(f.expiry)}</td><td data-l="Result">${state(f)}</td><td data-l="Proof">${link(txUrl(f.tx), f.tx.slice(0, 6))}</td></tr>`;
   $("#fills").innerHTML =

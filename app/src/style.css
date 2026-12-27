@@ -582,7 +582,7 @@ body[data-p="ledger"] #ledger {
 }
 .strip {
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
 }
 .strip > div {
   padding: 20px 22px;
@@ -699,19 +699,25 @@ body[data-p="ledger"] #ledger {
 }
 
 .sec {
-  padding-block: clamp(52px, 6.5vw, 96px);
+  padding-block: clamp(44px, 4.6vw, 68px);
 }
 .head {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
   align-items: end;
-  gap: 16px 40px;
-  margin-bottom: clamp(22px, 3vw, 38px);
+  gap: 10px 40px;
+  margin-bottom: 26px;
+}
+.head > p {
+  flex: 0 0 100%;
+  padding-right: max(0px, 100% - 44em);
 }
 .head p {
-  max-width: 34em;
   color: var(--dim);
+}
+.head > div {
+  max-width: 44em;
 }
 .fix {
   display: grid;
@@ -1003,11 +1009,13 @@ body:not(.live) .foot {
 .pay svg {
   display: block;
   width: 100%;
-  height: 330px;
+  height: 200px;
+  margin-top: 8px;
   touch-action: pan-y;
   overflow: visible;
 }
 .tabs {
+  position: relative;
   display: flex;
   gap: 2px;
   margin: 0 0 4px;
@@ -1031,7 +1039,6 @@ body:not(.live) .foot {
   border-color: var(--ink);
 }
 .book {
-  margin-top: 28px;
   padding: 8px 14px 14px;
 }
 #chain tr[data-i] {
@@ -1092,9 +1099,11 @@ body:not(.live) .foot {
   height: 1.5px;
   background: var(--blue);
 }
+.side {
+  display: grid;
+  gap: 20px;
+}
 .tick {
-  position: sticky;
-  top: 88px;
   padding: 22px;
   background: #fff;
 }
@@ -1257,10 +1266,6 @@ body:not(.live) .foot {
   .desk {
     grid-template-columns: minmax(0, 1fr);
   }
-  .tick {
-    position: static;
-    order: -1;
-  }
 }
 @media (max-width: 560px) {
   #chain .hs {
@@ -1412,6 +1417,9 @@ body:not(.live) .under {
   height: 10px;
   border-radius: 50%;
   background: var(--ok);
+}
+.st.wait i {
+  background: #d99a00;
 }
 .st.bad {
   color: var(--coral);
@@ -1954,11 +1962,6 @@ body:not(.loaded) .wait {
 }
 
 /* ------------------------------------------------------------------ loans */
-.lead3 {
-  max-width: 36em;
-  color: var(--dim);
-  font-size: clamp(18px, 1.6vw, 21px);
-}
 .lsform {
   margin-top: 26px;
   padding: 24px;
@@ -2130,9 +2133,58 @@ body:not(.loaded) .wait {
 }
 
 /* ------------------------------------------------------------------ phones: one task per screen, the rest folded */
+/* what do you want to do? */
+.ways {
+  padding-top: 44px;
+}
+.ways h2 {
+  margin-bottom: 20px;
+}
+.ways ul {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  overflow: hidden;
+}
+.ways li + li {
+  border-left: 1px solid var(--line);
+}
+.ways a {
+  position: relative;
+  display: block;
+  height: 100%;
+  padding: 20px 40px 22px 22px;
+  text-decoration: none;
+  transition: background 0.2s;
+}
+.ways a::after {
+  content: "";
+  position: absolute;
+  right: 18px;
+  top: 50%;
+  width: 8px;
+  height: 8px;
+  margin-top: -5px;
+  border: solid var(--ink);
+  border-width: 2px 2px 0 0;
+  rotate: 45deg;
+}
+.ways a:hover {
+  background: var(--wash);
+}
+.ways b {
+  display: block;
+  font-weight: 600;
+  font-size: 19px;
+  letter-spacing: -0.02em;
+}
+.ways small {
+  display: block;
+  margin-top: 3px;
+  font-size: 15px;
+  color: var(--mute);
+}
 .slim,
 .foldh,
-.ways,
 #more,
 #moreMenu,
 nav .ic {
@@ -2284,8 +2336,13 @@ nav .ic {
   .strip dd {
     font-size: 18px;
   }
-  .ways {
+  .ways ul {
     display: block;
+  }
+  .ways li + li {
+    border-left: 0;
+  }
+  .ways {
     padding-top: 26px;
   }
   .ways h2 {
@@ -2303,18 +2360,6 @@ nav .ic {
   .ways b {
     font-weight: 600;
     font-size: 16px;
-  }
-  .ways a::after {
-    content: "";
-    position: absolute;
-    right: 18px;
-    top: 50%;
-    width: 8px;
-    height: 8px;
-    margin-top: -5px;
-    border: solid var(--ink);
-    border-width: 2px 2px 0 0;
-    rotate: 45deg;
   }
 
   /* a folded section is one line */
@@ -2442,19 +2487,11 @@ nav .ic {
     gap: 12px;
     padding-bottom: 20px;
   }
-  .desk > div {
-    display: contents;
+  .side {
+    gap: 12px;
   }
   .desk .book {
-    order: 1;
-    margin: 0;
     padding: 4px 0 10px;
-  }
-  .desk .tick {
-    order: 2;
-  }
-  .desk .pay {
-    order: 3;
   }
   .scroll,
   #chain tbody {
@@ -2667,5 +2704,27 @@ nav .ic {
   .ex button {
     padding-inline: 0;
     font-size: 13.5px;
+  }
+}
+@media (min-width: 601px) and (max-width: 900px) {
+  .ways ul {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ways li:nth-child(3) {
+    border-left: 0;
+  }
+  .ways li:nth-child(n + 3) {
+    border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 601px) {
+  #home .strip {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1001px) and (max-width: 1160px) {
+  .desk {
+    grid-template-columns: minmax(0, 1fr) 340px;
+    gap: 20px;
   }
 }

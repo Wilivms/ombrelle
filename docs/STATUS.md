@@ -2,8 +2,14 @@
 
 _Last update: 2026-12-27 10:45 UTC. Deadline: 2026-12-29 20:00 UTC._
 
+## Computer version, simplified (2026-12-27)
+- **Trade:** dates and strikes first, then the ticket, with the payoff chart under it: all three on one screen. The option on the ticket is in the address (`#trade/XLM/protect/<expiry>/<strike>/<size>`), so a reload, the back button or a shared link finds it.
+- **Home:** the four things one can do come right after the quick quote, and replace the separate section on loans. *Live strikes* and *Updated* are gone from the strip.
+- **Positions:** six past positions, then *Show all*. **Protect:** an agent waiting for a price is amber, no longer red. **Ledger:** results are plain text, no yellow badge on every row.
+- **Everywhere:** a section's text sits under its title; less empty space between sections.
+
 ## Phone version (2026-12-27)
-Asked for by a friend who tested on his phone (`docs/users.md`). Under 600 px only; computers are unchanged.
+Asked for by a friend who tested on his phone (`docs/users.md`). Under 600 px only.
 - **Layout:** last blocks of `app/src/style.css`. Secondary sections start with a `.foldh` title (`index.html`), opened in `main.ts`. `#more` opens Maker and Ledger.
 - **Sea:** `L.stop` in `beach.js`. On a phone the canvas covers the top of the page only, and is not redrawn while the page scrolls or once out of sight.
 - **Checked:** no overflow from 320 to 1440 px; accessibility with every section open (`check:browser`); on testnet at 390 px, an account with a passkey, a purchase, and a sentence turned into rules (not signed).

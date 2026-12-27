@@ -1,6 +1,6 @@
 import { drawCheat, mountCheat } from "./cheat.ts";
 import { CONTRACTS, contractUrl, txUrl } from "../config.ts";
-import { day, esc, price, short, shortDay, strike, usd, utcTime, type Asset } from "../format.ts";
+import { day, esc, price, short, shortDay, strike, usd, type Asset } from "../format.ts";
 import { bestPrice, defaultStrike, expiries, hasRoom, MAKERS, strikesFor, type Series, spread } from "../options.ts";
 import { live } from "../store.ts";
 import { $, $$, link, paint, roll, segmented, still } from "../ui.ts";
@@ -119,8 +119,6 @@ function drawStrip() {
       ["XLM price", live.spot.XLM.toFixed(4)],
       ["Next fixing in", "", "cd"],
       ["Makers online", live.makersOnline.replace("/", " of ")],
-      ["Live strikes", String(live.series.length)],
-      ["Updated", utcTime(live.updatedAt)],
     ]),
   );
   tick();

@@ -244,7 +244,7 @@ async function sign() {
 // ------------------------------------------------------------------ running rules
 const CAP = /^(.)/;
 const ISO = /\d{4}-\d\d-\d\dT[\d:.]+Z/g;
-function statusOf(p: Policy): { ok: boolean; text: string } {
+function statusOf(p: Policy): { ok: boolean; wait?: boolean; text: string } {
   const why = p.lastDecision?.reason ?? "";
   if (p.status === "paused") return { ok: false, text: "Paused" };
   const covered = why.match(/([\d.]+) of ([\d.]+) (\w+) already protected/);
@@ -255,7 +255,8 @@ function statusOf(p: Policy): { ok: boolean; text: string } {
       ok: true,
       text: `Floor held until ${day(Date.parse(held[3]) / 1000)}${Number(held[1]) < Number(held[2]) ? `, on ${num(Number(held[1]))} of ${num(Number(held[2]))}` : ""}`,
     };
-  if (/fixed floor: waiting for the keeper to list/.test(why)) return { ok: false, text: "Waiting for its expiry to be listed" };
+  if (/fixed floor: waiting for the keeper to list/.test(why))
+    return { ok: false, wait: true, text: "Waiting for its expiry to be listed" };
   if (p.lastDecision?.kind === "floor" || p.lastDecision?.kind === "migrated")
     return { ok: true, text: "Floor chosen, buying the put" };
   if (p.lastDecision?.kind === "activated") return { ok: true, text: "On, first check within minutes" };
@@ -263,10 +264,11 @@ function statusOf(p: Policy): { ok: boolean; text: string } {
   const call = why.match(/still open until (\d{4}-\d\d-\d\dT[\d:.]+Z)/);
   if (call) return { ok: true, text: `Call open until ${day(Date.parse(call[1]) / 1000)}` };
   if (p.lastDecision?.kind === "fill") return { ok: true, text: "Just traded" };
-  if (/waiting for the on-chain period budget/.test(why)) return { ok: false, text: "Waiting: its limit for the period is used" };
+  if (/waiting for the on-chain period budget/.test(why))
+    return { ok: false, wait: true, text: "Waiting: its limit for the period is used" };
   if (p.lastDecision?.kind === "rejected") return { ok: false, text: "Stopped by its own limits" };
-  if (p.lastDecision?.kind === "no_quote") return { ok: false, text: "Waiting for a price within budget" };
-  if (p.lastDecision?.kind === "refused_price") return { ok: false, text: "Waiting: every bid is too low" };
+  if (p.lastDecision?.kind === "no_quote") return { ok: false, wait: true, text: "Waiting for a price within budget" };
+  if (p.lastDecision?.kind === "refused_price") return { ok: false, wait: true, text: "Waiting: every bid is too low" };
   return {
     ok: true,
     text: why
@@ -288,7 +290,7 @@ function drawPolicies() {
     const stop = own
       ? `<button class="btn ghost" data-stop="${p.id}" ${stopping ? "disabled" : ""}>${stopping === p.id ? stoppingStep : "Revoke"}</button>`
       : "";
-    return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, ${p.floor === null ? "" : `floor ${strike(p.asset, p.floor)} USD, `}until ${day(p.end, SHORT)}${p.floor === null ? "" : `, up to ${usd(p.budget)} USDC ${p.budgetKind === "total" ? "in all" : "a week"}`}${own ? "" : ". Demo account"}</p>${stop}</li>`;
+    return `<li class="lay"><q>${esc(p.sentence)}</q><div class="st ${s.ok ? "ok" : s.wait ? "wait" : "bad"}"><i></i>${esc(s.text)}</div><p class="sm mute" style="margin-top:6px">${num(p.size)} ${p.asset}, ${p.floor === null ? "" : `floor ${strike(p.asset, p.floor)} USD, `}until ${day(p.end, SHORT)}${p.floor === null ? "" : `, up to ${usd(p.budget)} USDC ${p.budgetKind === "total" ? "in all" : "a week"}`}${own ? "" : ". Demo account"}</p>${stop}</li>`;
   };
   // folded on a phone, except when one of the rules is yours
   if (session.policies.length) $("#pol").parentElement!.querySelector(".fold")!.setAttribute("aria-expanded", "true");

@@ -20,7 +20,7 @@ const markScroll = () => document.body.classList.toggle("past", scrollY > (page(
 
 /** The content steps aside while the beach travels underneath (beach.js listens to `ombrelle:page`). */
 function route() {
-  const hash = location.hash.slice(1);
+  const hash = location.hash.slice(1).split("/")[0]; // what follows belongs to the page (trade.ts)
   const to: Page = isPage(hash) ? hash : "home";
   const from = page();
   const moved = started && from !== to;

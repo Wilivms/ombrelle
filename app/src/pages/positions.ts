@@ -232,6 +232,11 @@ export function mountPositions() {
     fresh = null; // disconnected: nothing of that account stays on screen
     exit = { name: "none" };
   });
+  $("#past").onclick = (e) => {
+    if ((e.target as Element).id !== "allPast") return;
+    showAll = true;
+    drawPositions();
+  };
   $("#held").onclick = (e) => {
     const b = (e.target as Element).closest("button");
     if (!b || exit.name === "signing") return;
@@ -308,6 +313,10 @@ function row(p: Position): string {
   return `<li><button type="button" data-id="${p.id}" aria-pressed="${p.id === view.id}"><span><b>${title(p)}</b><small>${kind(p)}</small></span><span>${value}<small>${close ? (earn ? "result so far" : "worth now") : ""}</small></span><span>${day(p.expiry)}<small>${timeLeft(p.expiry)}</small></span></button></li>`;
 }
 
+/** The past positions shown before "Show all". */
+const FIRST = 6;
+let showAll = false;
+
 function history(closed: Position[]): string {
   const line = (p: Position) => {
     // a covered call is paid first; buying it back, or ending above the strike, is what it costs
@@ -316,7 +325,7 @@ function history(closed: Position[]): string {
     const got = earn ? p.premium : p.payout;
     return `<tr><td><strong style="font-weight:600">${title(p)}</strong></td><td data-l="Paid, USDC">${usd(paid)}</td><td data-l="Received, USDC">${usd(got)}</td><td data-l="Expiry">${p.closedEarly ? "closed early" : day(p.expiry)}</td><td data-l="Result, USDC">${signed(got - paid)}</td><td data-l="Proof">${link(txUrl(p.tx), p.tx.slice(0, 6))}</td></tr>`;
   };
-  return `<div class="head"><h2>Past positions</h2><p>Settled by the contract after each fixing, or sold back before expiry.</p></div><div class="lay pack"><table class="stk"><thead><tr><th>Position</th><th>Paid, USDC</th><th>Received, USDC</th><th>Expiry</th><th>Result, USDC</th><th>Proof</th></tr></thead><tbody>${closed.map(line).join("")}</tbody></table></div>`;
+  return `<div class="head"><h2>Past positions</h2><p>Settled by the contract after each fixing, or sold back before expiry.</p></div><div class="lay pack"><table class="stk"><thead><tr><th>Position</th><th>Paid, USDC</th><th>Received, USDC</th><th>Expiry</th><th>Result, USDC</th><th>Proof</th></tr></thead><tbody>${(showAll ? closed : closed.slice(0, FIRST)).map(line).join("")}</tbody></table>${showAll || closed.length <= FIRST ? "" : `<button class="btn ghost" id="allPast" style="margin-top:18px">Show all ${closed.length}</button>`}</div>`;
 }
 
 /** Countdowns, without redrawing anything else. */

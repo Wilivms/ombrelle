@@ -64,6 +64,22 @@ function toIdle(error?: string) {
   phase = { name: "idle", error };
   badSize = null;
 }
+/** The option on the ticket is in the address, so that a reload or a shared link finds it: #trade/XLM/protect/1798617600/0.11/1000 */
+const address = () => ["#trade", t.asset, t.strategy, t.expiry, t.strike, t.size].join("/");
+function readAddress() {
+  const [name, asset, strategy, ...rest] = location.hash.split("/");
+  const [expiry, strike, size] = rest.map(Number);
+  if (name !== "#trade" || location.hash === address() || signing()) return;
+  if ((asset !== "XLM" && asset !== "BTC") || !["protect", "earn", "bet", "fall"].includes(strategy)) return;
+  openTicket({
+    asset,
+    strategy: strategy as Strategy,
+    expiry,
+    strike,
+    size: typeof readSize(String(size)) === "number" ? size : DEFAULT_SIZE[asset],
+  });
+}
+
 /** Keep the ticket on something listed. */
 function settle() {
   const possible = offered(live.series, t.asset);
@@ -398,6 +414,8 @@ export function readable(e: unknown): string {
 
 // ------------------------------------------------------------------ page
 export function mountTrade() {
+  readAddress();
+  addEventListener("hashchange", readAddress);
   $("#pay").onpointermove = (e) => {
     const r = (e.currentTarget as Element).getBoundingClientRect();
     hover = Math.min(1, Math.max(0, (e.clientX - r.left) / r.width));
@@ -452,6 +470,7 @@ export function mountTrade() {
 
 export function drawTrade() {
   settle();
+  if (location.hash.startsWith("#trade") && location.hash !== address()) history.replaceState(null, "", address());
   segmented(
     $("#tAsset"),
     [

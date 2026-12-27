@@ -159,7 +159,7 @@
           <h2>What do you want to do?</h2>
           <ul class="lay">
             <li>
-              <a href="#protect"><b>Protect my XLM</b><small>One sentence, and an agent does it</small></a>
+              <a href="#protect"><b>Protect my XLM</b><small>One sentence to an agent</small></a>
             </li>
             <li>
               <a href="#trade" data-way="earn"><b>Earn on my XLM</b><small>Get paid to sell it higher</small></a>
@@ -232,16 +232,6 @@
             style="right: -7%; bottom: -16%; width: clamp(230px, 27vw, 400px); height: clamp(300px, 34vw, 520px)"
           ></div>
         </div>
-        <div class="wrap sec wide">
-          <div class="head">
-            <h2>Borrowed against XLM? A put can save the loan</h2>
-            <a class="btn" href="#loans">See how it repays itself</a>
-          </div>
-          <p class="lead3">
-            When XLM falls too far, a lending pool sells your collateral at a discount. Ombrelle's agent sells part of your put to
-            the makers and repays before that, only with money the put earned.
-          </p>
-        </div>
         <div class="wrap sec on">
           <h2 class="foldh">
             <button type="button" class="fold" aria-expanded="false">
@@ -250,7 +240,7 @@
           </h2>
           <div class="head">
             <h2>What runs on-chain</h2>
-            <a class="btn" href="https://github.com/Wilivms/ombrelle">Read the code</a>
+            <a class="btn ghost" href="https://github.com/Wilivms/ombrelle">Read the code</a>
           </div>
           <ul class="ct lay" id="ct"></ul>
           <div
@@ -281,20 +271,18 @@
             <div class="seg sand" id="tStrat" role="group" aria-label="Strategy"></div>
           </div>
           <div class="desk">
-            <div>
+            <div class="lay book">
+              <div class="tabs scroll" id="tExp" role="group" aria-label="Expiry"></div>
+              <div id="chain"></div>
+            </div>
+            <div class="side">
+              <aside class="lay tick" id="tick"></aside>
               <div class="lay pay">
-                <div class="row">
-                  <h3 id="payT" aria-level="2"></h3>
-                  <span class="sm mute" id="payR"></span>
-                </div>
+                <h3 id="payT" aria-level="2"></h3>
+                <p class="sm mute" id="payR"></p>
                 <svg id="pay" role="img" aria-label="Result at expiry for each price"></svg>
               </div>
-              <div class="lay book">
-                <div class="tabs scroll" id="tExp" role="group" aria-label="Expiry"></div>
-                <div id="chain"></div>
-              </div>
             </div>
-            <aside class="lay tick" id="tick"></aside>
           </div>
         </div>
       </section>
@@ -322,7 +310,7 @@
           </h2>
           <div class="head">
             <h2>Running on testnet now</h2>
-            <p>The agent checks them every five minutes and trades only inside the limits their owner signed.</p>
+            <p>The agent checks every five minutes, and trades only inside the limits the owner signed.</p>
           </div>
           <p class="err" id="polErr" role="alert" hidden></p>
           <ul class="pol" id="pol"></ul>
