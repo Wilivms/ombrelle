@@ -233,6 +233,28 @@
       ]
     },
     {
+      "id": "loan-expiry",
+      "criterion": "Working product",
+      "claim": "When a put expires, the hosted agent repays the loan with the payout by itself: on 27 December, 80 seconds after the settlement.",
+      "limit": "On testnet; the account is ours, and nobody touched the services.",
+      "see": [
+        "docs/PROOF.md",
+        "agent/src/loans.ts"
+      ],
+      "checks": [
+        {
+          "type": "tx",
+          "hash": "5eddb0f176afc843e1a4998d997627b8f69d534ee4d5456a4cb0e717d7badc3a",
+          "successful": true
+        },
+        {
+          "type": "tx",
+          "hash": "5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb",
+          "successful": true
+        }
+      ]
+    },
+    {
       "id": "loan-limits",
       "criterion": "Innovation",
       "claim": "The agent can repay only with money the put earned. We used its real key to repay with the user's own USDC: the contract refused, on-chain. It also refuses to move the collateral, borrow, or make any other call.",

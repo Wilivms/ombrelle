@@ -4,7 +4,7 @@ _Last update: 2026-12-26 19:55 UTC (everything deployed). Deadline: 2026-12-29 2
 
 ## The loan pool moves to Blend v2.1 (2026-12-26, 20:15–21:45 UTC)
 DECISIONS E35. New pool `CANTLS4WDQBYQF3VJUSQSZOXDAZ7Y3IRBWALJM7PC3BF7CLGXPPKYKDN` (`deployments/testnet-loans.json`; the first one is in `testnet-loans-v2.json`), 5,600 USDC lent, rent paid to 15 March 2027. The three loans and the attack were run again on it.
-- **The hosted agent and gateway read `loan_pool` from `deployments/testnet.json`.** The loan that settles on 27 December at 08:00 UTC (`CCDSUZRF…3QRVQ`) is on the first pool: deploy them only after it is repaid, then publish the site.
+- **The hosted agent and gateway read `loan_pool` from `deployments/testnet.json`:** they are deployed with the merge of `blend-v2.1`. The loan on the first pool was repaid at expiry on 27 December, before the switch.
 
 ## Full check of the live site (2026-12-26, 17:35–19:15 UTC)
 Every flow, on the live site, to the end: the four trades with a test account and with a passkey, the four early exits, a sentence to the agent up to its purchase (position 128), a maker opened and closed. All worked. Fixed on the way:
@@ -28,7 +28,7 @@ Every flow, on the live site, to the end: the four trades with a test account an
 - **Proven with XLM's real price** (`deployments/testnet-loan-demo.json`): a guarded loan sold part of its put and repaid ([`9f9c1759…`](https://stellar.expert/explorer/testnet/tx/9f9c175949b4f1650e1c1ccc42c2fd08acef7bbdbb9c1773289c8305855d547f)); a guard started after a liquidation had opened closed it ([`10a5fe6d…`](https://stellar.expert/explorer/testnet/tx/10a5fe6df65ddf6931e9381c461775d2b0fb641c5572175d26c38e2085dc66ae)); the agent's key repaying with the user's own USDC was refused on-chain ([`b18eeb36…`](https://stellar.expert/explorer/testnet/tx/b18eeb36a0bb6fd73434b40a201d4d1117844158518de1ab92360d652364e8cb), FAILED on purpose).
 - **Replay** (`scripts/replay-loans.py`, 900,000 prices): 278 of 2,722 loans liquidated alone, 16 guarded.
 - **Agent:** `agent/src/loans.ts` (what to do), `loanchain.ts` (reads and sends), a pass every 60 s, `GET`/`POST /guards`. **Gateway:** relays `submit` on our pool, and `/api/agent/guards`.
-- **Deployed on `0149eaf`:** indexer (14:34 UTC), gateway (14:42) and agent (14:50; mm-open was off for three minutes to free a node). Makers stay at `a98bb4b`, keeper at `cd3148c`, mm-open at `45f26c7`. The loan that settles on 27 December at 08:00 UTC is watched by the hosted agent since 14:55 (`GET /api/agent/guards?account=CCDSUZRF…3QRVQ`).
+- **Deployed on `0149eaf`:** indexer (14:34 UTC), gateway (14:42) and agent (14:50; mm-open was off for three minutes to free a node). Makers stay at `a98bb4b`, keeper at `cd3148c`, mm-open at `45f26c7`. The loan that settles on 27 December at 08:00 UTC was repaid by the hosted agent at 08:04:10, by itself ([`5aba4f2f…`](https://stellar.expert/explorer/testnet/tx/5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb); `GET /api/agent/guards?account=CCDSUZRF…3QRVQ`).
 
 ## Competing prices on the home page, *Check us*, attested builds (2026-12-26, 12:10–12:55 UTC)
 - **Home:** the first card shows each maker's price, the best one first. README opens on the same promise.

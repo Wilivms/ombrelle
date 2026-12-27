@@ -6,7 +6,9 @@
         "fund_usdc": "ed5b1e545aa92a6853e9e3f2764d7136752883fd794eefd36c3799f13b15c56b",
         "borrow": "2e2185935ef89c93f7ca547e96e9dc2b1c9dbe4c55a44e5710f346697083aef5",
         "buy_put": "2636100468f3d62295c8bce45787437414c13e71f8472aa0b3d2021e8f8b862f",
-        "sign_guard": "d66bd277e7b54f9eef8fdf0503fa0f0707ca45826c300ffee9c6c059c70ce122"
+        "sign_guard": "d66bd277e7b54f9eef8fdf0503fa0f0707ca45826c300ffee9c6c059c70ce122",
+        "settled": "5eddb0f176afc843e1a4998d997627b8f69d534ee4d5456a4cb0e717d7badc3a",
+        "repaid": "5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb"
       },
       "account": "CCDSUZRFHVON7CSOEUIXKJAGTW3BMMZTW4RPZLRNH4NLTCUMM7A3QRVQ",
       "posted_xlm": 800,
@@ -20,7 +22,13 @@
       "put_xlm": 792,
       "premium": 3.6191161,
       "maker": "Ombrelle Reference",
-      "rule": 1
+      "rule": 1,
+      "guard": {
+        "status": "ended",
+        "by": "the hosted agent",
+        "repaid": 3.5051544,
+        "health": 1.167
+      }
     },
     "guarded": {
       "txs": {

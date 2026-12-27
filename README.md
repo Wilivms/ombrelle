@@ -228,6 +228,7 @@ Every transaction below and in [docs/PROOF.md](docs/PROOF.md) is checked by `nod
 | **A liquidation stopped.** It was already open on the same loan of another account… | [`1d30478f…`](https://stellar.expert/explorer/testnet/tx/1d30478f1c11eeef60d90afafd959b8c0fa77561008a078768f3e07007f6ade0) |
 | …the repayment, paid by the put, closes it | [`f84d0f3b…`](https://stellar.expert/explorer/testnet/tx/f84d0f3bcdaeb5544a7e3ba8ab58c4796c0cc20b04c8899b11ca9456697c6a08) |
 | The same loan without a put, in the same fall: 241 of its 800 XLM are sold | [`f5ebe70b…`](https://stellar.expert/explorer/testnet/tx/f5ebe70baaae2832edda725645c0e06b5232964ee2487b59409c24eed0f08352) |
+| **At expiry, unattended.** The hosted agent repays a fourth loan with the 3.51 USDC its put paid out, 80 seconds after the settlement | [`5aba4f2f…`](https://stellar.expert/explorer/testnet/tx/5aba4f2fbd50a5ee7afe11984058dc61bc45b85b36d8412444da951a66b32bbb) |
 | **The agent's key tries to repay with the user's own USDC**: refused by the contract (FAILED tx) | [`f109e9a1…`](https://stellar.expert/explorer/testnet/tx/f109e9a1021b7819db069bee58547a1c5b1743e94406798f0b300c155833a6a9) |
 | Settlement: median of Reflector TWAP, Chainlink and RedStone (rule `median`) | [`01ffb57c…`](https://stellar.expert/explorer/testnet/tx/01ffb57cc9a0e51fc974ca2d91d00081354fc1f27cfe5ad27515923c364168e2) |
 | Claim: holder paid (K − S) × size; collateral returned to the writer | [`622d8b51…`](https://stellar.expert/explorer/testnet/tx/622d8b51c3ff43f56a579ac0b9a18f4f96b47365a2d2103057cbf4d00f3fe940) |
