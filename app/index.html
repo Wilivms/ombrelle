@@ -3,15 +3,15 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
-    <title>Ombrelle, options on Stellar</title>
+    <title>Ombrelle, an options market on Stellar</title>
     <meta
       name="description"
-      content="When XLM falls, you're covered. Options on XLM and BTC, on Stellar: market makers compete for every trade, collateral is locked on-chain, and an agent can protect you in one sentence."
+      content="An options market on Stellar for XLM and BTC. Protect what you hold, earn on it, or let an option repay your loan before it is liquidated. Market makers compete for every trade, and an agent works inside limits your account enforces."
     />
-    <meta property="og:title" content="Ombrelle, options on Stellar" />
+    <meta property="og:title" content="When XLM falls, you're covered" />
     <meta
       property="og:description"
-      content="Protect, earn or bet on XLM and BTC with fully collateralized options. Live on Stellar testnet."
+      content="An options market on Stellar: protect your XLM, earn on it, or let an option repay your loan. Makers compete, everything owed is locked. Live on testnet."
     />
     <meta property="og:image" content="https://ombrelle.vercel.app/img/og.jpg" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -128,8 +128,8 @@
             <div>
               <h1>When XLM falls,<br />you're covered</h1>
               <p class="sub" style="margin-top: 18px">
-                Pick a floor price and a date. <span class="wide">Market makers compete to cover you: if</span
-                ><span class="slim">If</span> the market ends lower, you're paid the difference in USDC.
+                <span class="wide">An options market on Stellar. </span>Protect your XLM, earn on it, or let an option repay your
+                loan<span class="wide"> before it's liquidated. Market makers compete for every trade</span>.
               </p>
             </div>
             <div class="slot"></div>
@@ -159,16 +159,22 @@
           <h2>What do you want to do?</h2>
           <ul class="lay">
             <li>
-              <a href="#protect"><b>Protect my XLM</b><small>One sentence to an agent</small></a>
+              <a href="#protect"><b>Protect my XLM</b><small>One sentence, and an agent keeps the floor</small></a>
             </li>
             <li>
-              <a href="#trade" data-way="earn"><b>Earn on my XLM</b><small>Get paid to sell it higher</small></a>
+              <a href="#trade" data-way="earn"><b>Earn on my XLM</b><small>Get paid today to sell it higher</small></a>
             </li>
             <li>
-              <a href="#loans"><b>Save a loan</b><small>A put repays it before liquidation</small></a>
+              <a href="#loans"><b>Save a loan</b><small>An option repays it before liquidation</small></a>
             </li>
             <li>
-              <a href="#maker"><b>Be the market maker</b><small>Sell options, keep the premiums</small></a>
+              <a href="#trade" data-way="up"><b>Bet up or down</b><small>You know the most you can lose</small></a>
+            </li>
+            <li>
+              <a href="#maker"><b>Be the market maker</b><small>One sentence, and yours competes with ours</small></a>
+            </li>
+            <li>
+              <a href="#ledger"><b>Check everything</b><small>Your browser asks Stellar, not us</small></a>
             </li>
           </ul>
         </div>
@@ -235,7 +241,7 @@
         <div class="wrap sec on">
           <h2 class="foldh">
             <button type="button" class="fold" aria-expanded="false">
-              <span>What runs on-chain<small>Five contracts, and the code</small></span>
+              <span>What runs on-chain<small>The contracts, and the code</small></span>
             </button>
           </h2>
           <div class="head">

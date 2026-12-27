@@ -2,7 +2,7 @@
   "project": {
     "name": "Ombrelle",
     "site": "https://ombrelle.vercel.app",
-    "what": "Options on XLM and BTC on Stellar (testnet). Pick a floor price: market makers compete to cover you, everything owed is locked in a contract, and an agent can protect you, or your loan, inside limits your account enforces.",
+    "what": "An options market on Stellar (testnet), for XLM and BTC. Protect what you hold, earn on it, bet with a known maximum loss, or let an option repay a loan before it is liquidated. Market makers compete for every trade, and anyone can become one. Everything owed is locked in a contract, several oracles decide the final price, and an AI agent works inside limits your own account enforces.",
     "how": "Built for Stellar Hacks: Full Orbit, category Wild. Soroban contracts in Rust, services in TypeScript and Python, site in TypeScript. Everything runs on Stellar testnet; nothing in the product is simulated.",
     "links": [
       [

@@ -276,6 +276,7 @@ const ON_CHAIN: [string, string, string][] = [
   ["Agent limits", "Caps what the agent may trade: which options, how much per fill, how much in total.", CONTRACTS.marketLimits],
   ["Transfer limits", "Lets the agent send funds to the market contract and nowhere else.", CONTRACTS.transferTo],
   ["Loan guard", "Lets the agent repay your loan with what the put earned, and refuses every other call.", CONTRACTS.loanGuard],
+  ["Quantum-safe key", "Checks the second signature of the accounts that ask for one.", CONTRACTS.mldsaVerifier],
 ];
 
 export function mountHome() {
@@ -308,6 +309,7 @@ export function mountHome() {
     $(`#fixl [data-k="${fixing}"]`).focus();
   };
   $("[data-way=earn]").onclick = () => openTicket({ asset: "XLM", strategy: "earn", strike: 0 });
+  $("[data-way=up]").onclick = () => openTicket({ asset: "XLM", strategy: "bet", strike: 0 });
   setInterval(tick, 1000);
 }
 

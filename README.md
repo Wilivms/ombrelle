@@ -2,14 +2,31 @@
 
 [![tests](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml) [![live site](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml/badge.svg)](https://github.com/Wilivms/ombrelle/actions/workflows/live.yml) · **[ombrelle.vercel.app](https://ombrelle.vercel.app)** · Stellar testnet · Stellar Hacks: Full Orbit, category **Wild**
 
-**Pick a floor price for your XLM. Market makers compete to give it to you, and a contract pays you if the market ends below.**
+**An options market for Stellar. Protect your XLM against a fall, get paid on the XLM you hold, bet on its price with a known maximum loss, or let an option repay your loan before it is liquidated.**
+
+Market makers compete for every trade. Everything that could be owed is locked in a contract from the start. An AI agent can do the work, inside limits your own account enforces.
 
 [![Ombrelle](docs/img/home.jpg)](https://ombrelle.vercel.app)
 
 ## The idea in 2 minutes
-**The problem.** If you hold XLM, a 20 % fall costs you 20 %. On bigger coins you would buy a put, which is insurance against a fall: you pay a small price today, and someone pays you if the market ends below a floor you chose. For XLM no listed market sells one. Deribit, the largest crypto options exchange, lists [none](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
+**The problem.** XLM is what people on Stellar hold and borrow against, and it can lose [a third of its value in a day](docs/replay.md) (−35.8 % on 19 May 2021). There is little they can do about it:
+- **If you hold XLM,** a 20 % fall costs you 20 %. On bigger coins you would buy a put, an insurance against a fall. Deribit, the largest crypto options exchange, lists [none for XLM](https://www.deribit.com/api/v2/public/get_instruments?currency=XLM&kind=option).
+- **If you borrowed against XLM,** the same fall lets the pool sell your XLM at a discount. Borrowers have posted [701 million XLM](docs/blend-xlm.md) on Blend, nearly all of it from one account; 7 of the 10 other active loans would be liquidated by a 40 % fall.
+- **Options are the known answer, and they are hard to offer well.** One seller alone sets the price it likes, a seller who can't pay ruins the buyer, one bad price feed can decide the payout, and most people don't know which option to buy.
 
-**What Ombrelle does.** It sells that insurance on Stellar, and lets anyone be the insurer. A real example, [bought on 25 December](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) with XLM near 0.118:
+**The solution.** Ombrelle takes these one by one, and every line runs on testnet today:
+
+| What goes wrong | What Ombrelle does |
+|---|---|
+| One seller sets the price | **Makers compete on each request** with signed quotes. Anyone can become one, from a program or from a sentence |
+| The seller can't pay | **Everything is locked first.** No margin, no liquidation, and one transaction for the whole trade |
+| One bad price feed decides | **An oracle guard**: the median of independent sources, and it waits when they disagree |
+| Your loan is liquidated while you sleep | **An option repays it**, through an agent that can only use the money the option earned |
+| Options are complicated | **An AI agent** turns a sentence into limits. You sign them once, and your account refuses the rest |
+| Wallets and fees get in the way | **A passkey account or a one-click test account**, network fees paid for you, and a quantum-safe second key if you want one |
+| You are stuck until the end | **Options are tokens**: send them to any wallet, sell them back to a maker before expiry, or have a payout sent to a client's own address |
+
+**A real example,** [bought on 25 December](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b) with XLM near 0.118:
 
 > 1,000 XLM, floor at 0.110, until 29 December. Price: **0.88 USDC**.
 > If XLM ends at 0.100, the contract pays **10 USDC**. If it ends above 0.110, the 0.88 is all it cost.
@@ -21,7 +38,7 @@
 
 [![Makers compete on one request](docs/img/trade.jpg)](https://ombrelle.vercel.app/#trade)
 
-**A put can also save a loan.** On Stellar, people borrow USDC against their XLM. If XLM falls too far, the lending pool sells their XLM at a discount. With Ombrelle, the borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt. Repaying that same 3.9 % on day one would have left 181 ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend v2.1's own code.
+**A put can also save a loan.** The borrower buys a put and signs one rule: when the loan nears its limit, an agent sells part of the put and repays with that money. **Replayed on XLM's prices since 2019, 278 of 2,722 two-week loans were liquidated alone, 16 with the guard**, for 3.9 % of the debt. Repaying that same 3.9 % on day one would have left 181 ([how it works](docs/loan-guard.md), [method and limits](docs/replay-loans.md)). It runs on testnet, on Blend v2.1's own code.
 
 **Where the AI comes in.** Options are hard to use, so two agents turn a sentence into rules:
 - *"Protect half my XLM until March"* buys and manages your protection.

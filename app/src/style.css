@@ -2142,11 +2142,19 @@ body:not(.loaded) .wait {
 }
 .ways ul {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   overflow: hidden;
 }
 .ways li + li {
   border-left: 1px solid var(--line);
+}
+@media (min-width: 901px) {
+  .ways li:nth-child(4) {
+    border-left: 0;
+  }
+  .ways li:nth-child(n + 4) {
+    border-top: 1px solid var(--line);
+  }
 }
 .ways a {
   position: relative;
@@ -2710,7 +2718,7 @@ nav .ic {
   .ways ul {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .ways li:nth-child(3) {
+  .ways li:nth-child(odd) {
     border-left: 0;
   }
   .ways li:nth-child(n + 3) {
