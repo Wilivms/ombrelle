@@ -95,7 +95,7 @@ Written from [`claims.json`](claims.json) by `scripts/claims.ts`. Run every chec
 - See: [docs/PROOF.md](docs/PROOF.md), [contracts/market/src/lib.rs](contracts/market/src/lib.rs)
 
 **A passkey account can add a second key made to resist quantum computers (ML-DSA-65, new in Protocol 30). It then refuses anything its owner signs with the passkey alone. One touch gives both signatures.**
-<br>It protects what the owner signs. The agent's key, the makers' quotes and the network's own signatures are still Ed25519. No quantum computer can forge them today. Other Stellar wallets offer ML-DSA accounts too. Tried with a simulated passkey, not yet with a real Touch ID or Face ID.
+<br>It protects what the owner signs. The agent's key, the makers' quotes and the network's own signatures are still Ed25519. No quantum computer can forge them today. Other Stellar wallets offer ML-DSA accounts too. Added once with a real Touch ID (27 December), not yet with Face ID.
 
 - [transaction `b5e3a68f…`](https://stellar.expert/explorer/testnet/tx/b5e3a68f939783a56b58e2d1caa93b4272f07d05c8a91f28cb115cc4d537852f) succeeded
 - [transaction `157c4698…`](https://stellar.expert/explorer/testnet/tx/157c4698b2e01873f7f10a72f3b3607b99006b1972c1188b2f87b12ad6ab58e8) **failed, on purpose**

@@ -1,6 +1,13 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-27 15:20 UTC. Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2026-12-27 17:50 UTC. Deadline: 2026-12-29 20:00 UTC._
+
+## The demo was filmed on the live site (2026-12-27, 15:37–17:09 UTC)
+Every flow in one take on a Mac, by the builder, with a real Touch ID; Play on an iPhone. Nothing was replayed or simulated. The accounts are in `deployments/testnet-accounts.json`, so the statistics leave them out.
+- **Quantum-safe key with a real Touch ID, for the first time:** signer added at 17:08:15 UTC ([`78de144e…`](https://stellar.expert/explorer/testnet/tx/78de144e87f8fe7977d895009bc76e3a5e6e68da0a3781f6e2943b4848a94c3c)). Not yet tried with Face ID.
+- **Agent's rule** signed ([`ada0c23b…`](https://stellar.expert/explorer/testnet/tx/ada0c23b3d8f54a9854799fe78940711f75635d502f0de3a1ddd1436340cb754), [`7e189661…`](https://stellar.expert/explorer/testnet/tx/7e189661d376472b3ffc9819dde0d33c87459f72da86c9d1cf826c7ac34a9097)); its put was bought at 17:03:25 (position 176).
+- **Loan guard** signed ([`c619a779…`](https://stellar.expert/explorer/testnet/tx/c619a779971ff1d41c67144048fc4888cc51e661241cd91fb628ec03b73fc662)) and removed ([`a71376fd…`](https://stellar.expert/explorer/testnet/tx/a71376fd071cf7ca9d1be7c28e57c0c4de4f134face2e43c065b1152601dd3a4)).
+- A hosted maker of ours more ("Buy covered calls on XLM with 50 USDC").
 
 ## Gateway on `6080543`, one test maker removed (2026-12-27, 15:13–15:19 UTC)
 - **Gateway:** `roll`, healthy at 15:17:26 UTC; mm-open was off for about two minutes to free a node, and is on again. No other service changed. Before: `41fb50a`.

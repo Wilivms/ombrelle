@@ -81,6 +81,10 @@
     {
       "id": "our check of the quantum-safe key, 27 Dec 2026",
       "address": "CDF25SSO7ZC7HJIFYQMUZ33OT5E2QQO5MIWVGXFYTQ3H72SKWOYIEROO"
+    },
+    {
+      "id": "filming the demo on the builder's Mac, 27 Dec 2026",
+      "address": "CCIB6PH63ZOSBWURDDSN4QY6H62T6P6NG4UZTRYQIH6JU7MUGT6YCPIM"
     }
   ],
   "test_takers": [
@@ -415,6 +419,22 @@
     {
       "id": "our check of the Play page on the live site, 27 Dec 2026",
       "address": "GAO3BKWQJA57ZVKCCZSGX634JBJJ2BB54UBD3JH6BCAKO7HICHDDDDPR"
+    },
+    {
+      "id": "our check of the Play page on the live site, 27 Dec 2026",
+      "address": "GAA6F6544VRGUQDYOFZ3F6ZOPLWIB43LPU2NRCXOUKK23GP6JZO4DJVC"
+    },
+    {
+      "id": "filming the demo on an iPhone, 27 Dec 2026",
+      "address": "GAORL3ZIJ3RAYSLHKQZ3PKU2PQPP4ZZMZZLHBMDJMCBRNAYBACISW3UQ"
+    },
+    {
+      "id": "first try at filming the demo on a Mac, 27 Dec 2026",
+      "address": "CBYSO5CPBGUVAWTMKTKOISRGWPIK4WS5SFFHCQG2IN53FUY34BO4ZKXY"
+    },
+    {
+      "id": "filming the demo on the builder's Mac, 27 Dec 2026",
+      "address": "CCIB6PH63ZOSBWURDDSN4QY6H62T6P6NG4UZTRYQIH6JU7MUGT6YCPIM"
     }
   ]
 }

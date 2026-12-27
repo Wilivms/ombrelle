@@ -366,7 +366,7 @@
       "id": "quantum",
       "criterion": "Innovation",
       "claim": "A passkey account can add a second key made to resist quantum computers (ML-DSA-65, new in Protocol 30). It then refuses anything its owner signs with the passkey alone. One touch gives both signatures.",
-      "limit": "It protects what the owner signs. The agent's key, the makers' quotes and the network's own signatures are still Ed25519. No quantum computer can forge them today. Other Stellar wallets offer ML-DSA accounts too. Tried with a simulated passkey, not yet with a real Touch ID or Face ID.",
+      "limit": "It protects what the owner signs. The agent's key, the makers' quotes and the network's own signatures are still Ed25519. No quantum computer can forge them today. Other Stellar wallets offer ML-DSA accounts too. Added once with a real Touch ID (27 December), not yet with Face ID.",
       "see": [
         "docs/quantum.md",
         "contracts/mldsa_verifier/src/lib.rs",
