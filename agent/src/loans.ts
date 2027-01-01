@@ -109,6 +109,7 @@ export class LoanGuards {
   /** loans as last read, to decide from the price alone whether a full read is due */
   private due = new Map<string, number>();
   private asked = new Map<string, number>();
+  private checking = new Map<string, Promise<void>>();
   private saving: Promise<void> = Promise.resolve();
   lastPass: number | null = null;
 
@@ -182,8 +183,17 @@ export class LoanGuards {
     this.lastPass = Math.floor(this.chain.now());
   }
 
+  /** One check of a loan at a time: two at once (the minute's pass, and its owner opening the page) would both sell. */
+  check(g: GuardRecord): Promise<void> {
+    const running = this.checking.get(g.id);
+    if (running) return running;
+    const mine = this.checkNow(g).finally(() => this.checking.delete(g.id));
+    this.checking.set(g.id, mine);
+    return mine;
+  }
+
   /** Read one loan in full and do what has to be done, one confirmed step at a time. */
-  async check(g: GuardRecord): Promise<void> {
+  private async checkNow(g: GuardRecord): Promise<void> {
     try {
       for (let i = 0; i < 4 && (await this.step(g)); i++);
       this.due.set(g.id, this.chain.now() + GUARD_LIMITS.fullReadEvery);

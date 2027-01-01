@@ -50,6 +50,7 @@ test("drafts are validated in code, not trusted", async () => {
   assert.equal(cc.callStrikePct, 1.1);
   assert.equal(cc.putStrikePct, null);
 
+  assert.throws(() => validateDraft({ ...half, size_mode: "units", size_value: 1.5 }, CTX.holdings, 0.113, T0, "x"), /smallest option is 10 XLM/);
   const bad = (over: object) => assert.throws(() => validateDraft({ ...half, ...over }, CTX.holdings, 0.113, T0, "x"), PolicyRejected);
   bad({ strategy: "covered_call_weekly", asset: "BTC", size_mode: "units", size_value: 0.1 }); // covered calls are XLM only
   bad({ size_value: 1.5 }); // fraction > 1
@@ -303,6 +304,7 @@ test("API: intent -> draft policy -> activate; clarify/refuse pass through", asy
   assert.equal(r.policy.status, "draft");
   assert.equal(r.policy.size, "1250.0000000"); // half of the 2500 XLM the (fake) account holds
   assert.deepEqual(r.coverage_problems, []);
+  assert.deepEqual(((await call(ctx, "GET", "/policies?account=CACCOUNT")).body as any).policies, [], "a visitor's unsigned sentence isn't for everyone");
   const act: any = (await call(ctx, "POST", `/policies/${r.policy.id}/activate`)).body;
   assert.equal(act.status, "active");
   assert.equal(((await call(ctx, "GET", "/policies?account=CACCOUNT")).body as any).policies.length, 1);

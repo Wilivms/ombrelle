@@ -237,7 +237,8 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
   }
 
   if (method === "GET" && path === "/policies") {
-    return { status: 200, body: { policies: ctx.store.list(url.searchParams.get("account") ?? undefined).map(view) } };
+    // a draft is a visitor's sentence that nobody signed: not for everyone to read
+    return { status: 200, body: { policies: ctx.store.list(url.searchParams.get("account") ?? undefined).filter((p) => p.status !== "draft").map(view) } };
   }
 
   if (parts[0] === "policies" && parts[1]) {

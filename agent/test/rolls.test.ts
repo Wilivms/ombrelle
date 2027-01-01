@@ -236,3 +236,14 @@ test("a policy signed while a cycle runs is served right after it, not five minu
   assert.equal(cycles, 3, "and does not stop the next ones");
   release.shift()!();
 });
+
+test("an unsigned draft is forgotten after a day; what was signed stays", async () => {
+  const store = await Store.open(mkdtempSync(join(tmpdir(), "drafts-")));
+  const draft = () => store.create({ account: "C", rules: { market: -1, usdc: -1, xlm: -1 }, sentence: "", message: "", model: "", draft: {} as any, policy: POLICIES[0] });
+  const [old, signed] = [draft(), draft()];
+  store.update(signed.id, { status: "active", created_at: "2026-12-01T00:00:00.000Z" });
+  store.update(old.id, { created_at: "2026-12-01T00:00:00.000Z" });
+  const recent = draft();
+  assert.equal(store.get(old.id), undefined);
+  assert.ok(store.get(signed.id) && store.get(recent.id));
+});

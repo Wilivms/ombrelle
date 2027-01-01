@@ -1,6 +1,7 @@
 // Pure decision logic: given a policy and the account's current positions,
 // which trades to request now. No I/O; every decision carries its reason.
 import { isFixed, type Policy } from "./policy.ts";
+import { MIN_SIZE } from "../../shared/src/rfq.ts";
 
 export interface SeriesInfo {
   id: number;
@@ -52,7 +53,7 @@ export const ROLL_SLACK = 1800;
 export const LEDGER_SECS = 5;
 /** margin added when waiting for an on-chain window entry to drop out */
 export const WINDOW_MARGIN = 600;
-export const MIN_SIZE = { XLM: 10, BTC: 0.0001 } as const;
+export { MIN_SIZE };
 
 export interface PlanInput {
   policy: Policy;

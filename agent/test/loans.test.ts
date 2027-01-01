@@ -284,3 +284,18 @@ test("HTTP: a guard is two facts, checked on the chain; a false one is refused",
   assert.deepEqual(list.guards, []);
   await assert.rejects(guards.add("CA", 3), GuardError);
 });
+
+test("the minute's pass and the owner opening the page, together: one sale, not two", async () => {
+  const sold: number[] = [];
+  for (const together of [false, true]) {
+    const { w, guards } = await start();
+    const quote = w.quote.bind(w);
+    w.quote = async (req: any) => (await new Promise((r) => setTimeout(r, 5)), quote(req)); // both are under way at once
+    w.price = liquidationPrice(w.asLoan())! * 1.01;
+    w.t += 60;
+    await Promise.all(together ? [guards.pass(), guards.add("CA", 1)] : [guards.pass()]);
+    sold.push(w.sold);
+  }
+  assert.ok(sold[0] > 0);
+  near(sold[1], sold[0]);
+});

@@ -47,6 +47,7 @@ export interface Decision {
 const isEvent = (d: Decision) => !["skip", "no_quote", "rejected", "refused_price", "error"].includes(d.kind);
 /** Routine lines ("still open", "no quote"), one or more per policy every 5 minutes: only the last ones stay in memory. */
 export const ROUTINE_KEPT = 500;
+const DRAFT_KEPT_MS = 24 * 3600 * 1000;
 
 /** `log` without the routine lines older than each policy's last ROUTINE_KEPT. */
 function recent(log: Decision[]): Decision[] {
@@ -172,6 +173,7 @@ export class Store {
     const s = new Store(b, opts.retryMs ?? 1000);
     const { policies, decisions } = await b.load();
     for (const p of policies) s.policies.set(p.id, p);
+    s.forgetDrafts();
     s.log_ = recent(decisions);
     return s;
   }
@@ -220,9 +222,16 @@ export class Store {
     this.write(() => this.backend.savePolicy(snapshot, all));
   }
 
+  /** An unsigned draft is someone's sentence, useful for the minutes it takes to sign it: gone from here after a day. */
+  private forgetDrafts() {
+    const old = new Date(Date.now() - DRAFT_KEPT_MS).toISOString();
+    for (const p of this.policies.values()) if (p.status === "draft" && p.created_at < old) this.policies.delete(p.id);
+  }
+
   create(p: Omit<PolicyRecord, "id" | "status" | "created_at" | "activated_at" | "last_run_at">): PolicyRecord {
     const rec: PolicyRecord = { ...p, id: randomUUID(), status: "draft", created_at: new Date().toISOString(), activated_at: null, last_run_at: null };
     this.policies.set(rec.id, rec);
+    this.forgetDrafts();
     this.save(rec);
     return rec;
   }

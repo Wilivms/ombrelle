@@ -3,6 +3,7 @@
 // The LLM only proposes; limits are enforced by the smart-account policy
 // contracts (MarketLimitsPolicy rule A, TransferToPolicy rules B/C).
 import * as z from "zod/v4";
+import { MIN_SIZE } from "../../shared/src/rfq.ts";
 
 export const STRATEGIES = ["protective_put", "covered_call_weekly", "collar"] as const;
 export type Strategy = (typeof STRATEGIES)[number];
@@ -105,6 +106,8 @@ export function validateDraft(d: DraftPolicy, holdings: Holdings, spot: number, 
     size = d.size_value;
   }
   if (wantsCall && size > holdings.XLM + 1e-9) p.push(`covered calls need the XLM in the account (${holdings.XLM} XLM held)`);
+  // the same minimum for both assets' options: a rule under it would be signed and never trade
+  if (size >= 0 && size < MIN_SIZE[d.asset] - 1e-9) p.push(`the smallest option is ${MIN_SIZE[d.asset]} ${d.asset}, and this is ${+size.toFixed(7)} ${d.asset}`);
   const putPct = wantsPut ? (d.put_strike_pct ?? DEFAULTS.putStrikePct) : null;
   const callPct = wantsCall ? (d.call_strike_pct ?? DEFAULTS.callStrikePct) : null;
   if (putPct !== null && (putPct < BOUNDS.put[0] || putPct > BOUNDS.put[1])) p.push(`put strike must be ${BOUNDS.put[0] * 100}-${BOUNDS.put[1] * 100} % of spot`);
