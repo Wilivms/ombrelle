@@ -197,7 +197,9 @@ test("proxying: indexer paths + query, maker read paths, agent with the internal
   assert.equal((await call(gw, "/api/agent/policies/p1/cancel", { method: "POST" })).status, 200);
   // a policy id is public: pausing or resuming someone else's policy is not offered to the public
   for (const a of ["pause", "resume", "refloor", "budget", "message"]) assert.equal((await call(gw, `/api/agent/policies/p1/${a}`, { method: "POST" })).status, 404, a);
-  assert.equal((await call(gw, "/api/agent/policies/missing/activate", { method: "POST" })).status, 404, "upstream status passes through");
+  assert.equal((await call(gw, "/api/agent/policies/missing/activate", { method: "POST", body: JSON.stringify({ rules: { market: 1 } }) })).status, 404, "upstream status passes through");
+  // the demo account's drafts need no signature: a visitor must not start one, with a sentence everybody then reads
+  assert.equal((await call(gw, "/api/agent/policies/p1/activate", { method: "POST" })).status, 403);
   assert.equal((await call(gw, "/api/agent/policies/p1/run", { method: "POST" })).status, 404, "forcing a cycle is not public");
   assert.equal((await call(gw, "/api/agent/policies/p1/decisions?limit=3")).status, 200);
   assert.equal((await call(gw, "/nothing")).status, 404);
@@ -355,4 +357,19 @@ test("the relay pays for a loan on our Blend pool, and for nothing else there", 
   assert.equal(checkRelay(invokeB64(POOL, "submit"), cfg).fn, "submit");
   for (const fn of ["flash_loan", "new_auction", "set_status", "add_context_rule"]) assert.throws(() => checkRelay(invokeB64(POOL, fn), cfg), /HTTP 403/);
   assert.throws(() => checkRelay(invokeB64(POOL, "submit"), { ...cfg, loanPool: undefined }), /HTTP 403/);
+});
+
+test("a size under the contract's minimum never reaches a maker: its signed quote could not be used", async () => {
+  const rows = [{ id: 7, expiry: 2e9, asset: "XLM" as const }, { id: 8, expiry: 2e9, asset: "BTC" as const }];
+  const live = seriesChecker(async () => rows, () => 1e12);
+  let asked = 0;
+  const gw = await gateway({}, { seriesLive: live, seriesAsset: live.asset, rfq: async () => (asked++, { winner: null, quotes: [], dropped: [], why: "" }) as any });
+  const ask = (leg: number, size: string) => call(gw, "/api/rfq", { method: "POST", body: JSON.stringify({ instrument: { type: "Put", legs: [leg] }, side: "buy", size }) });
+  const small = await ask(7, "1.5");
+  assert.equal(small.status, 400);
+  assert.match(((await small.json()) as any).detail, /smallest option is 10 XLM/);
+  assert.equal((await ask(8, "0.00001")).status, 400);
+  assert.equal(asked, 0);
+  assert.equal((await ask(7, "10")).status, 200);
+  assert.equal((await ask(8, "0.0001")).status, 200);
 });

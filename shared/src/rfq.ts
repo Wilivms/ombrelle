@@ -9,6 +9,9 @@ import type { Maker } from "./makers.ts";
 
 export const QUOTER_URL = process.env.QUOTER_URL ?? "http://localhost:8783";
 
+/** The smallest size the market contract takes (scripts/deploy.sh, set_params). Under it a signed quote could never be used. */
+export const MIN_SIZE = { XLM: 10, BTC: 0.0001 } as const;
+
 export interface RfqRequest {
   instrument: { type: InstrumentType; legs: number[] };
   side: TakerSide; // taker's side

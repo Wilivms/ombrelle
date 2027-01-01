@@ -286,7 +286,7 @@ async function refillKeeper() {
 const seriesLive = seriesChecker(async () => {
   const r = await fetch(`${indexerUrl}/series?status=live&include_test=1&limit=1000`, { signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error(`indexer ${r.status}`);
-  return ((await r.json()) as { series: { id: number; expiry: number }[] }).series;
+  return ((await r.json()) as { series: { id: number; expiry: number; asset: "XLM" | "BTC" }[] }).series;
 });
 
 const openHealth = new HealthProbe();
@@ -327,7 +327,7 @@ const handler = createGateway(
     trustlineXdr: (address) => trustlineXdr(new Horizon.Server(HORIZON), address),
     prepareTx: prepareWalletTx,
     submitTx: (tx) => submitWalletTx(tx, feePayer),
-    seriesLive,
+    seriesLive, seriesAsset: seriesLive.asset,
     async rfq(req) {
       const a = await agg.request(req);
       const view = (q: any) => ({

@@ -26,7 +26,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { Address, FeeBumpTransaction, StrKey, TransactionBuilder, xdr, type Transaction } from "@stellar/stellar-sdk";
 import { FaucetError, type Faucet } from "./faucet.ts";
 import { toRecord, type RfqLog } from "./rfqlog.ts";
-import { parseRfq } from "../../shared/src/rfq.ts";
+import { MIN_SIZE, parseRfq } from "../../shared/src/rfq.ts";
 import { SAK } from "../../shared/src/smartaccount.ts";
 import { HOSTED_LABEL } from "../../shared/src/hosted.ts";
 import type { HostedApi } from "./hosted.ts";
@@ -68,6 +68,8 @@ export interface Deps {
   rfq(req: any): Promise<any>;
   /** are these series listed and not expired? rejects when nobody can tell */
   seriesLive?(legs: number[]): Promise<boolean>;
+  /** the asset of a listed series, once seriesLive has answered */
+  seriesAsset?(leg: number): "XLM" | "BTC" | undefined;
   prepareFill(body: any): Promise<any>;
   relay(func: string, auth: string[], invocation: { contract: string; fn: string }): Promise<any>;
   /** deploy a passkey smart account (createContractV2 of the Smart Account Kit WASM), gasless */
@@ -262,6 +264,8 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         if (typeof rq === "string") throw new HttpError(400, { error: "bad_request", detail: rq });
         if (deps.seriesLive && !(await deps.seriesLive(rq.instrument.legs).catch(() => true)))
           throw new HttpError(400, { error: "unknown_series", detail: "This option isn't listed, or it has expired." });
+        const asset = deps.seriesAsset?.(rq.instrument.legs[0]);
+        if (asset && Number(rq.size) < MIN_SIZE[asset]) throw new HttpError(400, { error: "size_too_small", detail: `The smallest option is ${MIN_SIZE[asset]} ${asset}.` });
         const res = await deps.rfq(rq);
         if (deps.rfqLog) await deps.rfqLog.add(toRecord(rq, res, Math.floor(deps.now() / 1000))).catch((e) => deps.log("rfq_log_failed", { error: String(e?.message ?? e).slice(0, 200) }));
         return { status: 200, body: res };
@@ -353,7 +357,10 @@ export function createGateway(cfg: GatewayConfig, deps: Deps) {
         }
         if (rest[0] === "policies" && rest.length === 3 && ["activate", "cancel"].includes(rest[2])) {
           limit("write", ip);
-          const b = await readBody(req, cfg.maxBody); // activate: { rules } = the context rules the owner just signed
+          const b: any = await readBody(req, cfg.maxBody); // activate: { rules } = the context rules the owner just signed
+          // the demo account has standing rules, so its drafts need no signature: only its operator turns them on, not
+          // any visitor with a sentence of his own
+          if (rest[2] === "activate" && !b?.rules) throw new HttpError(403, { error: "rules_required", detail: "Send the ids of the rules the account's owner signed." });
           return upstream(cfg.agentUrl, `/policies/${encodeURIComponent(rest[1])}/${rest[2]}`, { method: "POST", headers: { "content-type": "application/json", ...internal }, body: json(b) });
         }
       }
