@@ -4,6 +4,7 @@ from the hedge venue. Shapes are documented in docs/api.md."""
 
 from __future__ import annotations
 
+import gc
 import json
 import math
 import os
@@ -206,6 +207,8 @@ class Inputs:
 
     def _load_xlm_other(self) -> None:
         self.xlm_other = self.build_xlm("garch" if self.xlm_model == "empirical" else "empirical")
+        # a replaced surface holds itself through its own caches: without this, old ones pile up (Mistral: +10 MB a day)
+        gc.collect()
 
     def _load_btc(self) -> None:
         self.btc = marketdata.build_btc_surface()
