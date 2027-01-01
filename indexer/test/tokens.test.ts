@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Keypair, nativeToScVal, xdr, StrKey } from "@stellar/stellar-sdk";
 import { decode, type RawEvent } from "../src/decode.ts";
+import { cursorLedger, ingestTokens } from "../src/ingest.ts";
 import { PgStore, SqliteStore, type Store } from "../src/store.ts";
 import { PGlite } from "@electric-sql/pglite";
 import { fromPglite } from "../../shared/src/db.ts";
@@ -140,4 +141,33 @@ for (const kind of ["sqlite", "postgres"] as const) {
 test("decodes a muxed token transfer", () => {
   const e = ev(LONG, [sym("transfer"), addr(ALICE), addr(CAROL)], map({ to_muxed_id: u64(9), amount: i128(5n) }));
   assert.deepEqual(decode(e), { kind: "token_move", from: ALICE, to: CAROL, amount: 5n, muxedId: 9n });
+});
+
+test("after a long stop the indexer reads to the end: the RPC covers 10,000 ledgers a call, and refuses a cursor with a range", async () => {
+  const at = (ledger: number) => `${BigInt(ledger) << 32n}-0000000000`;
+  const moves = [5_000, 15_000, 25_000, 29_999];
+  const asked: any[] = [];
+  const server = {
+    getLatestLedger: async () => ({ sequence: 30_000 }),
+    getHealth: async () => ({ oldestLedger: 0 }),
+    getEvents: async (r: any) => {
+      if (r.cursor && (r.startLedger || r.endLedger)) throw new Error("ledger ranges and cursor cannot both be set");
+      asked.push(r);
+      const from = r.startLedger ?? cursorLedger(r.cursor) + 1;
+      const to = Math.min(from + 9_999, 30_000);
+      const events = moves.filter((l) => l >= from && l <= to).map((l) => ({ id: `e${l}`, ledger: l, ledgerClosedAt: 0, txHash: "", contractId: "", topic: [], value: nativeToScVal(0) }));
+      return { events, cursor: at(to), latestLedger: 30_000 };
+    },
+  };
+  const applied: string[] = [];
+  const saved: string[] = [];
+  const store = {
+    get: async () => ({ v: "1000" }),
+    all: async (q: string, ...p: any[]) => (q.startsWith("SELECT") ? [{ instrument: "i", long_token: "L", short_token: "S", created_ledger: 1, fetched: 1 }] : (saved.push(p[0]), [])),
+    apply: async (raw: RawEvent) => (applied.push(raw.id), true),
+  };
+  await ingestTokens(server as any, store as any, 0);
+  assert.deepEqual(applied, moves.map((l) => `e${l}`));
+  assert.equal(asked.length, 3);
+  assert.deepEqual(saved, ["30000"]);
 });

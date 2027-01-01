@@ -107,7 +107,8 @@ async function pass(server: rpc.Server, store: Store, ids: string[], startLedger
   let applied = 0;
   let cursor: string | undefined;
   for (;;) {
-    const req: any = cursor ? { filters, cursor, endLedger: endLedger + 1, limit: 200 } : { filters, startLedger, endLedger: endLedger + 1, limit: 200 };
+    // the RPC refuses a cursor together with a ledger range
+    const req: any = cursor ? { filters, cursor, limit: 200 } : { filters, startLedger, endLedger: endLedger + 1, limit: 200 };
     const res = await server.getEvents(req);
     for (const e of res.events) {
       const raw: RawEvent = {
@@ -123,7 +124,10 @@ async function pass(server: rpc.Server, store: Store, ids: string[], startLedger
       if (ev && ev.kind !== "token_move") ev = null; // only SEP-41 moves come from token contracts
       if (await store.apply(raw, ev)) applied++;
     }
-    if (res.events.length < 200 || !res.cursor) break;
+    // a short page isn't the end: the RPC reads 10,000 ledgers at most per call, and its cursor says how far it got.
+    // Stopping there lost every transfer after them (an indexer off for 14 hours)
+    if (!res.cursor || res.cursor === cursor) break;
+    if (cursorLedger(res.cursor) >= endLedger && res.events.length < 200) break;
     cursor = res.cursor;
   }
   return applied;
