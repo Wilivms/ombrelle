@@ -1,12 +1,14 @@
 # STATUS — handoff between sessions
 
-_Last update: 2027-01-01 14:50 UTC. Deadline: 2027-01-01 17:00 UTC (extended)._
+_Last update: 2027-01-01 15:00 UTC. Deadline: 2027-01-01 17:00 UTC (extended)._
 
 ## Full check before the judging (2027-01-01, 13:28–15:00 UTC)
 DECISIONS E37. By us first, then by a reviewer starting from the public links only.
 - **Agent:** it forgot its own trades after 3.5 days, and traded again. Fixed on `711258f`; a first trade now follows the signature at once. The demo account had no free XLM left, which broke step 4 of Play: 5,000 test XLM added at 13:52 UTC ([`6a2a20de…`](https://stellar.expert/explorer/testnet/tx/6a2a20deaee001bfd1c5f33d078a529fe24f35d3da4731e6e6aa6a2b07f49588)).
 - **Site:** a decimal comma in the size field; the ledger reads 1,000 positions instead of 200. Online.
-- **Deployed:** indexer on `c44d997` (14:38 UTC). **To deploy from the Mac, which has the keys:** agent, gateway and our three makers, on the same commit.
+- **Deployed:** indexer on `c44d997` (14:38 UTC); agent (14:46), gateway (14:48), Mistral (14:50), Reference (14:53) and Sirocco (14:55) on `1acadf8`. Keeper, hosted makers and mm-open unchanged.
+- **Seen live at 14:59 UTC:** the 16 active policies each find the options they hold (the covered call names its three calls), and none traded.
+- **To watch:** Mistral's memory, which grew by about 10 MB a day before.
 - **Runs until 28 February, read today:** contracts paid to 15 March; the demo account's agent rules valid to 3 March; every account funded; hosting credits valid to November 2027. The database has a maintenance restart on 8 January, 22:33 UTC: services reconnect or restart by themselves.
 - **No testnet reset announced for 2027** (developers.stellar.org, 1 January). If one is, `scripts/deploy.sh`.
 - **Play**, end to end on the live site, on a computer and at phone size: 8 steps of 8.
