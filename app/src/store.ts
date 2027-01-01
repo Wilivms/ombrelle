@@ -92,7 +92,7 @@ async function loadLedger() {
     get("/api/status"),
     get("/api/indexer/stats"),
     get("/api/indexer/settlements?limit=60"),
-    get("/api/indexer/positions?limit=200"),
+    get("/api/indexer/positions?limit=1000"),
     get("/api/indexer/exits?limit=1000").catch(() => null),
   ]);
   live.makersOnline = status.makers_online;
@@ -142,7 +142,7 @@ async function loadLedger() {
 /** One account's positions, from the indexer. Rejects if a part is missing: without the exits, a sale would read as a total loss. */
 export async function loadPositions(account: string): Promise<Position[]> {
   const [p, t, r, x] = await Promise.all([
-    get(`/api/indexer/positions?account=${account}&limit=200`),
+    get(`/api/indexer/positions?account=${account}&limit=1000`),
     get(`/api/indexer/tokens?holder=${account}`).catch(() => ({ tokens: null })),
     get(`/api/indexer/redemptions?holder=${account}`),
     get("/api/indexer/exits?limit=1000"),

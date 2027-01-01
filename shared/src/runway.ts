@@ -327,7 +327,7 @@ export async function gatherRunway(d: GatherDeps): Promise<Observations> {
       const active = policies.filter((p) => p.account === a.address && p.status === "active");
       let spent = 0;
       for (const p of active) {
-        const dec: any = await getJson(`${d.agentUrl}/policies/${p.id}/decisions?limit=500`, d.agentHeaders).catch(() => ({ decisions: [] }));
+        const dec: any = await getJson(`${d.agentUrl}/policies/${p.id}/decisions?limit=5000`, d.agentHeaders).catch(() => ({ decisions: [] }));
         for (const x of dec.decisions ?? []) if (x.kind === "fill" && x.ts >= now - 7 * 86_400 && x.leg?.side === "buy") spent += Number(x.chosen?.premium ?? 0);
       }
       // a fixed floor's budget is a total for its whole life: spread over the weeks it has left (DECISIONS E19)
