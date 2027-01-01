@@ -342,19 +342,19 @@ node scripts/loan-demo.ts open mine 800 1.05 7     # a loan on testnet, its put 
 Hosting, deploys and rollback: [docs/DEPLOY.md](docs/DEPLOY.md). HTTP API: [docs/api.md](docs/api.md). SDF can reset testnet with two weeks' notice: the keeper detects it, and `scripts/deploy.sh` rebuilds everything (rehearsed on a local network with `scripts/drill-local.sh`).
 
 ## Tests
-640 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, the day's options are settled, and the agent still turns a sentence into limits.
+644 tests, run on every push by [GitHub Actions](https://github.com/Wilivms/ombrelle/actions/workflows/tests.yml). Once a day, [another job](.github/workflows/live.yml) reads the live site's data through the site's own code: every date has a price, each of our three makers sells, buys and signs, no maker buys above another's selling price, the day's options are settled, and the agent still turns a sentence into limits.
 
 | Suite | Command | Tests |
 |---|---|---:|
 | `market`, `oracle_guard`, `loan_oracle`, `mldsa_verifier`, shared types | `cargo test` | 166 |
 | Smart-account limits, loan guard | `cd contracts/ombrelle_policy && cargo test` | 27 |
 | Option token | `cd contracts/option_token && cargo test` | 6 |
-| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 262 |
+| RFQ, keeper, indexer, agent, gateway, scripts | `npm test` | 266 |
 | Front: option logic, positions, loans, maker page, calendar, second key | `cd app && npm install && npm test` | 35 |
 | Pricing: put-call parity, no-arbitrage bounds, Greeks, 30- and 65-day term structure | `cd quoter && PYTHONPATH=src uv run pytest -q` | 144 |
 
 - **In a real browser**, on every push: each page on a computer and a phone, with live data, for script errors, overflow and accessibility ([`browser.check.ts`](app/test/browser.check.ts)).
-- 3 of the 262, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
+- 3 of the 266, and one pricing test, need a PostgreSQL server (`TEST_DATABASE_URL`) and are skipped without one.
 - **The tests are tested.** We broke the two contracts' code in 1,014 ways with `cargo mutants`: 20 go unnoticed, and none of them changes a price, a payout or who gets paid ([what we found](docs/DECISIONS.md#e32-breaking-the-contracts-on-purpose-to-find-untested-behaviour-2026-12-26)).
 - **Every day until 28 February 2027.** Options expire daily, so `scripts/date-test.sh` replays the TypeScript suites and the maker's date tests with the clock set to each coming day, at four times of day (needs `libfaketime`).
 - **Security.** Our own reviews found three issues in the contracts and one in the services, all fixed and tested ([SECURITY.md](SECURITY.md)). There has been no external audit.

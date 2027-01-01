@@ -85,6 +85,10 @@
     {
       "id": "filming the demo on the builder's Mac, 27 Dec 2026",
       "address": "CCIB6PH63ZOSBWURDDSN4QY6H62T6P6NG4UZTRYQIH6JU7MUGT6YCPIM"
+    },
+    {
+      "id": "a second cold review: opened and closed (1 January 2027)",
+      "address": "CDQCOKEN3OMN3VEPXYKIEBFQMYO4RMAP6FIOW6VFTZYD7GQUF6PPIUFW"
     }
   ],
   "test_takers": [
@@ -463,6 +467,18 @@
     {
       "id": "the same review, a passkey account and its agent policy (to 10 January)",
       "address": "CCJ5CLVRCOWVKLVLF27YZPZQZHBSMMW6HLDMHM4CH7MMYCMH4T6BFZ7B"
+    },
+    {
+      "id": "a second cold review, Play then trades by hand (1 January 2027)",
+      "address": "GCAI2I5JXS34YR3HM7NHC23AQBWEXUBOII6ZRXZGIH7CFFUFKD7S2WFY"
+    },
+    {
+      "id": "the second review, a passkey account: agent, loan, maker",
+      "address": "CDQCOKEN3OMN3VEPXYKIEBFQMYO4RMAP6FIOW6VFTZYD7GQUF6PPIUFW"
+    },
+    {
+      "id": "the second review, trades by hand",
+      "address": "GDXTPQXMCYOFGU7VGACHCF6N6C2CPDHFPTU3S53P5BOJIWXGXD5VIFTM"
     }
   ]
 }

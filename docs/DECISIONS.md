@@ -813,3 +813,11 @@ Full description: [loan-guard.md](loan-guard.md).
 - **Same review.** A replaced price surface kept itself alive through its own caches, and Mistral grew by about 10 MB a day: the makers now free it at once.
 - **A first trade no longer waits.** A policy signed while a cycle ran was left for the next one, up to five minutes later. Another cycle now follows at once.
 - **A decimal comma.** The size field read `0,002` as 2. It now reads 0.002, and `1,000` is still a thousand.
+
+### E38. What a second cold review found (2027-01-01)
+A reviewer with the public links only, after E37's fixes. Each point was reproduced before it was fixed, and has a test.
+- **Under the contract's minimum (10 XLM, 0.0001 BTC)** a self-registered maker still signed a quote, and buying it failed with a raw contract error. The site, the gateway and the agent now refuse the size and say why.
+- **The demo account's policies** could be started by any visitor, with a sentence everyone then read. The gateway now asks for signed rules.
+- **The indexer after a long stop.** It took a short page of token events for the last one. The RPC reads 10,000 ledgers a call (about 14 hours), and refuses the range we sent with a cursor. Over the week the RPC keeps, the old code found none of 32 transfers; the new one finds them all.
+- **The loan guard** could check one loan twice at once, and sell twice what was needed. The contract's cap held. One check at a time now.
+- **On the site:** the payoff's title follows the size typed; a repaid loan no longer reads "healthy"; signing a guard says when it uses a put you already hold; the ledger says how many fills are our demo agent's.

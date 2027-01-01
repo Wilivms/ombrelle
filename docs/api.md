@@ -501,6 +501,7 @@ Policy rules:
 - Policies that were running as rolling puts before 2026-12-23 keep rolling (`mode: "rolling"`), on the rules their owners signed; the demo account's were moved to fixed floors (decision `migrated`).
 
 ### `POST /policies/:id/activate`
+- Through the gateway, a body without `rules` gets **403** `rules_required`: only the operator starts the demo account's policies.
 - Moves a `draft` policy to `active`, runs it at once and returns the policy object. Any other status: **409**.
 - Body for a draft on a passkey account: `{ "rules": { "market": 4, "usdc": 5 } }`, the ids of the rules the owner just signed. **409** `rule_not_for_this_policy` if the market rule's name is not this policy's `rule_name`, so nobody can activate a policy on someone else's account.
 - **409** `{ "error": "onchain_limits_missing", "problems": [...], "required_limits": {...} }` if the account's rule A does not cover the policy.
