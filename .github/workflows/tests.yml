@@ -19,8 +19,8 @@ jobs:
         ports: ["5432:5432"]
         options: --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm ci
       - run: npm audit --omit=dev --audit-level=high
@@ -34,7 +34,7 @@ jobs:
     runs-on: ubuntu-latest
     env: { STELLAR_CLI: 30.1.0 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: rustup toolchain install stable --profile minimal --component clippy --target wasm32v1-none && rustup default stable
       - name: Stellar CLI
         run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
@@ -55,8 +55,8 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: app } }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with: { node-version: 24 }
       - run: npm ci && npx playwright install --with-deps chromium
       - run: npm run build && npm run check:browser
@@ -65,7 +65,7 @@ jobs:
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: quoter } }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: astral-sh/setup-uv@v6
       - run: uv sync
       - run: uv run pytest -q
@@ -79,7 +79,7 @@ jobs:
     runs-on: ubuntu-latest
     env: { STELLAR_CLI: 30.0.1 }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - name: Stellar CLI
         run: curl -sSfL "https://github.com/stellar/stellar-cli/releases/download/v$STELLAR_CLI/stellar-cli-$STELLAR_CLI-x86_64-unknown-linux-gnu.tar.gz" | sudo tar xz -C /usr/local/bin stellar
       - run: scripts/verify-build.sh

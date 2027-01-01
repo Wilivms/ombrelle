@@ -18,6 +18,7 @@ import {
   type Position,
   type Strategy,
 } from "./options.ts";
+import { SENTENCE } from "./sentence.ts";
 import { live, loadPositions } from "./store.ts";
 import { connect, refresh, restoreSession, session } from "./wallet/session.ts";
 import type { Progress, Wallet } from "./wallet/types.ts";
@@ -54,7 +55,6 @@ export interface Step {
 
 const FLOOR_SIZE = 1000;
 const CALL_SIZE = 10;
-export const SENTENCE = "Protect half my XLM until March";
 
 /**
  * The account that plays is always a throwaway one that signs by itself. A visitor's own passkey or wallet is left alone: it could

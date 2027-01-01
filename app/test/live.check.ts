@@ -19,6 +19,7 @@ import {
   hasRoom,
   type Ask,
 } from "../src/options.ts";
+import { SENTENCE } from "../src/sentence.ts";
 
 const SITE = process.env.SITE_URL ?? "https://ombrelle.vercel.app";
 const GATEWAY = process.env.GATEWAY_URL ?? "https://merry-measured-bulldog.eur-1.aiven.app";
@@ -52,10 +53,15 @@ const status = await get("/api/status");
 check(status?.ok === true && status?.services_ok === true, `every service is up, makers online: ${status?.makers_online}`);
 
 const assets: Asset[] = ["XLM", "BTC"];
-const asked = MAKERS.flatMap((m, i) =>
-  assets.map(async (asset) => ({ i, asset, surface: await get(`/api/makers/${m.id}/surface?asset=${asset}`) })),
-);
-const { series, spot } = readSurfaces(await Promise.all(asked));
+const readPrices = async () =>
+  readSurfaces(
+    await Promise.all(
+      MAKERS.flatMap((m, i) =>
+        assets.map(async (asset) => ({ i, asset, surface: await get(`/api/makers/${m.id}/surface?asset=${asset}`) })),
+      ),
+    ),
+  );
+const { series, spot } = await readPrices();
 
 for (const asset of assets) {
   const dates = expiries(series, asset, now);
@@ -111,23 +117,49 @@ for (const asset of assets) {
   });
 }
 
-// nobody can buy from one of our makers and sell to another at a profit at the same moment
-const crossed = series.filter((s) => {
-  const asks = s.quotes.map((q) => q.ask).filter((x) => x > 0);
-  return Math.max(...s.quotes.map((q) => q.bid)) > Math.min(...asks);
-});
+// nobody can buy from one of our makers and sell to another at a profit. The three lists are read a few seconds apart, and
+// the price moves in between: only an option crossed twice in a row is a fault
+const crossedIn = (all: typeof series) =>
+  all
+    .filter((s) => {
+      const asks = s.quotes.map((q) => q.ask).filter((x) => x > 0);
+      return Math.max(...s.quotes.map((q) => q.bid)) > Math.min(...asks);
+    })
+    .map((s) => s.id);
+let crossed = crossedIn(series);
+if (crossed.length) {
+  await new Promise((r) => setTimeout(r, 20_000));
+  const again = crossedIn((await readPrices()).series);
+  crossed = crossed.filter((id) => again.includes(id));
+}
 check(
   !crossed.length,
   `no maker buys above another's selling price${crossed.length ? `, except on ${crossed.length} of ${series.length} options` : ""}`,
 );
 
-// expiries are at 08:00 UTC; from 09:00 the day's one must be settled
+// expiries are at 08:00 UTC; from 09:00 the day's one must be settled. The keeper leaves an expiry nobody holds alone:
+// there is nobody to pay, and anyone can still settle it later (DECISIONS E23)
 const last = Math.floor((now - 9 * 3600) / DAY) * DAY + 8 * 3600;
 const settlements = (await get("/api/indexer/settlements?limit=60"))?.settlements ?? [];
+const positions: any[] | undefined = (await get("/api/indexer/positions?limit=1000"))?.positions;
+check(!!positions, "the positions can be read");
 for (const asset of assets) {
-  const done = settlements.find((s: any) => s.asset === asset && s.expiry >= last);
-  check(!!done, `${asset}: the ${new Date(last * 1000).toISOString().slice(0, 10)} expiry is settled`);
+  const day = new Date(last * 1000).toISOString().slice(0, 10);
+  const held = (positions ?? []).filter((p) => p.asset === asset && p.expiry === last).length;
+  const done = settlements.some((s: any) => s.asset === asset && s.expiry >= last);
+  check(
+    done || !held,
+    `${asset}: the ${day} expiry ${done ? "is settled" : held ? "is not settled" : "had no option to settle"}`,
+  );
 }
+
+// the sentence of the Play page and of the README. On 31 December the demo account had run out of free XLM, and the agent
+// answered with a question: every other check was green
+const intent = await get("/api/agent/intent", { sentence: SENTENCE });
+check(
+  intent?.decision === "policy" && !!intent.protection && !!intent.required_limits?.market_limits,
+  `the agent turns “${SENTENCE}” into limits${intent?.decision === "policy" ? "" : `: it said “${intent?.message ?? "nothing"}”`}`,
+);
 
 console.log(failed ? `\n${failed} failed` : "\nThe site has something to show and to trade");
 process.exit(failed ? 1 : 0);
