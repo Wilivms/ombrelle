@@ -43,6 +43,27 @@ export interface Decision {
   status?: string;
 }
 
+/** What a policy did or became. Never forgotten: the executor counts its own trades and its spending from these. */
+const isEvent = (d: Decision) => !["skip", "no_quote", "rejected", "refused_price", "error"].includes(d.kind);
+/** Routine lines ("still open", "no quote"), one or more per policy every 5 minutes: only the last ones stay in memory. */
+export const ROUTINE_KEPT = 500;
+
+/** `log` without the routine lines older than each policy's last ROUTINE_KEPT. */
+function recent(log: Decision[]): Decision[] {
+  const seen = new Map<string, number>();
+  const kept: Decision[] = [];
+  for (let i = log.length - 1; i >= 0; i--) {
+    const d = log[i];
+    if (!isEvent(d)) {
+      const n = (seen.get(d.policy) ?? 0) + 1;
+      seen.set(d.policy, n);
+      if (n > ROUTINE_KEPT) continue;
+    }
+    kept.push(d);
+  }
+  return kept.reverse();
+}
+
 export interface Backend {
   readonly kind: "file" | "postgres";
   load(): Promise<{ policies: PolicyRecord[]; decisions: Decision[] }>;
@@ -94,7 +115,15 @@ export class PgBackend implements Backend {
   }
   async load() {
     const policies = (await this.db.query<{ doc: PolicyRecord }>("SELECT doc FROM agent_policies ORDER BY created_at")).map((r) => r.doc);
-    const decisions = (await this.db.query<{ doc: Decision }>("SELECT doc FROM agent_decisions ORDER BY seq")).map((r) => r.doc);
+    // the table keeps every line; the agent's memory does not need the old routine ones
+    const decisions = (
+      await this.db.query<{ doc: Decision }>(
+        `SELECT doc FROM (
+           SELECT seq, doc, routine, row_number() OVER (PARTITION BY policy, routine ORDER BY seq DESC) AS n
+           FROM (SELECT seq, doc, policy, kind IN ('skip', 'no_quote', 'rejected', 'refused_price', 'error') AS routine FROM agent_decisions) a
+         ) b WHERE NOT routine OR n <= ${ROUTINE_KEPT} ORDER BY seq`,
+      )
+    ).map((r) => r.doc);
     return { policies, decisions };
   }
   async savePolicy(p: PolicyRecord) {
@@ -130,6 +159,7 @@ export class Store {
   private lost = 0;
   private waiting = 0;
   private retryMs: number;
+  private sinceTrim = 0;
 
   private constructor(backend: Backend, retryMs: number) {
     this.backend = backend;
@@ -142,7 +172,7 @@ export class Store {
     const s = new Store(b, opts.retryMs ?? 1000);
     const { policies, decisions } = await b.load();
     for (const p of policies) s.policies.set(p.id, p);
-    s.log_ = decisions;
+    s.log_ = recent(decisions);
     return s;
   }
 
@@ -215,10 +245,20 @@ export class Store {
 
   log(d: Decision) {
     this.log_.push(d);
+    if (++this.sinceTrim >= ROUTINE_KEPT) {
+      this.log_ = recent(this.log_);
+      this.sinceTrim = 0;
+    }
     this.write(() => this.backend.appendDecision(d));
     console.log(JSON.stringify({ time: new Date(d.ts * 1000).toISOString(), svc: "agent", ...d }));
   }
 
+  /** Every trade a policy made, newest first. Not a window on the log: a trade forgotten is a trade made twice. */
+  fills(policy: string): Decision[] {
+    return this.log_.filter((d) => d.policy === policy && d.kind === "fill").reverse();
+  }
+
+  /** The last lines of the log, for people to read. Never count trades with it: use `fills`. */
   decisions(policy?: string, limit = 200): Decision[] {
     return this.log_.filter((d) => !policy || d.policy === policy).slice(-limit).reverse();
   }

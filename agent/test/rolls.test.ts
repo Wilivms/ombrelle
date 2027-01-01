@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { backoff, LIST_UNTIL, runPolicy } from "../src/executor.ts";
 import { LEDGER_SECS, ROLL_MIN_TENOR, ruleCaps, type SeriesInfo } from "../src/planner.ts";
 import type { InstalledLimits, Policy } from "../src/policy.ts";
-import { Store } from "../src/store.ts";
+import { ROUTINE_KEPT, Store } from "../src/store.ts";
 import type { Chain, Rules } from "../src/chainio.ts";
 import { explain, rankQuotes } from "../../shared/src/rfq.ts";
 import { SimulationError } from "../../shared/src/smartaccount.ts";
@@ -185,3 +185,29 @@ test("a resized rule applies on the next cycle (waits are re-read from chain, no
   assert.ok(chain.open.slice(before).some((o) => o.instrument === "Put" && o.asset === "XLM"), "XLM puts fill right after the resize");
 });
 
+
+test("a policy knows its own trades however long its log is: no second call while the first is open (live bug of 2026-12-28)", async () => {
+  // The live agent runs every 5 minutes and logs "still open" each time. It looked for its own fills in its last 1,000
+  // log lines only, so after 3.5 days it forgot the call it had sold and sold another on the same expiry.
+  const caps = ruleCaps(POLICIES);
+  const i = POLICIES.findIndex((p) => p.strategy === "covered_call_weekly");
+  const chain = new SimChain({
+    allowedTrades: 1 | 8, assets: caps.assets.map((a) => ({ asset: a.asset, maxSizePerFill: a.maxSizePerFill, maxSizePerPeriod: a.maxSizePerPeriod })),
+    maxPremiumPerFill: 20, maxPremiumPerPeriod: caps.maxPremiumPerPeriod, periodLedgers: PERIOD_LEDGERS, maxExpiry: START + 80 * DAY,
+  });
+  const dir = mkdtempSync(join(tmpdir(), "rolls-"));
+  const store = await Store.open(dir);
+  const rec = store.update(store.create({ account: "CACCOUNT", rules: { market: 1, usdc: 2, xlm: 3 }, sentence: "", message: "", model: "test", draft: {} as any, policy: POLICIES[i] }).id, { status: "active" });
+  await runPolicy(chain, store, rec);
+  const [first] = store.fills(rec.id);
+  assert.ok(first, "a call was sold");
+  for (let n = 0; n < 5_000; n++) store.log({ ts: chain.t, policy: rec.id, kind: "skip", reason: "calls: covered call still open" });
+  await runPolicy(chain, store, rec);
+  assert.equal(store.fills(rec.id).length, 1, "one call at a time");
+  assert.ok(store.decisions(rec.id, 1_000_000).length <= 2 * ROUTINE_KEPT + 10, "the log held in memory does not grow for ever");
+  // and after a restart
+  await store.flush();
+  const again = await Store.open(dir);
+  await runPolicy(chain, again, again.get(rec.id)!);
+  assert.equal(again.fills(rec.id).length, 1, "nor after a restart");
+});

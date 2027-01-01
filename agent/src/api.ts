@@ -347,7 +347,7 @@ export async function handle(ctx: Ctx, method: string, url: URL, req: IncomingMe
         const at = freeAt(b, p.size, p.floorExpiry);
         tail = { sizeFits: p.size <= perFill + 1e-9 && at !== null && at < p.end - 3600, premiumLeft: b.premiumCap - premiumUsedAt(b, p.floorExpiry) };
       }
-      const message = restate(rec, ctx.store.decisions(rec.id, 1000), LIST_UNTIL, tail);
+      const message = restate(rec, ctx.store.fills(rec.id), LIST_UNTIL, tail);
       const was = rec.message;
       if (message !== was) {
         ctx.store.update(rec.id, { message });

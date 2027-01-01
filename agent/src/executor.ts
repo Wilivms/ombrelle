@@ -83,10 +83,10 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   // fills the indexer has not ingested yet still count as positions
   const seen = new Set(positions.map((x) => x.openTx));
   const since = isFixed(p) ? (p.fixedSince ?? 0) : 0;
-  const pending = store.decisions(rec.id, 50).filter((d) => d.kind === "fill" && d.tx && !seen.has(d.tx) && d.ts > now - 600 && d.ts >= since && d.chosen && d.leg);
+  const pending = store.fills(rec.id).filter((d) => d.tx && !seen.has(d.tx) && d.ts > now - 600 && d.ts >= since && d.chosen && d.leg);
   // a policy counts only the positions its own fills opened: several policies can share one account.
   // A fixed floor migrated from rolling counts only its own fills since then (the old 5-day puts are not the floor).
-  const mine = new Set(store.decisions(rec.id, 1000).filter((d) => d.kind === "fill" && d.tx && d.ts >= since).map((d) => d.tx!));
+  const mine = new Set(store.fills(rec.id).filter((d) => d.tx && d.ts >= since).map((d) => d.tx!));
   const merged = [
     ...positions.filter((x) => mine.has(x.openTx)),
     ...pending.map((d) => ({ id: `pending:${d.tx!.slice(0, 8)}`, instrument: d.leg!.type as any, asset: p.asset, expiry: d.chosen!.expiry, size: d.leg!.size, takerSide: d.leg!.side, strike: d.chosen!.strike, openTx: d.tx! })),
@@ -110,7 +110,7 @@ export async function runPolicy(chain: Chain, store: Store, rec: PolicyRecord): 
   for (const s of pl.skipped) log({ kind: "skip", reason: s });
 
   const budget = periodBudget(inst, p.asset, now);
-  const fills = store.decisions(rec.id, 1000).filter((d) => d.kind === "fill" && d.chosen && d.leg).map((d) => ({ ts: d.ts, side: d.leg!.side, premium: d.chosen!.premium }));
+  const fills = store.fills(rec.id).filter((d) => d.chosen && d.leg).map((d) => ({ ts: d.ts, side: d.leg!.side, premium: d.chosen!.premium }));
   // fixed floor: premium paid by this policy's puts since it became fixed, against its total budget
   const spentTotal = () => fills.filter((f) => f.side === "buy" && f.ts >= since).reduce((a, f) => a + f.premium, 0);
   for (const leg of pl.legs) {
@@ -249,7 +249,7 @@ export function setTotal(store: Store, id: string, total: number, now: number, w
   const rec = store.get(id);
   if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");
   const p = rec.policy;
-  const spent = store.decisions(id, 1000).filter((d) => d.kind === "fill" && d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
+  const spent = store.fills(id).filter((d) => d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
   if (!(total >= spent) || !Number.isFinite(total)) throw new Error(`total must be at least the ${spent.toFixed(7)} USDC already paid`);
   const t = Math.round(total * 1e7) / 1e7;
   store.update(id, { policy: { ...p, maxPremiumTotal: t, maxPremiumPerWeek: t } });
@@ -266,7 +266,7 @@ export function refloor(store: Store, id: string, now: number, why: string) {
   const rec = store.get(id);
   if (!rec || !isFixed(rec.policy)) throw new Error("not a fixed-floor policy");
   const p = rec.policy;
-  const spent = store.decisions(id, 1000).filter((d) => d.kind === "fill" && d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
+  const spent = store.fills(id).filter((d) => d.leg?.side === "buy" && d.ts >= (p.fixedSince ?? 0)).reduce((a, d) => a + (d.chosen?.premium ?? 0), 0);
   const total = Math.max(0, Math.round(((p.maxPremiumTotal ?? 0) - spent) * 1e7) / 1e7);
   store.update(id, { policy: { ...p, fixedSince: Math.floor(now), floorExpiry: undefined, maxPremiumTotal: total, maxPremiumPerWeek: total } });
   store.log({ ts: Math.floor(now), policy: id, kind: "migrated", reason: `floor expiry chosen again (strike ${p.floorStrike} kept): ${why}; ${spent.toFixed(7)} USDC already paid comes off the total, now ${total} USDC; puts already held settle as usual` });
