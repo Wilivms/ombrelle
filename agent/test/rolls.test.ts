@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { backoff, LIST_UNTIL, runPolicy } from "../src/executor.ts";
+import { backoff, LIST_UNTIL, oneAtATime, runPolicy } from "../src/executor.ts";
 import { LEDGER_SECS, ROLL_MIN_TENOR, ruleCaps, type SeriesInfo } from "../src/planner.ts";
 import type { InstalledLimits, Policy } from "../src/policy.ts";
 import { ROUTINE_KEPT, Store } from "../src/store.ts";
@@ -210,4 +210,29 @@ test("a policy knows its own trades however long its log is: no second call whil
   const again = await Store.open(dir);
   await runPolicy(chain, again, again.get(rec.id)!);
   assert.equal(again.fills(rec.id).length, 1, "nor after a restart");
+});
+
+test("a policy signed while a cycle runs is served right after it, not five minutes later", async () => {
+  const release: (() => void)[] = [];
+  let cycles = 0;
+  const failures: unknown[] = [];
+  const tick = oneAtATime(async () => {
+    cycles++;
+    await new Promise<void>((r) => release.push(r));
+    if (cycles === 2) throw new Error("RPC down");
+  }, (e) => failures.push(e));
+  const turn = () => new Promise((r) => setImmediate(r));
+  const first = tick();
+  void tick();
+  void tick();
+  assert.equal(cycles, 1, "never two at once");
+  release.shift()!();
+  await turn();
+  assert.equal(cycles, 2, "one more for everything asked meanwhile");
+  release.shift()!();
+  await first;
+  assert.equal(failures.length, 1, "a failed cycle is reported");
+  void tick();
+  assert.equal(cycles, 3, "and does not stop the next ones");
+  release.shift()!();
 });

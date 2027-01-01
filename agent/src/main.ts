@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { loadEnv, ROOT } from "../../shared/src/chain.ts";
 import { serve, type Ctx } from "./api.ts";
 import { LiveChain } from "./chainio.ts";
-import { migrateToFixed, runAll } from "./executor.ts";
+import { migrateToFixed, oneAtATime, runAll } from "./executor.ts";
 import { ClaudeIntentModel } from "./llm.ts";
 import { ClaudeMakerIntentModel } from "./makerintent.ts";
 import { PgBackend, Store } from "./store.ts";
@@ -59,16 +59,7 @@ const ctx: Ctx = {
 createServer((req, res) => void serve(ctx, req, res)).listen(PORT, HOST, () =>
   console.log(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "started", port: PORT, interval_s: EVERY / 1000, store: store.backend.kind })),
 );
-let running = false;
-const tick = async () => {
-  if (running) return;
-  running = true;
-  try {
-    await cycle();
-  } finally {
-    running = false;
-  }
-};
+const tick = oneAtATime(cycle, (e) => console.error(JSON.stringify({ ts: new Date().toISOString(), svc: "agent", kind: "cycle_failed", error: String((e as Error)?.message ?? e).slice(0, 200) })));
 setInterval(() => void tick(), EVERY);
 void tick();
 

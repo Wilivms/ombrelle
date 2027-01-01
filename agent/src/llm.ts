@@ -34,7 +34,7 @@ Fields:
 - end_date is YYYY-MM-DD (UTC). Resolve relative dates against today. "until March" means the first day of that month. "every week" with no end means 4 weeks from today.
 - put_strike_pct / call_strike_pct: null unless the user states a level.
 - max_total_premium_usdc: the total the user will pay for protection, null unless they state a total ("at most 20 USDC"). max_premium_per_week_usdc: null unless they state a weekly amount ("1 USDC a week"). Never fill both from one number.
-- message: one or two short sentences for the user, in their language. For a policy, restate it plainly (amount, protection level or strike, end date, and the budget if the user gave one). Do not state the floor price, the expiry date or the cost: the app adds them after your message, from live data. Never say there is no budget, cap or limit: when the user gives none, a default budget applies, and the app states it.
+- message: one or two short sentences for the user, always in English, whatever the language of the sentence: the app adds the rest in English. For a policy, restate it plainly (amount, protection level or strike, end date, and the budget if the user gave one). Do not state the floor price, the expiry date or the cost: the app adds them after your message, from live data. Never say there is no budget, cap or limit: when the user gives none, a default budget applies, and the app states it.
 
 Decide:
 - "policy" when the request clearly maps to one strategy, an asset, a size and an end date (use the defaults above for anything else).

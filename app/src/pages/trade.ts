@@ -244,7 +244,7 @@ function drawTicket() {
       .join("");
     paint(
       el,
-      `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" ${badSize ? 'aria-invalid="true" ' : ""}value="${esc(badSize?.raw ?? t.size)}"><span class="mute">${t.asset}</span>${chips}</div>${facts(terms(premium))}${error(badSize?.why ?? phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%" ${badSize ? "disabled" : ""}>Get quotes</button><p class="note">Indicative, from ${MAKERS[best.index].name}. Every maker is asked for a signed price.</p>`,
+      `${head}<div class="size"><input id="sz" inputmode="decimal" aria-label="Size in ${t.asset}" ${badSize ? 'aria-invalid="true" ' : ""}value="${esc(badSize?.raw ?? t.size)}"><span class="mute">${t.asset}</span>${chips}</div>${badSize ? "" : facts(terms(premium))}${error(badSize?.why ?? phase.error ?? shortfall(premium))}<button class="btn" data-do="ask" style="width:100%" ${badSize ? "disabled" : ""}>Get quotes</button><p class="note">Indicative, from ${MAKERS[best.index].name}. Every maker is asked for a signed price.</p>`,
     );
     return;
   }

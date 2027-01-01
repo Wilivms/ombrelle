@@ -222,6 +222,28 @@ export async function runAll(chain: Chain, store: Store) {
 }
 
 /**
+ * Runs `cycle` one at a time. Asked for while one is running (a policy just signed), another follows at once: dropped,
+ * the owner's first trade waited for the next round, up to five minutes later.
+ */
+export function oneAtATime(cycle: () => Promise<void>, failed: (e: unknown) => void): () => Promise<void> {
+  let running = false;
+  let again = false;
+  return async () => {
+    again = true;
+    if (running) return;
+    running = true;
+    try {
+      while (again) {
+        again = false;
+        await cycle().catch(failed);
+      }
+    } finally {
+      running = false;
+    }
+  };
+}
+
+/**
  * Move an account's running rolling put policies to a fixed floor (the demo account, DECISIONS E19). Same policy
  * ids and rules; the total budget is what the weekly budget allowed over the weeks left, the strike is chosen at the
  * next cycle (90 % of spot by default, the policy's own level otherwise) and never moves after that. Puts already

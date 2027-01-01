@@ -263,6 +263,11 @@ test("offers: only the signed terms count, whatever the maker writes next to the
 
 test("a size typed by hand: what isn't one is refused, never replaced by the last good one", () => {
   assert.equal(readSize("1,000"), 1000);
+  assert.equal(readSize("12,345,678.5"), "1,000,000 at most.");
+  assert.equal(readSize("1 000,5"), 1000.5);
+  assert.equal(readSize("0,002"), 0.002, "a decimal comma is not a thousands separator");
+  assert.equal(readSize("1000,5"), 1000.5);
+  for (const raw of ["1,000,5", "1.000,5", "1,2,3"]) assert.equal(readSize(raw), "Enter a size above 0.", raw);
   assert.equal(readSize(" 0.002 "), 0.002);
   assert.equal(readSize("1.23456789"), 1.234568);
   for (const raw of ["", " ", "0", "-5", "abc", "1e-9", "0.00001"]) assert.equal(readSize(raw), "Enter a size above 0.", raw);
