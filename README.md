@@ -306,7 +306,7 @@ npm install && npm run dev      # http://localhost:5173
 ```bash
 G=https://merry-measured-bulldog.eur-1.aiven.app
 curl -s $G/api/status                      # services, makers, next expiry, contract lifetime
-curl -s "$G/api/indexer/series?asset=XLM&status=live"  # listed options: take an id
+curl -s "$G/api/indexer/series?asset=XLM&kind=put&status=live"  # listed puts: take an id
 curl -s -X POST $G/api/rfq -H 'content-type: application/json' \
      -d '{"instrument":{"type":"Put","legs":[<id>]},"side":"buy","size":"500"}'
 curl -s -X POST $G/api/agent/intent -H 'content-type: application/json' \
@@ -373,7 +373,7 @@ Full list in `docs/architecture.md` → *Trust assumptions*.
 - **Keeper, indexer, makers and the RFQ aggregator** hold no privileged role. Settlement and claims are permissionless. The maker list (`deployments/makers.json`) only names endpoints: signatures are checked against the contract's keys.
 
 ## Known limits
-Where Ombrelle stands, less than two weeks after its first line of code.
+Where Ombrelle stands, about two weeks after its first line of code.
 - **Live on testnet, before an audit.** The USDC and the options have no value yet. An audit comes before mainnet ([roadmap](#roadmap)); meanwhile, our own [security review and its fixes](SECURITY.md) are public.
 - **At the moment, we run most of the makers,** so that every request gets competing prices from day one. Three are the team's (Reference, Mistral, Sirocco), with separate keys and vaults; a few others are our tests of the open path. One from outside the team is running too, opened from the site on 27 December by the builder's brother: [his rules and his test money](https://merry-measured-bulldog.eur-1.aiven.app/api/hosted/makers/CAXOAZFRM7ZDNAZ6MURSBDG2P5BTF4BZANZ3LUYUVMNFXONOU7YDXZPJ), on our program. The next step is a maker running a program of its own: registration is open to anyone, and [the guide is here](docs/MAKERS.md).
 - **Almost all trades so far are ours:** we have barely talked about the project yet. The first trade by someone else is position 100, on 25 December ([transaction](https://stellar.expert/explorer/testnet/tx/94f40b825243da826907d979b9b4c4d2b148c5be1c698b67f36b33ed69cdc11b)), by a friend, who also opened and closed his own maker. Eight more purchases on 26 and 27 December, and one agent policy, come from accounts we don't know, with free test money. [Each one, with what we learned](docs/users.md). The public stats leave our own checks out ([list](deployments/testnet-accounts.json)).
