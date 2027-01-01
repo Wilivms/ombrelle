@@ -10,6 +10,7 @@ import {
   profit,
   readOffers,
   readPositions,
+  MIN_SIZE,
   readSize,
   readSurfaces,
   offered,
@@ -272,6 +273,8 @@ test("a size typed by hand: what isn't one is refused, never replaced by the las
   assert.equal(readSize("1.23456789"), 1.234568);
   for (const raw of ["", " ", "0", "-5", "abc", "1e-9", "0.00001"]) assert.equal(readSize(raw), "Enter a size above 0.", raw);
   assert.equal(readSize("2000000"), "1,000,000 at most.");
+  assert.equal(readSize("1,5", MIN_SIZE.XLM, "XLM"), "The smallest option is 10 XLM.");
+  assert.equal(readSize("10", MIN_SIZE.XLM, "XLM"), 10);
 });
 
 test("raising the budget rewrites the sentence instead of piling up limits", () => {

@@ -24,9 +24,10 @@ function ownChecks() {
   const s = live.stats;
   const counted = s.fills + (s.self_registered_makers?.fills ?? 0) + (s.hosted_makers?.fills ?? 0);
   const ours = live.fills.length - counted;
-  return ours > 0
-    ? `<p class="note">${ours} of these ${live.fills.length} trades are our own checks. The totals above leave them out.</p>`
+  const who = s.fills_by
+    ? `Of the ${s.fills} fills in the totals, ${s.fills_by.agent_demo} are our demo account's agent and ${s.fills_by.others} come from other accounts. `
     : "";
+  return `<p class="note">${who}${ours > 0 ? `${ours} of the ${live.fills.length} trades listed are our own checks, left out of the totals.` : ""}</p>`;
 }
 
 function drawFills() {

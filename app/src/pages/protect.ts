@@ -176,11 +176,15 @@ function drawSlip() {
 
   const w = session.wallet;
   const signatures = answer.required_limits!.trades.length + 1;
-  const action = !w
-    ? `${button("connect", "Connect to turn it on", !!short)}<p class="note">Worked out on the demo account's balance. Yours is read once you connect.</p>`
-    : hasAgent(w)
-      ? `${button("sign", short ? "Sign it as it is" : "Sign with passkey", !!short)}<p class="note">${signatures} signatures: what the agent may trade, and where your funds may go.</p>`
-      : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
+  // a put with no floor: nothing listed fits, and a signed rule would never buy
+  const noPut = !!p.put_strike_pct && !floor;
+  const action = noPut
+    ? `<p class="err">No listed option fits this, so the agent would have nothing to buy. Try another date or amount.</p>${button("edit", "Change the sentence")}`
+    : !w
+      ? `${button("connect", "Connect to turn it on", !!short)}<p class="note">Worked out on the demo account's balance. Yours is read once you connect.</p>`
+      : hasAgent(w)
+        ? `${button("sign", short ? "Sign it as it is" : "Sign with passkey", !!short)}<p class="note">${signatures} signatures: what the agent may trade, and where your funds may go.</p>`
+        : `<p class="err">The limits live in a passkey account's smart contract, which classic wallets don't have.</p>${button("switch", "Switch to a passkey account")}`;
   paint(
     el,
     `<h3 aria-level="2">${name} on ${num(size)} ${p.asset}</h3>${facts(rows)}${locks(limits)}<div>${gap}${short}${error ? `<p class="err" role="alert">${esc(error)}</p>` : ""}${action}</div>`,

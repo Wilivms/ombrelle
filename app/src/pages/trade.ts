@@ -18,6 +18,7 @@ import {
   contractLegs,
   isSpread,
   type Position,
+  MIN_SIZE,
   readSize,
   type Series,
   type Strategy,
@@ -76,7 +77,7 @@ function readAddress() {
     strategy: strategy as Strategy,
     expiry,
     strike,
-    size: typeof readSize(String(size)) === "number" ? size : DEFAULT_SIZE[asset],
+    size: typeof readSize(String(size), MIN_SIZE[asset], asset) === "number" ? size : DEFAULT_SIZE[asset],
   });
 }
 
@@ -92,6 +93,12 @@ function settle() {
 
 // ------------------------------------------------------------------ payoff chart
 function drawPayoff() {
+  $("#payT").textContent = {
+    protect: `${num(t.size)} ${t.asset} with a floor`,
+    earn: `${num(t.size)} ${t.asset} earning a premium`,
+    bet: `A capped bet on ${t.asset}`,
+    fall: `A capped bet against ${t.asset}`,
+  }[t.strategy];
   const svg = $<SVGSVGElement>("#pay");
   const w = svg.clientWidth;
   const h = svg.clientHeight;
@@ -454,7 +461,7 @@ export function mountTrade() {
     const input = e.target as HTMLInputElement;
     if (input.id !== "sz") return;
     const { value: raw, selectionStart: caret } = input;
-    const v = readSize(raw);
+    const v = readSize(raw, MIN_SIZE[t.asset], t.asset);
     toIdle();
     if (typeof v === "string") badSize = { raw, why: v };
     else {
@@ -496,12 +503,6 @@ export function drawTrade() {
     drawTrade();
   });
   $("#tSpot").textContent = `${price(t.asset, live.spot[t.asset])} USDC`;
-  $("#payT").textContent = {
-    protect: `${num(t.size)} ${t.asset} with a floor`,
-    earn: `${num(t.size)} ${t.asset} earning a premium`,
-    bet: `A capped bet on ${t.asset}`,
-    fall: `A capped bet against ${t.asset}`,
-  }[t.strategy];
   keepInView(() => {
     paint(
       $("#tExp"),

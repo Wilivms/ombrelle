@@ -443,15 +443,19 @@ export function withBudget(sentence: string, usdc: string): string {
 export const spread = (dates: number[], n: number): number[] =>
   dates.length <= n ? dates : Array.from({ length: n }, (_, i) => dates[Math.round((i * (dates.length - 1)) / (n - 1))]);
 
+/** The smallest size the market contract takes (scripts/deploy.sh). */
+export const MIN_SIZE: Record<Asset, number> = { XLM: 10, BTC: 0.0001 };
+
 /**
  * A size typed by hand, or why it isn't one. The network counts in 7 decimals. A comma separates thousands (1,000) or, as
  * many people write it, decimals (0,002): reading the second as the first would ask for a thousand times too much.
  */
-export function readSize(raw: string): number | string {
+export function readSize(raw: string, least = 0, asset = ""): number | string {
   const text = raw.replace(/\s/g, "");
   const thousands = /^[1-9]\d{0,2}(,\d{3})+(\.\d*)?$/.test(text);
   const v = Number(thousands ? text.replaceAll(",", "") : text.replace(",", "."));
   if (!raw.trim() || !Number.isFinite(v) || v < 0.0001) return "Enter a size above 0.";
+  if (v < least) return `The smallest option is ${least} ${asset}.`;
   if (v > 1e6) return "1,000,000 at most.";
   return Number(v.toFixed(6));
 }

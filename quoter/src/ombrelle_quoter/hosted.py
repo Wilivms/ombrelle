@@ -282,7 +282,7 @@ class Hosted(Inputs):
         if any(x["worse_than_model_value"] for x in s):
             warnings.append({"code": "loses_on_average", "detail": "At these prices our reference model expects this maker to lose money on some options."})
         elif any(x["worse_than_reference"] for x in s):
-            warnings.append({"code": "below_reference", "detail": "These prices are better for buyers than our reference maker's: more trades, less paid for the risk."})
+            warnings.append({"code": "below_reference", "detail": "Some of these prices are better for buyers than our reference maker's: more trades, less paid for the risk."})
         if not s:
             warnings.append({"code": "nothing_listed", "detail": "No listed option fits these rules today."})
         if rules.max_quote_usdc > capital:

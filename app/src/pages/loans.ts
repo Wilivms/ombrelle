@@ -178,7 +178,7 @@ function drawSlip() {
   } else
     steps.push(
       button("guard", ready ? "Sign the guard" : "Buy the put and sign the guard"),
-      `<p class="note">${ready ? "One signature." : "Two signatures: the put, then the guard's one rule."}</p>`,
+      `<p class="note">${ready ? "One signature. This uses the put you already hold: if the guard sells it for the loan, its floor goes too." : "Two signatures: the put, then the guard's one rule."}</p>`,
     );
   paint(el, `<h3 aria-level="2">${head}</h3>${tabs}${facts(rows)}${locks(TRUST)}<div>${fail}${steps.join("")}</div>`);
 }
@@ -201,13 +201,15 @@ const events = (list: { at: number; kind: string; tx?: string; usdc?: number; te
     .join("")}</ul>`;
 
 function running(g: Guard) {
-  return `<h3 aria-level="2">The guard is on</h3><div class="st ok" style="margin-bottom:14px"><i></i>${esc(g.saying.replace(/^./, (c) => c.toUpperCase()))}</div>${facts(
+  // the agent's last word can be ten minutes old: the loan itself was just read
+  const repaid = mine?.loan === null;
+  return `<h3 aria-level="2">The guard is on</h3><div class="st ok" style="margin-bottom:14px"><i></i>${repaid ? "The loan is repaid: nothing left to guard" : esc(g.saying.replace(/^./, (c) => c.toUpperCase()))}</div>${facts(
     [
       ["Until", day(g.expiry)],
       ["Put left", `${num(Math.floor(g.held))} XLM at ${strike("XLM", g.strike)}`],
       ["Repaid so far", `${usd(g.repaid)} USDC`],
     ],
-  )}${events(g.events.slice(-4).reverse())}${button("stop", "Stop the guard", true)}<p class="note">It looks at your loan every minute. Stopping it leaves you the put.</p>`;
+  )}${events(g.events.slice(-4).reverse())}${button("stop", "Stop the guard", true)}<p class="note">${repaid ? "" : "It looks at your loan every minute. "}Stopping it leaves you the put.</p>`;
 }
 
 // ------------------------------------------------------------------ what happens on a click
