@@ -447,6 +447,22 @@
     {
       "id": "the same at phone size (1 January 2027)",
       "address": "GAFJWWP3EY34ZSTRYZNQ45CVRSOQZGMDXQJZW34AOJHHVGNIBHPBT6P2"
+    },
+    {
+      "id": "a cold review of the site, Play page (1 January 2027)",
+      "address": "GDWFMBMNDRTRDZNL5B6FCNYVH5LJOEVUIMZLZXFMNKU26PCBYHNMJXGK"
+    },
+    {
+      "id": "the same review, a trade by hand",
+      "address": "GBGEZYTVLS3KLTUOPGTHXP2SYCXEH3WGPDF5OGD7TYWJRT4AE3NR3VZP"
+    },
+    {
+      "id": "the same review, scripts/wallet-smoke.ts",
+      "address": "GD3UOPZTN5ZGRUPYOWFTSYIVENJFVNOP4KSHFPKZ5DGPEYVPW5VFNVC2"
+    },
+    {
+      "id": "the same review, a passkey account and its agent policy (to 10 January)",
+      "address": "CCJ5CLVRCOWVKLVLF27YZPZQZHBSMMW6HLDMHM4CH7MMYCMH4T6BFZ7B"
     }
   ]
 }
