@@ -1,6 +1,15 @@
 # STATUS — handoff between sessions
 
-_Last update: 2026-12-27 17:50 UTC. Deadline: 2026-12-29 20:00 UTC._
+_Last update: 2027-01-01 14:50 UTC. Deadline: 2027-01-01 17:00 UTC (extended)._
+
+## Full check before the judging (2027-01-01, 13:28–15:00 UTC)
+DECISIONS E37. By us first, then by a reviewer starting from the public links only.
+- **Agent:** it forgot its own trades after 3.5 days, and traded again. Fixed on `711258f`; a first trade now follows the signature at once. The demo account had no free XLM left, which broke step 4 of Play: 5,000 test XLM added at 13:52 UTC ([`6a2a20de…`](https://stellar.expert/explorer/testnet/tx/6a2a20deaee001bfd1c5f33d078a529fe24f35d3da4731e6e6aa6a2b07f49588)).
+- **Site:** a decimal comma in the size field; the ledger reads 1,000 positions instead of 200. Online.
+- **Deployed:** indexer on `c44d997` (14:38 UTC). **To deploy from the Mac, which has the keys:** agent, gateway and our three makers, on the same commit.
+- **Runs until 28 February, read today:** contracts paid to 15 March; the demo account's agent rules valid to 3 March; every account funded; hosting credits valid to November 2027. The database has a maintenance restart on 8 January, 22:33 UTC: services reconnect or restart by themselves.
+- **No testnet reset announced for 2027** (developers.stellar.org, 1 January). If one is, `scripts/deploy.sh`.
+- **Play**, end to end on the live site, on a computer and at phone size: 8 steps of 8.
 
 ## The demo was filmed on the live site (2026-12-27, 15:37–17:09 UTC)
 Every flow in one take on a Mac, by the builder, with a real Touch ID; Play on an iPhone. Nothing was replayed or simulated. The accounts are in `deployments/testnet-accounts.json`, so the statistics leave them out.
