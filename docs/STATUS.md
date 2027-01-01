@@ -5,7 +5,8 @@ _Last update: 2027-01-01 15:00 UTC. Deadline: 2027-01-01 17:00 UTC (extended)._
 ## A second cold review (2027-01-01, 15:30–16:10 UTC)
 DECISIONS E38. Each finding has a test.
 - **Online:** the site, and the indexer on `8f366d6` (healthy, no error). Against the live RPC, its new reading of token events found 32 transfers over the week kept.
-- **To deploy:** agent and gateway, on the same commit. Until then they run `1acadf8`, and a size under the minimum is refused by the site only.
+- **Deployed:** agent (16:30 UTC) and gateway (16:32) on `d61c936`, both healthy, no error in their logs. mm-open was off twice, about two minutes each time, to free a node, and is on again. Makers (`1acadf8`), keeper and hosted makers unchanged.
+- **Seen live at 16:40 UTC:** the 16 active policies each find the options they hold, and none traded (33 decisions, all "skip"). `POST /api/agent/policies/x/activate` without a body answers 403 `rules_required`; 1.5 XLM on an open series answers 400 `size_too_small`, and 10 XLM gets a signed quote. `npm run check:live` passes (38 checks).
 - **Live check** of the site at 16:14 UTC: nothing failed.
 
 ## Full check before the judging (2027-01-01, 13:28–15:00 UTC)
