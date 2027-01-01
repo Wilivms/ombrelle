@@ -2,6 +2,12 @@
 
 _Last update: 2027-01-01 15:00 UTC. Deadline: 2027-01-01 17:00 UTC (extended)._
 
+## A second cold review (2027-01-01, 15:30–16:10 UTC)
+DECISIONS E38. Each finding has a test.
+- **Online:** the site, and the indexer on `8f366d6` (healthy, no error). Against the live RPC, its new reading of token events found 32 transfers over the week kept.
+- **To deploy:** agent and gateway, on the same commit. Until then they run `1acadf8`, and a size under the minimum is refused by the site only.
+- **Live check** of the site at 16:14 UTC: nothing failed.
+
 ## Full check before the judging (2027-01-01, 13:28–15:00 UTC)
 DECISIONS E37. By us first, then by a reviewer starting from the public links only.
 - **Agent:** it forgot its own trades after 3.5 days, and traded again. Fixed on `711258f`; a first trade now follows the signature at once. The demo account had no free XLM left, which broke step 4 of Play: 5,000 test XLM added at 13:52 UTC ([`6a2a20de…`](https://stellar.expert/explorer/testnet/tx/6a2a20deaee001bfd1c5f33d078a529fe24f35d3da4731e6e6aa6a2b07f49588)).
