@@ -803,3 +803,10 @@ Full description: [loan-guard.md](loan-guard.md).
 - **Off by default.** Not every passkey gives the secret, and an account that asks for it can't sign without it.
 - **Our own verifier.** OpenZeppelin has none. The two community ones have a demo without a licence, or a format made for another wallet. Ours is one check in 1.8 KB, with nothing to administer.
 - **Not done:** the agent's and the makers' keys. The market checks quotes with Ed25519, and that contract doesn't change for this.
+
+### E37. An agent must never forget its own trades (2027-01-01)
+- **What happened.** The agent found the trades a policy had made in the last 1,000 lines of its log. It writes one line per policy every five minutes ("covered call still open"), so after 3.5 days it no longer saw the call it had sold, and sold another. The demo account sold three on the same expiry (positions 93, 177 and 180, on 24, 28 and 31 December). The on-chain limits held, and every call was fully backed by XLM, but the sentence said one call at a time. It also left the account with no free XLM, so the Play page's "Protect half my XLM" got a question for an answer from 31 December, 15:45 UTC, to 1 January, 13:52 UTC (5,000 test XLM added).
+- **Why the tests missed it.** The simulation of nine weeks ran a cycle every 15 minutes "to keep the test fast": a third of the log lines, and the roll came before the window was full.
+- **Now.** Trades are read whole (`Store.fills`), never through a window, after a restart too. Routine lines are kept in the database, and only the last 500 per policy in memory, which also stops the agent's slow growth (about 2 MB a day).
+- **Seen earlier next time.** The daily check of the live site sends the same sentence as the Play page and expects limits. It also stopped calling an expiry nobody held "not settled", which had turned it red three days in four and hidden the rest.
+- **Same review.** A replaced price surface kept itself alive through its own caches, and Mistral grew by about 10 MB a day: the makers now free it at once.
